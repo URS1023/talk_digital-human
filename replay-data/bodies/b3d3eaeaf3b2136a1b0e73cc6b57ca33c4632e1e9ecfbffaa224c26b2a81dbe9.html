@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>内容页模板</title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css" />
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+<body class="flex items-center justify-center bg-gray-200">
+<!-- 页面容器：定义了整个PPT页面的标准尺寸(1280x720)、背景色和核心布局。 -->
+<!-- 警告：此区域的尺寸(w-[1280px] h-[720px])和布局样式为页面基准，不可修改。 -->
+<!-- 强制要求：禁止使用页脚 -->
+     <div class="w-[1280px] h-[720px] bg-white overflow-hidden relative shadow-lg pt-12 px-20 pb-12">
+        <!-- -------------------- 背景装饰元素区域 (固定样式，不可修改) -------------------- -->
+        <div class="absolute top-0 right-0 w-96 h-96 bg-blue-500/5 rounded-full blur-3xl -translate-y-1/4 translate-x-1/4"></div>
+
+        <!-- -------------------- 顶部标题栏 （仅可修改标题文字内容） -------------------- -->
+        <header class="mb-12 animate__animated animate__fadeInDown">
+            <!-- 英文主标题 -->
+            <p class="text-base font-semibold text-orange-500 uppercase tracking-wider">STRATEGIC FOCUS</p>
+            <!-- 中文主标题 -->
+            <h1 class="text-3xl font-bold text-slate-800 mt-1">三大支柱驱动核心业务增长</h1>
+            <div class="w-20 h-1 bg-blue-600 mt-3"></div>
+        </header>
+
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域) -------------------- -->
+        <main class="flex items-start">
+            <!-- 左侧文本区 -->
+            <div class="w-7/12 pr-12">
+                <div class="flex flex-col space-y-10">
+                    <div class="flex items-start group animate__animated animate__fadeInUp" style="animation-delay: 0.2s;">
+                        <div class="flex-shrink-0 w-16 h-16 flex items-center justify-center bg-blue-100 rounded-full mr-6 transition-all duration-300 group-hover:bg-blue-500">
+                            <i class="fas fa-lightbulb text-3xl text-blue-600 transition-all duration-300 group-hover:text-white group-hover:scale-110"></i>
+                        </div>
+                        <div class="border-l-4 border-transparent pl-4 group-hover:border-orange-400 transition-all duration-300">
+                            <h3 class="text-xl font-bold text-slate-800 mb-1">技术创新驱动</h3>
+                            <p class="text-base text-slate-500 leading-relaxed">构建核心技术壁垒，持续投入前沿科技研发，引领行业未来变革与发展方向。</p>
+                        </div>
+                    </div>
+                    <div class="flex items-start group animate__animated animate__fadeInUp" style="animation-delay: 0.4s;">
+                        <div class="flex-shrink-0 w-16 h-16 flex items-center justify-center bg-blue-100 rounded-full mr-6 transition-all duration-300 group-hover:bg-blue-500">
+                           <i class="fas fa-globe-americas text-3xl text-blue-600 transition-all duration-300 group-hover:text-white group-hover:scale-110"></i>
+                        </div>
+                        <div class="border-l-4 border-transparent pl-4 group-hover:border-orange-400 transition-all duration-300">
+                            <h3 class="text-xl font-bold text-slate-800 mb-1">全球化市场布局</h3>
+                            <p class="text-base text-slate-500 leading-relaxed">积极拓展国际业务版图，构建多元化营销网络，显著提升品牌国际影响力。</p>
+                        </div>
+                    </div>
+                    <div class="flex items-start group animate__animated animate__fadeInUp" style="animation-delay: 0.6s;">
+                        <div class="flex-shrink-0 w-16 h-16 flex items-center justify-center bg-blue-100 rounded-full mr-6 transition-all duration-300 group-hover:bg-blue-500">
+                           <i class="fas fa-users text-3xl text-blue-600 transition-all duration-300 group-hover:text-white group-hover:scale-110"></i>
+                        </div>
+                        <div class="border-l-4 border-transparent pl-4 group-hover:border-orange-400 transition-all duration-300">
+                            <h3 class="text-xl font-bold text-slate-800 mb-1">极致客户体验</h3>
+                            <p class="text-base text-slate-500 leading-relaxed">以客户为中心，提供超越期待的用户体验与服务，建立长期稳固的合作关系。</p>                           </div>
+                    </div>
+                </div>
+            </div>
+            <!-- 右侧图片区 -->
+            <div class="w-5/12 flex items-center justify-center h-full pt-4">
+                <div class="relative w-full h-auto animate__animated animate__zoomIn" style="animation-delay: 0.5s;">
+                    <div class="absolute w-full h-full bg-orange-200 rounded-2xl top-4 left-4 transform -rotate-3"></div>
+                    <img src="https://chatfiles.tydiczt.com/202604/tdh_creation/bg/273c0a2a386ca46c664aa6a73150ac1e.jpg" class="relative w-full h-auto object-cover rounded-2xl shadow-2xl border-8 border-white transform rotate-2 hover:rotate-0 transition-transform duration-300">
+                </div>
+            </div>
+        </main>
+    </div>
+</body>
+</html>

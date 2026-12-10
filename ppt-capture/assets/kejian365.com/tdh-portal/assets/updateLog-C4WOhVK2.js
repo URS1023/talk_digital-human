@@ -1,0 +1,1 @@
+import{aW as t}from"./index-B0jsQ-_Q.js";function e(s){return t({url:"/admin/sys/update_log/browse",data:s})}function n(s){return t({url:"/admin/sys/update_log/list",data:s})}function o(s){return t({url:"/admin/sys/update_log/new",data:s})}export{e as c,o as l,n as q};

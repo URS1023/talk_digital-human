@@ -1,0 +1,1 @@
+import{b as i,o,r as s}from"./index-B0jsQ-_Q.js";const n=s(typeof window<"u"?window.innerWidth<768:!1);function r(){const e=()=>{n.value=window.innerWidth<768};return i(()=>{window.addEventListener("resize",e,{passive:!0})}),o(()=>{window.removeEventListener("resize",e)}),{isMobile:n}}export{r as u};

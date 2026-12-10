@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-cmn-Hans">
+<head>
+	<meta charset="UTF-8">
+	<link id="htmlIocnLink" rel="icon" href="./favicon.png">
+	<meta content="yes" name="apple-mobile-web-app-capable"/>
+	<link id="appleTouchLink" rel="apple-touch-icon" href="./favicon.png">
+	<meta name="keywords" content="免费ppt转视频，免费文本资料转视频，免费添加虚拟教师，AIGC数字人视频课件，智能出题，智能考核免费ppt转视频，免费文本资料转视频，免费添加虚拟教师，AIGC数字人视频课件，智能出题，智能考核">
+  <meta name="renderer" content="webkit">
+  <meta name="description" content="课件帮，AIGC智能课件创作平台，3步即可完成视频创作">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, viewport-fit=cover" />
+	<title>课件帮-智能数字人视频课件一站式创作平台</title>
+	<script src="./jweixin-1.6.0.js"></script>
+	<script src="https://res.wx.qq.com/connect/zh_CN/htmledition/js/wxLogin.js"></script>
+  <script type="module" crossorigin src="./assets/index-B0jsQ-_Q.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CKEuAtYV.css">
+</head>
+
+<body class="dark:bg-black font-set">
+	<div id="app">
+		
+  <div id="tmp_loading_root_should_remove">
+    <style>
+      #tmp_loading_root_should_remove,
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      #tmp_loading_root_should_remove {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 2147483000;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at 50% 42%, #FFFFFF 0%, #F1F5F9 100%);
+        color: #0F172A;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .kjb-loader-container {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        max-width: 380px;
+        padding: 0 24px;
+      }
+
+      /* 图标徽标容器（双层光晕 + 跳动徽标） */
+      .kjb-loader-icon-wrapper {
+        position: relative;
+        width: 88px;
+        height: 88px;
+        margin-bottom: 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .kjb-loader-glow-outer {
+        position: absolute;
+        top: -24px;
+        right: -24px;
+        bottom: -24px;
+        left: -24px;
+        border-radius: 36px;
+        filter: blur(20px);
+        background: linear-gradient(135deg, rgba(239, 68, 68, 0.16), rgba(249, 115, 22, 0.16), rgba(99, 102, 241, 0.2));
+        animation: kjbGlowSync 1.8s cubic-bezier(0.28, 0.84, 0.42, 1) infinite;
+        z-index: 0;
+        transform-origin: center center;
+      }
+
+      .kjb-loader-glow-inner {
+        position: absolute;
+        top: -12px;
+        right: -12px;
+        bottom: -12px;
+        left: -12px;
+        border-radius: 30px;
+        filter: blur(12px);
+        background: linear-gradient(135deg, rgba(249, 115, 22, 0.22), rgba(99, 102, 241, 0.28));
+        animation: kjbGlowSync 1.8s cubic-bezier(0.28, 0.84, 0.42, 1) infinite;
+        z-index: 1;
+        transform-origin: center center;
+      }
+
+      .kjb-loader-badge {
+        position: relative;
+        z-index: 2;
+        width: 100%;
+        height: 100%;
+        border-radius: 24px;
+        background: #FFFFFF;
+        box-shadow: 0 14px 30px -6px rgba(99, 102, 241, 0.22),
+          0 0 0 1px rgba(226, 232, 240, 0.8) inset;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 15px;
+        animation: kjbBadgeBounce 1.8s cubic-bezier(0.28, 0.84, 0.42, 1) infinite;
+        transform-origin: center bottom;
+      }
+
+      .kjb-loader-badge img {
+        width: 100%;
+        height: 100%;
+        -o-object-fit: contain;
+           object-fit: contain;
+        filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.08));
+      }
+
+      .kjb-loader-title {
+        font-size: 21px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        color: #0F172A;
+        margin-bottom: 8px;
+      }
+
+      .kjb-loader-desc {
+        font-size: 13.5px;
+        color: #64748B;
+        height: 22px;
+        line-height: 22px;
+        margin-bottom: 26px;
+        transition: opacity 0.25s ease;
+      }
+
+      /* 动态流光进度条 */
+      .kjb-loader-progress-track {
+        width: 220px;
+        height: 4px;
+        background: rgba(148, 163, 184, 0.2);
+        border-radius: 9999px;
+        overflow: hidden;
+        position: relative;
+      }
+
+      .kjb-loader-progress-bar {
+        height: 100%;
+        width: 0%;
+        border-radius: 9999px;
+        background: linear-gradient(90deg, #3B82F6, #6366F1, #8B5CF6);
+        position: relative;
+        animation: kjbLoopProgress 4.8s cubic-bezier(0.12, 0.72, 0.29, 0.98) infinite;
+      }
+
+      .kjb-loader-progress-bar::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        right: 0;
+        width: 40px;
+        background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85), transparent);
+        animation: kjbShimmer 1.2s infinite;
+      }
+
+      /* 底部轻量标语 */
+      .kjb-loader-footer {
+        position: absolute;
+        bottom: 36px;
+        left: 0;
+        right: 0;
+        font-size: 12px;
+        color: #94A3B8;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+      }
+
+      .kjb-loader-footer-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #10B981;
+        box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+      }
+
+      /* 图标徽标跳动动效（Q弹真实重力曲线与蓄力挤压拉伸） */
+      @keyframes kjbBadgeBounce {
+        0%, 100% { transform: translateY(0) scale(1, 1); }
+        8% { transform: translateY(3px) scale(1.06, 0.92); }
+        28% { transform: translateY(-16px) scale(0.94, 1.07); }
+        45% { transform: translateY(0) scale(1.08, 0.92); }
+        58% { transform: translateY(-6px) scale(0.97, 1.03); }
+        70% { transform: translateY(0) scale(1.03, 0.98); }
+        82% { transform: translateY(-1.5px) scale(0.99, 1.01); }
+        90% { transform: translateY(0) scale(1, 1); }
+      }
+
+      /* 光晕随高度聚散联动：腾空时光斑扩大变淡，触地时凝聚变亮 */
+      @keyframes kjbGlowSync {
+        0%, 100% { transform: scale(1); opacity: 0.7; }
+        8% { transform: scale(1.04); opacity: 0.85; }
+        28% { transform: scale(1.18); opacity: 0.35; }
+        45% { transform: scale(0.95); opacity: 0.9; }
+        58% { transform: scale(1.06); opacity: 0.55; }
+        70% { transform: scale(0.98); opacity: 0.75; }
+        90% { transform: scale(1); opacity: 0.7; }
+      }
+
+      @keyframes kjbLoopProgress {
+        0% { width: 0%; opacity: 1; }
+        20% { width: 32%; opacity: 1; }
+        48% { width: 68%; opacity: 1; }
+        75% { width: 90%; opacity: 1; }
+        92% { width: 98%; opacity: 1; }
+        98% { width: 100%; opacity: 0.8; }
+        100% { width: 100%; opacity: 0.2; }
+      }
+
+      @keyframes kjbShimmer {
+        0% { transform: translateX(-100%); }
+        100% { transform: translateX(100%); }
+      }
+    </style>
+
+    <div class="kjb-loader-container">
+      <div class="kjb-loader-icon-wrapper">
+        <div class="kjb-loader-glow-outer"></div>
+        <div class="kjb-loader-glow-inner"></div>
+        <div class="kjb-loader-badge">
+          <img src="./loading/kejianbang-icon.png" alt="课件帮" />
+        </div>
+      </div>
+
+      <div class="kjb-loader-title">课件帮</div>
+
+      <div class="kjb-loader-desc">正在加载课件帮...</div>
+
+      <div class="kjb-loader-progress-track">
+        <div class="kjb-loader-progress-bar"></div>
+      </div>
+    </div>
+
+    <div class="kjb-loader-footer">
+      <div class="kjb-loader-footer-dot"></div>
+      <span>课件帮 · AI 课件与教学视频创作平台</span>
+    </div>
+  </div>
+
+	</div>
+	
+  <script>
+    (function () {
+      var ROOT_ID = 'tmp_loading_root_should_remove';
+      const commonHtml = "\n  <style>\n      .loading-wrap {\n        display: flex;\n        justify-content: center;\n        align-items: center;\n        height: 100vh;\n      }\n\n      .balls {\n        width: 4em;\n        display: flex;\n        flex-flow: row nowrap;\n        align-items: center;\n        justify-content: space-between;\n      }\n\n      .balls div {\n        width: 0.8em;\n        height: 0.8em;\n        border-radius: 50%;\n        background-color: #4b9e5f;\n      }\n\n      .balls div:nth-of-type(1) {\n        transform: translateX(-100%);\n        animation: left-swing 0.5s ease-in alternate infinite;\n      }\n\n      .balls div:nth-of-type(3) {\n        transform: translateX(-95%);\n        animation: right-swing 0.5s ease-out alternate infinite;\n      }\n\n      @keyframes left-swing {\n\n        50%,\n        100% {\n          transform: translateX(95%);\n        }\n      }\n\n      @keyframes right-swing {\n        50% {\n          transform: translateX(-95%);\n        }\n\n        100% {\n          transform: translateX(100%);\n        }\n      }\n\n      @media (prefers-color-scheme: dark) {\n        body {\n          background: #121212;\n        }\n      }\n    <\/style>\n    <div id=\"tmp_loading_root_should_remove\" class=\"loading-wrap\">\n      <div class=\"balls\">\n        <div><\/div>\n        <div><\/div>\n        <div><\/div>\n      <\/div>\n    <\/div>\n  <\/div>\n";
+      /* 运行时环境判断：iframe 内打开，或域名命中 api.kejian365.com 时不使用个性化 loading，
+         回退为通用 loading，并动态替换 #app 内的全量内容（含其内部 <style>，Vue 挂载后同样会被整体移除） */
+      var FALLBACK_HOST = 'api.kejian365.com';
+      var inIframe = false;
+      try {
+        inIframe = window.self !== window.top;
+      } catch (e) {
+        /* window.top 访问受限等异常场景下，按处于 iframe 中处理 */
+        inIframe = true;
+      }
+      var hostname = (window.location && window.location.hostname) || '';
+      if (inIframe || hostname === FALLBACK_HOST) {
+        var appEl = document.getElementById('app');
+        if (appEl) appEl.innerHTML = commonHtml;
+        return;
+      }
+
+      var root = document.getElementById(ROOT_ID);
+      if (!root) return;
+
+      /* 使用各部署环境配置的站点图标作为徽标图 */
+      var iconImg = root.querySelector('.kjb-loader-badge img');
+
+      /* 轮播文案 */
+      var desc = root.querySelector('.kjb-loader-desc');
+      var texts = [
+        '正在加载课件帮...',
+        '正在初始化智能创作组件...',
+        '正在加载精选课件与模板...',
+        '即将就绪，正在呈现...'
+      ];
+      if (!desc || texts.length < 2) return;
+
+      var step = 0;
+      var cycleTimer = null;
+      var switchTimer = null;
+
+      function isRootGone() {
+        return !document.getElementById(ROOT_ID);
+      }
+
+      function stop() {
+        if (cycleTimer) {
+          clearInterval(cycleTimer);
+          cycleTimer = null;
+        }
+        if (switchTimer) {
+          clearTimeout(switchTimer);
+          switchTimer = null;
+        }
+      }
+
+      cycleTimer = setInterval(function () {
+        if (isRootGone()) {
+          stop();
+          return;
+        }
+        desc.style.opacity = '0';
+        switchTimer = setTimeout(function () {
+          switchTimer = null;
+          if (isRootGone()) {
+            stop();
+            return;
+          }
+          step = (step + 1) % texts.length;
+          desc.textContent = texts[step];
+          desc.style.opacity = '1';
+        }, 250);
+      }, 2400);
+    })();
+  </script>
+
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-WMKQGSK3"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+</body>
+</html>

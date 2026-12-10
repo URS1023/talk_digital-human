@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>内容页模板 · 国潮水墨</title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css"/>
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen overflow-hidden">
+    <!-- 页面容器：定义了整个PPT页面的标准尺寸(1280x720)、背景色和核心布局。 -->
+    <!-- 警告：此区域的尺寸(w-[1280px] h-[720px])和布局样式为页面基准，不可修改。 -->
+    <!-- 注意：禁止添加页眉和页脚 -->
+
+    <div class="w-[1280px] h-[720px] relative shadow-2xl overflow-hidden" style="font-family:'Songti SC','SimSun',serif;background-image:url('https://chatfiles.tydiczt.com/202611/tdh_creation/bg/2e819e3a4477455394cd88bfeebc9367.png');background-size:cover;background-position:center;">
+
+        <!-- -------------------- 背景装饰元素区域 (固定样式，不可修改，不可替换背景图) -------------------- -->
+        <div class="absolute inset-0 z-0">
+            <img src="https://chatfiles.tydiczt.com/202611/tdh_creation/bg/2e819e3a4477455394cd88bfeebc9367.png" class="w-full h-full object-cover opacity-30">
+            <div class="absolute inset-0 bg-[#FBF7EE]/70"></div>
+        </div>
+
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域) -------------------- -->
+
+        <main class="relative z-10 h-full w-full px-28 py-14 flex flex-col">
+            <!-- 标题 -->
+            <div class="mb-6">
+                <div class="flex items-center gap-4">
+                    <span class="text-[#B4442E] text-2xl">◆</span>
+                    <h2 class="text-[36px] font-bold text-[#22453E]">东方气韵的四个支点</h2>
+                </div>
+            </div>
+
+            <!-- 四角内容 + 中心圆 -->
+            <div class="relative flex-1 flex items-center justify-center">
+                <!-- 中心圆：动画2 fadeInUp -->
+                <div class="w-40 h-40 rounded-full border-4 border-[#2E6E62] bg-[#FBF7EE] flex flex-col items-center justify-center shadow-lg z-10 animate__animated animate__fadeInUp">
+                    <span class="text-[#B4442E] text-2xl font-bold">东方</span>
+                    <span class="text-[#2E6E62] text-sm tracking-widest mt-1">AESTHETIC</span>
+                </div>
+
+                <!-- 左上：动画3 fadeInUp delay-1s -->
+                <div class="absolute left-0 top-2 w-56 animate__animated animate__fadeInUp animate__delay-1s">
+                    <div class="flex items-center gap-2 mb-1"><span class="w-7 h-7 rounded-full bg-[#B4442E] text-white text-xs flex items-center justify-center">壹</span><h4 class="text-[#22453E] font-bold text-lg">文化根脉</h4></div>
+                    <p class="text-[#5C7168] text-sm leading-relaxed">深耕传统纹样与东方哲学，建立独有的文化叙事原点。</p>
+                </div>
+                <!-- 右上：动画4 fadeInUp delay-2s -->
+                <div class="absolute right-0 top-2 w-56 animate__animated animate__fadeInUp animate__delay-2s">
+                    <div class="flex items-center gap-2 mb-1"><span class="w-7 h-7 rounded-full bg-[#2E6E62] text-white text-xs flex items-center justify-center">贰</span><h4 class="text-[#22453E] font-bold text-lg">色彩体系</h4></div>
+                    <p class="text-[#5C7168] text-sm leading-relaxed">以淡青、暖橙、墨色为主调，形成辨识度极高的国潮色。</p>
+                </div>
+                <!-- 左下：动画5 fadeInUp delay-3s -->
+                <div class="absolute left-0 bottom-2 w-56 animate__animated animate__fadeInUp animate__delay-3s">
+                    <div class="flex items-center gap-2 mb-1"><span class="w-7 h-7 rounded-full bg-[#B4442E] text-white text-xs flex items-center justify-center">叁</span><h4 class="text-[#22453E] font-bold text-lg">器物新生</h4></div>
+                    <p class="text-[#5C7168] text-sm leading-relaxed">将古典器物形态转译为现代产品设计语言与体验。</p>
+                </div>
+                <!-- 右下：动画6 fadeInUp delay-4s -->
+                <div class="absolute right-0 bottom-2 w-56 animate__animated animate__fadeInUp animate__delay-4s">
+                    <div class="flex items-center gap-2 mb-1"><span class="w-7 h-7 rounded-full bg-[#2E6E62] text-white text-xs flex items-center justify-center">肆</span><h4 class="text-[#22453E] font-bold text-lg">叙事传播</h4></div>
+                    <p class="text-[#5C7168] text-sm leading-relaxed">用当代语境讲述东方故事，让品牌价值被世界看见。</p>
+                </div>
+            </div>
+
+            <!-- 数据条：动画7 zoomIn delay-2s -->
+            <div class="flex items-center justify-around py-4 border-y border-[#2E6E62]/15 mt-2 animate__animated animate__zoomIn animate__delay-2s">
+                <div class="text-center"><div class="text-3xl font-bold text-[#B4442E]">3000<span class="text-base">年</span></div><div class="text-xs text-[#7A8F86] mt-1">文化底蕴</div></div>
+                <div class="text-center"><div class="text-3xl font-bold text-[#2E6E62]">12<span class="text-base">项</span></div><div class="text-xs text-[#7A8F86] mt-1">非遗工艺</div></div>
+                <div class="text-center"><div class="text-3xl font-bold text-[#B4442E]">48<span class="text-base">款</span></div><div class="text-xs text-[#7A8F86] mt-1">焕新产品</div></div>
+            </div>
+
+            <!-- 底部说明：动画8 fadeIn delay-5s -->
+            <p class="text-center text-xs text-[#7A8F86] mt-4 tracking-wider animate__animated animate__fadeIn animate__delay-5s">传统不是守旧，而是让千年的智慧在当下继续生长。</p>
+        </main>
+
+
+    </div>
+</body>
+</html>

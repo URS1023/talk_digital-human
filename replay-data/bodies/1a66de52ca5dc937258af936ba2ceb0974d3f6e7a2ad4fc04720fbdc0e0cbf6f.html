@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>章节页模板</title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css" />
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+
+<body class="flex items-center justify-center bg-gray-200 min-h-screen">
+
+    <!-- 页面容器: 定义了整个PPT页面的尺寸(1280x720)、背景、阴影和Flex布局 -->
+    <!-- 警告：此区域的尺寸和核心布局(flex)为页面基准，不可修改。 -->
+    <div class="w-[1280px] h-[720px] bg-white overflow-hidden relative shadow-2xl flex">
+        
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域) -------------------- -->
+        <div class="w-5/12 bg-white flex flex-col justify-center p-16 relative z-10 h-full">
+            
+            <div class="animate__animated animate__fadeInLeft">
+                
+                <!-- 装饰性顶部小标签 -->
+                <div class="text-sm font-bold tracking-widest text-slate-400 mb-2 uppercase">Chapter</div>
+
+                <!-- 章节序号区域 -->
+                <p class="text-8xl font-black text-slate-100 select-none -ml-1">                   
+                    01
+                </p>
+                
+                <!-- 章节主标题区域 -->
+                <h1 class="text-5xl font-bold text-blue-700 -mt-10 mb-6 leading-tight relative z-20">
+                    市场分析与洞察
+                </h1>
+                
+                <!-- 装饰性分隔线 -->
+                <div class="w-20 h-1.5 bg-orange-500 rounded-full mb-8"></div>
+                
+                <!-- 章节描述区域 -->
+                <p class="text-xl text-slate-600 leading-relaxed font-light">
+                    深入剖析行业动态，精准把握市场脉搏，通过数据驱动决策，洞见未来商业机遇与挑战。
+                </p>
+
+            </div>
+        </div>
+
+        <!-- -------------------- 背景装饰元素区域 (固定样式，不可修改，可替换背景图) -------------------- -->
+        <div class="w-7/12 h-full relative" style="clip-path: polygon(80px 0, 100% 0, 100% 100%, 0% 100%); -webkit-clip-path: polygon(80px 0, 100% 0, 100% 100%, 0% 100%);">
+             <div class="h-full w-full relative">
+                
+                <!-- 装饰1: 背景图片 -->
+                <img src="https://chatfiles.tydiczt.com/202509/99c68d0bc62aee12a4f2fa260ef114bd.jpg" 
+                     class="w-full h-full object-cover" 
+                     alt="商务背景">
+             </div>
+        </div>
+    </div> 
+</body>
+</html>

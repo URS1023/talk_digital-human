@@ -1,0 +1,1 @@
+function f(l,u,c={leading:!0,trailing:!1}){let t=null,e=0;const{leading:n,trailing:s}=c,o=function(...a){const i=Date.now();!e&&!n&&(e=i);const r=u-(i-e);r<=0&&(t&&(clearTimeout(t),t=null),e=i,l.apply(this,a)),s&&!t&&(t=setTimeout(()=>{e=n?Date.now():0,t=null,l.apply(this,a)},r))};return o.cancel=function(){t&&clearTimeout(t),t=null,e=0},o}export{f as t};

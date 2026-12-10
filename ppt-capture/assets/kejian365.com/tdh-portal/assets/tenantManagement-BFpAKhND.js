@@ -1,0 +1,1 @@
+import{aW as n}from"./index-B0jsQ-_Q.js";function e(t){return n({url:"/admin/tenant/management/list",data:t})}function r(t){return n({url:"/train/tdh_customize/admin_update_qc",data:t})}export{e as a,r as q};

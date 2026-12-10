@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>结束页模板</title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css" />
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+
+<body class="flex items-center justify-center bg-gray-200">
+    
+    <!-- 页面容器: 定义了整个PPT页面的尺寸(1280x720)、背景、阴影和布局 -->
+    <!-- 警告：此区域的尺寸和核心布局为页面基准，不可修改。 -->
+    <div class="w-[1280px] h-[720px] bg-slate-800 overflow-hidden relative shadow-lg flex flex-col items-center justify-center text-center text-white p-20">
+        
+        <!-- -------------------- 背景装饰元素区域 (固定样式，不可修改，可替换背景图) -------------------- -->
+        
+        <div class="absolute top-0 left-0 w-64 h-64 border-8 border-blue-500/20 rounded-full -translate-x-1/3 -translate-y-1/3"></div>
+        <div class="absolute bottom-0 right-0 w-80 h-80 bg-orange-500/10 rounded-full translate-x-1/4 translate-y-1/4 blur-2xl"></div>
+
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域) -------------------- -->
+        <div class="relative z-10">
+            
+            <h1 class="text-8xl font-black tracking-wider bg-gradient-to-r from-orange-400 to-blue-400 text-transparent bg-clip-text mb-6 animate__animated animate__zoomIn">
+                THANK YOU
+            </h1>
+            
+            <p class="text-3xl font-light text-slate-300 mb-12 animate__animated animate__fadeInUp" style="animation-delay: 0.3s;">
+                感谢您的聆听，期待与您合作
+            </p>
+
+            <div class="border-t border-slate-600 w-1/3 mx-auto mb-10 animate__animated animate__fadeIn" style="animation-delay: 0.6s;"></div>
+
+            <div class="flex justify-center space-x-12 text-lg text-slate-300 animate__animated animate__fadeInUp" style="animation-delay: 0.8s;">
+                
+                <!-- 联系方式1: 电话 -->
+                <div class="flex items-center space-x-3">
+                    <i class="fas fa-phone-alt text-orange-400"></i> 
+                    <span>
+                        +86 123 4567 8900
+                    </span>
+                </div>
+                
+                <!-- 联系方式2: 邮箱 -->
+                <div class="flex items-center space-x-3">
+                    <i class="fas fa-envelope text-orange-400"></i> 
+                    <span>
+                        contact@kejian365.com
+                    </span>
+                </div>
+                
+                <!-- 联系方式3: 网址 -->
+                <div class="flex items-center space-x-3">
+                    <i class="fas fa-globe text-orange-400"></i> 
+                    <span>
+                        kejian365.com
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

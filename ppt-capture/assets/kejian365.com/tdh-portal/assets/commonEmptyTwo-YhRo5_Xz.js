@@ -1,0 +1,1 @@
+import{d as e,I as o,e as n,f as s,t as c,_ as a}from"./index-B0jsQ-_Q.js";const p={class:"no-content"},r={class:"no-content-p"},i=e({__name:"commonEmptyTwo",props:{description:{type:String,default:"暂无数据"},imgType:{type:String,default:"1"}},setup(t){return(_,m)=>(o(),n("div",p,[s("p",r,c(t.description),1)]))}}),f=a(i,[["__scopeId","data-v-c020f4cf"]]);export{f as c};

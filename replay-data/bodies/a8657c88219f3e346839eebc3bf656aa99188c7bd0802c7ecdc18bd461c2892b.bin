@@ -1,0 +1,42 @@
+{
+  "页面列表$4": {
+    "title": "AI自主赚钱的底层逻辑",
+    "page_type": "内容",
+    "page_number": 5,
+    "total_pages": 19,
+    "html_content": "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>AI自主赚钱的底层逻辑</title>\n    <link rel=\"stylesheet\" href=\"https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css\">\n    <link rel=\"stylesheet\" href=\"https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css\"/>\n    <script src=\"https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js\"></script>\n    <script src=\"https://chatfiles.tydiczt.com/tdh/assets/echarts/6.0.0/echarts.min.js\"></script>\n    <script>\n        MathJax = {\n            tex: {\n                inlineMath: [['$', '$'], ['\\\\(', '\\\\)']]\n            }\n        };\n    </script>\n    <script src=\"https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js\"></script>\n</head>\n<body>\n    <div class=\"w-[1280px] h-[720px] relative overflow-hidden bg-[#f0f2f5] font-sans flex flex-col justify-center items-center\">\n        <div class=\"w-full h-full bg-white flex flex-col relative\">\n            <header class=\"h-[140px] bg-[#FCD34D] border-b-4 border-black px-10 flex items-center justify-between relative z-20\">\n                <div class=\"flex items-center gap-6\">\n                    <div class=\"w-14 h-14 bg-black border-4 border-white flex justify-center items-center shadow-[4px_4px_0px_0px_rgba(0,0,0,0.2)]\">\n                        <i class=\"fas fa-shapes text-white text-2xl\"></i>\n                    </div>\n                    <div class=\"flex flex-col\">\n                        <h1 class=\"text-3xl font-black text-black tracking-tighter\">AI自主赚钱的底层逻辑</h1>\n                    </div>\n                </div>\n\n                <div class=\"flex gap-3\">\n                    <div class=\"w-8 h-8 border-4 border-black bg-white\"></div>\n                    <div class=\"w-8 h-8 border-4 border-black bg-black\"></div>\n                    <div class=\"w-8 h-8 border-4 border-black bg-[#FCD34D] flex items-center justify-center font-bold text-lg\">X</div>\n                </div>\n            </header>\n\n            <main class=\"flex-1 px-10 py-6 flex flex-col justify-start gap-6 bg-white relative\">\n                <!-- 上方：AI盈利底层逻辑与核心逻辑公式 -->\n                <div class=\"border-4 border-black bg-white p-5 shadow-[8px_8px_0px_0px_#000000] flex flex-col items-center gap-3 animate__animated animate__fadeInDown\">\n                    <div class=\"w-full flex items-center justify-center gap-3\">\n                        <i class=\"fas fa-caret-right text-[#ff0099] text-3xl\"></i>\n                        <h2 class=\"text-2xl font-black text-black tracking-tight\">AI盈利底层逻辑</h2>\n                    </div>\n\n                    <div class=\"flex items-center justify-center gap-3 flex-nowrap\">\n                        <div class=\"bg-[#ccff00] border-2 border-black px-4 py-2 font-black text-lg text-black shadow-[3px_3px_0px_0px_#000000]\">\n                            AI技术能力\n                        </div>\n                        <i class=\"fas fa-arrow-right text-black text-xl\"></i>\n                        <div class=\"bg-white border-2 border-black px-4 py-2 font-black text-lg text-black shadow-[3px_3px_0px_0px_#000000]\">\n                            解决真实场景痛点\n                        </div>\n                        <i class=\"fas fa-arrow-right text-black text-xl\"></i>\n                        <div class=\"bg-white border-2 border-black px-4 py-2 font-black text-lg text-black shadow-[3px_3px_0px_0px_#000000]\">\n                            创造可量化价值\n                        </div>\n                        <i class=\"fas fa-arrow-right text-black text-xl\"></i>\n                        <div class=\"bg-[#FCD34D] border-2 border-black px-4 py-2 font-black text-lg text-black shadow-[3px_3px_0px_0px_#000000]\">\n                            从价值增量中获取收益\n                        </div>\n                    </div>\n\n                    <div class=\"border-2 border-black bg-white overflow-hidden\">\n                        <img src=\"https://chatfiles.tydiczt.com/aippt/ai-images/pro-img/742540598429925376/20261210_123843810723_banana.jpg\"\n                             class=\"w-[560px] h-[160px] object-cover object-center block\"\n                             alt=\"AI盈利逻辑链路示意图\">\n                    </div>\n                </div>\n\n                <!-- 下方：两大落地基础并列卡片 -->\n                <div class=\"grid grid-cols-2 gap-8 animate__animated animate__fadeInUp\">\n                    <div class=\"border-4 border-black bg-white p-6 shadow-[8px_8px_0px_0px_#3b82f6] flex flex-col gap-3\">\n                        <div class=\"flex items-center gap-4\">\n                            <div class=\"w-12 h-12 bg-[#3b82f6] border-2 border-black flex items-center justify-center shrink-0\">\n                                <i class=\"fas fa-credit-card text-white text-xl\"></i>\n                            </div>\n                            <h3 class=\"text-2xl font-black text-black\">基础一：交易链路直接嵌入</h3>\n                        </div>\n                        <p class=\"text-lg font-bold leading-relaxed text-slate-800\">\n                            国内移动支付、电商体系发达，可直接嵌入交易链路实现按效果取酬\n                        </p>\n                    </div>\n\n                    <div class=\"border-4 border-black bg-white p-6 shadow-[8px_8px_0px_0px_#ff0099] flex flex-col gap-3\">\n                        <div class=\"flex items-center gap-4\">\n                            <div class=\"w-12 h-12 bg-[#ff0099] border-2 border-black flex items-center justify-center shrink-0\">\n                                <i class=\"fas fa-users text-white text-xl\"></i>\n                            </div>\n                            <h3 class=\"text-2xl font-black text-black\">基础二：供需两侧付费意愿</h3>\n                        </div>\n                        <p class=\"text-lg font-bold leading-relaxed text-slate-800\">\n                            C端付费习惯逐步养成，B端降本增效需求迫切，供需两侧均有付费意愿\n                        </p>\n                    </div>\n                </div>\n            </main>\n        </div>\n    </div>\n</body>\n</html>",
+    "image": "https://chatfiles.tydiczt.com/aippt/202612/mxh2i8fwi6f2t4op1.jpeg",
+    "file_name": "page_05_AI自主赚钱的底层逻辑.html",
+    "generated_images": [
+      {
+        "asset_id": "3961BE35AC7B5D755079BB17E1346398",
+        "url": "https://chatfiles.tydiczt.com/aippt/ai-images/pro-img/742540598429925376/20261210_123843810723_banana.jpg",
+        "w": 1820,
+        "h": 1024,
+        "aiMark": {
+          "keep": true,
+          "decision_reason": "统一配图服务返回候选",
+          "visual_type": "illustration",
+          "planner_input": "image_and_description",
+          "image_content": "扁平风AI盈利逻辑链路示意图，清晰展示从AI能力到收益转化的四个环节(16:9)",
+          "context_relation": "解释说明，直观呈现AI盈利的全链路逻辑",
+          "semantic_summary": ""
+        },
+        "type": "jpeg",
+        "file_id": "3961BE35AC7B5D755079BB17E1346398",
+        "source": "ai",
+        "need": {
+          "source": "搜图/生图",
+          "type": "direct_use",
+          "visual_type": "illustration",
+          "image_role": "解释说明，直观呈现AI盈利的全链路逻辑",
+          "img_desc": "扁平风AI盈利逻辑链路示意图，清晰展示从AI能力到收益转化的四个环节(16:9)"
+        },
+        "width": 1820,
+        "height": 1024,
+        "desc": "扁平风AI盈利逻辑链路示意图，清晰展示从AI能力到收益转化的四个环节(16:9)",
+        "image_role": "解释说明，直观呈现AI盈利的全链路逻辑"
+      }
+    ]
+  }
+}

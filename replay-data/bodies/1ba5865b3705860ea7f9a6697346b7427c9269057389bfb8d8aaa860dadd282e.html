@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>结束页模版</title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css"/>
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = { tex: { inlineMath: [['$', '$'], ['\\(', '\\)']] } };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen">
+
+    <!-- 页面容器：定义了整个PPT页面的标准尺寸(1280x720)、背景、布局和阴影。 -->
+    <!-- 警告：此区域的尺寸(w-[1280px] h-[720px])和布局样式为页面基准，不可修改。 -->
+    <div class="w-[1280px] h-[720px] relative overflow-hidden bg-[#ff0099] font-sans flex items-center justify-center shadow-2xl">
+        
+        <!-- -------------------- 背景装饰元素区域 (固定样式，不可修改，不可替换背景图) -------------------- -->
+        <div class="absolute inset-0 flex items-center justify-center pointer-events-none z-[0]">
+            <!-- 白色扩散环 -->
+            <div class="w-[800px] h-[800px] border-[20px] border-white opacity-20 rounded-full animate__animated animate__pulse animate__infinite animate__slow"></div>
+            <!-- 黑色静态环 -->
+            <div class="w-[600px] h-[600px] border-[40px] border-black opacity-10 rounded-full absolute"></div>
+        </div>
+
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域) -------------------- -->
+        <div class="relative z-10 text-center animate__animated animate__tada">
+            
+            <!-- >>> 核心卡片容器 <<< -->
+            <div class="relative inline-block">
+                
+                <!-- 2.1 卡片主体 -->
+                <div class="bg-white border-4 border-black px-20 py-12 shadow-[16px_16px_0px_0px_#000]">
+                    
+                    <h1 class="text-8xl font-black text-black tracking-widest mb-4" style="font-family: 'Microsoft YaHei', 'SimHei', sans-serif;">
+                        感谢观看
+                    </h1>
+                    
+                    <!-- 副标题/高亮文本 -->
+                    <div class="inline-block transform -rotate-2">
+                        <p class="text-4xl font-bold bg-black text-[#ccff00] px-6 py-2 tracking-widest" style="font-family: 'Microsoft YaHei', sans-serif;">
+                            让艺术在此发生
+                        </p>
+                    </div>
+                </div>
+                
+                <!-- 2.2 卡片装饰积木 -->
+                <!-- 左上角：蓝色圆形 -->
+                <div class="absolute -top-6 -left-6 w-12 h-12 bg-blue-500 border-4 border-black rounded-full z-20"></div>
+                <!-- 右下角：黄色菱形 -->
+                <div class="absolute -bottom-6 -right-6 w-12 h-12 bg-yellow-400 border-4 border-black rounded-none rotate-45 z-20"></div>
+            </div>
+
+            <!-- >>> 互动按钮区域 <<< -->
+            <div class="mt-16 flex justify-center gap-8 animate__animated animate__fadeInUp animate__delay-1s">
+                
+                <!--  左侧按钮：通常用于问答 -->
+                <div class="group cursor-pointer">
+                    <div class="w-64 bg-black border-4 border-white text-white py-4 font-black text-2xl hover:bg-[#ccff00] hover:text-black hover:border-black transition-colors duration-300" style="font-family: 'Microsoft YaHei', sans-serif;">
+                        互动问答
+                    </div>
+                </div>
+                
+                <!--  右侧按钮：通常用于联系方式 -->
+                <div class="group cursor-pointer">
+                    <div class="w-64 bg-white border-4 border-black text-black py-4 font-black text-2xl hover:bg-[#3b82f6] hover:text-white transition-colors duration-300" style="font-family: 'Microsoft YaHei', sans-serif;">
+                        联系我们
+                    </div>
+                </div>
+            </div>
+
+             <!--  底部版权/结束语  -->
+             <div class="mt-12 text-white font-mono font-bold opacity-80 tracking-widest">
+                 // 展览策划 // 完美落幕
+             </div>
+        </div>
+
+        <!-- 左上角笑脸 -->
+        <div class="absolute top-20 left-20 text-6xl text-black rotate-12 animate-[bounce_3s_infinite]">
+            <i class="fas fa-smile"></i>
+        </div>
+        <!-- 右下角星星 -->
+         <div class="absolute bottom-20 right-20 text-6xl text-white -rotate-12 animate-[pulse_2s_infinite]">
+            <i class="fas fa-star"></i>
+        </div>
+
+    </div>
+</body>
+</html>

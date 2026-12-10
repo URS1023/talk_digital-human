@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>封面页模板</title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css" />
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+
+<body class="flex items-center justify-center bg-gray-200">
+    
+    <!-- 页面容器: 定义了整个PPT页面的尺寸(1280x720)、背景、阴影和布局 -->
+    <!-- 警告：此区域的尺寸和核心布局为页面基准，不可修改。 -->
+    <div class="w-[1280px] h-[720px] bg-white overflow-hidden relative shadow-lg">
+        
+        <!-- -------------------- 背景装饰元素区域 (固定样式，不可修改，可替换背景图) -------------------- -->
+        
+        <div class="absolute inset-0 z-0">
+            <img src="https://chatfiles.tydiczt.com/202509/99c68d0bc62aee12a4f2fa260ef114bd.jpg" class="w-full h-full object-cover">
+            <div class="absolute inset-0 bg-gradient-to-r from-black/70 to-black/40"></div>
+        </div>
+        
+        <div class="absolute bottom-0 right-0 w-1/2 h-1/2 overflow-hidden">
+            <div class="w-96 h-96 bg-blue-600/20 rounded-full absolute -right-24 -bottom-24 blur-3xl"></div>
+        </div>
+
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域) -------------------- -->
+        <div class="relative z-10 flex flex-col justify-center h-full p-24 text-white">
+            
+            <div class="max-w-3xl">
+                <!-- 主标题 -->
+                <h1 class="text-7xl font-extrabold leading-tight mb-6 animate__animated animate__fadeInLeft">
+                    面向未来的战略与创新
+                </h1>
+                
+                <div class="w-24 h-2 bg-orange-500 mb-10 animate__animated animate__fadeInLeft animate__delay-1s"></div>
+                
+                 <!-- 副标题 -->
+                 <div class="mb-6 animate__animated animate__fadeInDown">
+                    <p class="text-2xl font-light text-orange-400">
+                        现代商务解决方案
+                    </p>
+                </div>
+
+                <!-- 汇报人及日期（可选） -->
+                <div class="flex items-center space-x-8 text-xl text-gray-200 animate__animated animate__fadeInUp animate__delay-1s">
+                    <p>
+                        汇报人：某某某
+                    </p>
+                    <p>
+                        日期：2025年09月12日
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div> 
+</body>
+</html>

@@ -1,0 +1,1 @@
+const o=i=>{let n=0,e=0;return i.forEach((a,t)=>{t===0?e=(a.animateDelay||0)+a.animateDuration:a.animateDirection==="1"?e<(a.animateDelay||0)+a.animateDuration&&(e=(a.animateDelay||0)+a.animateDuration):a.animateDirection==="2"&&(n=n+e,e=(a.animateDelay||0)+a.animateDuration)}),e!==0&&(n=n+e,e=0),n};export{o as c};

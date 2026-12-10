@@ -1,0 +1,1 @@
+const _="2.5d_mtk3",d={"2d":"照片数字人",custom_2d_base:"照片数字人",custom_2d_advanced:"照片数字人","2d_gif":"卡通数字人","2.5d_mtk":"标准数字人","2.5d_mtk2":"标准数字人2.0","2.5d_mtk3":"标准数字人3.0"},t={"2d":"photo","2d_gif":"cartoon","2.5d_mtk":"mtk","2.5d_mtk2":"mtk","2.5d_mtk3":"mtk"},m=["2d","2d_gif","2.5d","2.5d_mtk","2.5d_mtk2","2.5d_mtk3"],o=["audio","audio2"];export{o as A,d as C,t as G,m as T,_ as a};

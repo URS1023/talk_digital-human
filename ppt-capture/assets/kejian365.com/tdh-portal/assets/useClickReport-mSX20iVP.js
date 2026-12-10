@@ -1,0 +1,1 @@
+import{a3 as o,ak as i,bD as n,bE as t}from"./index-B0jsQ-_Q.js";const u=()=>{const e=o();return{clickLogReport:async s=>{if(i())return;const r=await n(e);e.hasLogin?await t({sessionId:r,tenantCode:e.loginUserInfo.tenantCode,userId:e.loginUserInfo.userId,type:"click",content:s}):await t({sessionId:r,tenantCode:"",userId:"",type:"click",content:s})}}};export{u};

@@ -1,0 +1,1 @@
+import{a8 as t,bN as s}from"./index-B0jsQ-_Q.js";const r=t.create({});r.interceptors.request.use(e=>(e=s(e),e),e=>Promise.reject(e.response));r.interceptors.response.use(e=>{if(e.status===200)return e;throw new Error(e.status.toString())},e=>Promise.reject(e));export{r as s};

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>成本控制与竞争应对</title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css"/>
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/echarts/6.0.0/echarts.min.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+<body>
+    <div class="w-[1280px] h-[720px] relative overflow-hidden bg-[#f0f2f5] font-sans flex flex-col justify-center items-center">
+        <div class="w-full h-full bg-white flex flex-col relative">
+            <header class="h-[140px] bg-[#FCD34D] border-b-4 border-black px-10 flex items-center justify-between relative z-20">
+                <div class="flex items-center gap-6">
+                    <div class="w-14 h-14 bg-black border-4 border-white flex justify-center items-center shadow-[4px_4px_0px_0px_rgba(0,0,0,0.2)]">
+                        <i class="fas fa-shield-alt text-white text-2xl"></i>
+                    </div>
+                    <div class="flex flex-col">
+                        <h1 class="text-3xl font-black text-black tracking-tighter">成本控制与竞争应对</h1>
+                    </div>
+                </div>
+
+                <div class="flex gap-3">
+                    <div class="w-8 h-8 border-4 border-black bg-white"></div>
+                    <div class="w-8 h-8 border-4 border-black bg-black"></div>
+                    <div class="w-8 h-8 border-4 border-black bg-[#FCD34D] flex items-center justify-center font-bold text-lg">X</div>
+                </div>
+            </header>
+
+            <main class="flex-1 p-10 grid grid-cols-2 gap-8 bg-white relative overflow-hidden items-start">
+                <!-- 左侧分栏：成本控制要点 -->
+                <section class="border-4 border-black bg-white shadow-[8px_8px_0px_0px_#000000] flex flex-col justify-start animate__animated animate__fadeInLeft">
+                    <div class="bg-black px-6 py-4 flex items-center justify-between border-b-4 border-black">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 bg-[#ccff00] border-2 border-white flex items-center justify-center shrink-0">
+                                <i class="fas fa-coins text-black text-xl"></i>
+                            </div>
+                            <h2 class="text-2xl font-black text-white tracking-tight">成本控制要点</h2>
+                        </div>
+                        <span class="bg-[#ccff00] text-black font-black text-lg px-3 py-0.5 border-2 border-white">控本增效</span>
+                    </div>
+
+                    <div class="p-6 flex flex-col justify-start gap-5">
+                        <div class="border-2 border-black bg-slate-50 p-4 flex items-start gap-4">
+                            <div class="w-10 h-10 bg-[#FCD34D] border-2 border-black flex items-center justify-center font-black text-xl text-black shrink-0">1</div>
+                            <p class="text-xl font-bold leading-snug text-slate-800">
+                                优先采用按量付费的公共API和算力服务，避免一次性投入大量资金采购硬件；
+                            </p>
+                        </div>
+
+                        <div class="border-2 border-black bg-slate-50 p-4 flex items-start gap-4">
+                            <div class="w-10 h-10 bg-[#FCD34D] border-2 border-black flex items-center justify-center font-black text-xl text-black shrink-0">2</div>
+                            <p class="text-xl font-bold leading-snug text-slate-800">
+                                先用免费/低成本工具验证需求，验证跑通后再逐步加大投入；
+                            </p>
+                        </div>
+
+                        <div class="border-2 border-black bg-slate-50 p-4 flex items-start gap-4">
+                            <div class="w-10 h-10 bg-[#FCD34D] border-2 border-black flex items-center justify-center font-black text-xl text-black shrink-0">3</div>
+                            <p class="text-xl font-bold leading-snug text-slate-800">
+                                合理设计现金流，确保至少有6个月的运营储备金
+                            </p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 右侧分栏：竞争应对要点 -->
+                <section class="border-4 border-black bg-white shadow-[8px_8px_0px_0px_#ff0099] flex flex-col justify-start animate__animated animate__fadeInRight animate__delay-200ms">
+                    <div class="bg-black px-6 py-4 flex items-center justify-between border-b-4 border-black">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 bg-[#3b82f6] border-2 border-white flex items-center justify-center shrink-0">
+                                <i class="fas fa-chess-rook text-white text-xl"></i>
+                            </div>
+                            <h2 class="text-2xl font-black text-white tracking-tight">竞争应对要点</h2>
+                        </div>
+                        <span class="bg-[#ff0099] text-white font-black text-lg px-3 py-0.5 border-2 border-white">构建壁垒</span>
+                    </div>
+
+                    <div class="p-6 flex flex-col justify-start gap-5">
+                        <div class="border-2 border-black bg-slate-50 p-4 flex items-start gap-4">
+                            <div class="w-10 h-10 bg-[#3b82f6] border-2 border-black flex items-center justify-center font-black text-xl text-white shrink-0">1</div>
+                            <p class="text-xl font-bold leading-snug text-slate-800">
+                                避开和大厂的通用产品直接竞争，专注垂直细分场景；
+                            </p>
+                        </div>
+
+                        <div class="border-2 border-black bg-slate-50 p-4 flex items-start gap-4">
+                            <div class="w-10 h-10 bg-[#3b82f6] border-2 border-black flex items-center justify-center font-black text-xl text-white shrink-0">2</div>
+                            <p class="text-xl font-bold leading-snug text-slate-800">
+                                沉淀行业Know-how、私有数据和用户口碑，构建差异化竞争优势；
+                            </p>
+                        </div>
+
+                        <div class="border-2 border-black bg-slate-50 p-4 flex items-start gap-4">
+                            <div class="w-10 h-10 bg-[#3b82f6] border-2 border-black flex items-center justify-center font-black text-xl text-white shrink-0">3</div>
+                            <p class="text-xl font-bold leading-snug text-slate-800">
+                                优先做重服务、重场景的业务，提高模仿门槛
+                            </p>
+                        </div>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+</body>
+</html>

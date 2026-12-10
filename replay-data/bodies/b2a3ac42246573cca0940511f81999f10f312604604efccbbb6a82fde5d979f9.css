@@ -1,0 +1,429 @@
+/* PPT编辑器样式 */
+.ppt-edit-focus {
+  outline: 2px solid #4B67FF !important;
+  outline-offset: 4px !important;
+  border-radius: 4px;
+}
+
+.ppt-edit-hover {
+  outline: 2px dotted #4B67FF !important;
+  outline-offset: 4px !important;
+  border-radius: 4px;
+  position: relative;
+  isolation: isolate;
+}
+
+.ppt-edit-hover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(75, 103, 255, 0.1);
+  pointer-events: none;
+  z-index: 9999;
+}
+
+.ppt-edit-toolbar {
+  position: absolute !important;
+  background-color: white !important;
+  border-radius: 10px !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15) !important;
+  display: flex;
+  padding: 4px 10px !important;
+  z-index: 10000 !important;
+}
+
+.ppt-edit-toolbar-separator {
+  width: 3px !important;
+  height: 20px !important;
+  background-color: rgba(51, 51, 51, 0.2) !important;
+  margin: 0 6px !important;
+}
+
+.ppt-edit-toolbar-item {
+  /* width: 20px;
+  height: 20px; */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  margin: 0 6px !important;
+}
+
+.ppt-edit-drag-ghost {
+  position: absolute !important;
+  border: 1.5px dashed #4B67FF !important;
+  background-color: rgba(75, 103, 255, 0.1) !important;
+  pointer-events: none !important;
+  z-index: 999 !important;
+  opacity: 0.7 !important;
+}
+
+.ppt-edit-drag-guide {
+  position: absolute !important;
+  display: none;
+  pointer-events: none !important;
+  z-index: 1000 !important;
+}
+
+.ppt-edit-drag-guide-vertical {
+  width: 0 !important;
+  border-left: 1px dashed #4B67FF !important;
+}
+
+.ppt-edit-drag-guide-horizontal {
+  height: 0 !important;
+  border-top: 1px dashed #4B67FF !important;
+}
+
+/* WPS风格图片缩放边框样式 */
+.ppt-edit-image-resize-border {
+  position: absolute !important;
+  border: 1.5px dashed #4B67FF !important;
+  background-color: rgba(75, 103, 255, 0.05) !important;
+  pointer-events: none !important;
+  z-index: 9999 !important;
+}
+
+/* WPS风格图片缩放手柄样式 */
+.ppt-edit-image-resize-handle {
+  position: absolute !important;
+  width: 8px !important;
+  height: 8px !important;
+  background-color: white !important;
+  border: 1px solid #4B67FF !important;
+  border-radius: 2px !important;
+  pointer-events: auto !important;
+  z-index: 10000 !important;
+}
+
+/* 四个角的手柄位置 */
+.ppt-edit-image-resize-handle-nw {
+  top: -4px !important;
+  left: -4px !important;
+  cursor: nw-resize !important;
+}
+
+.ppt-edit-image-resize-handle-ne {
+  top: -4px !important;
+  right: -4px !important;
+  cursor: ne-resize !important;
+}
+
+.ppt-edit-image-resize-handle-sw {
+  bottom: -4px !important;
+  left: -4px !important;
+  cursor: sw-resize !important;
+}
+
+.ppt-edit-image-resize-handle-se {
+  bottom: -4px !important;
+  right: -4px !important;
+  cursor: se-resize !important;
+}
+
+/* 四条边的手柄样式 */
+.ppt-edit-image-resize-handle-n {
+  top: -4px !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  cursor: n-resize !important;
+}
+
+.ppt-edit-image-resize-handle-s {
+  bottom: -4px !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  cursor: s-resize !important;
+}
+
+.ppt-edit-image-resize-handle-w {
+  top: 50% !important;
+  left: -4px !important;
+  transform: translateY(-50%) !important;
+  cursor: w-resize !important;
+}
+
+.ppt-edit-image-resize-handle-e {
+  top: 50% !important;
+  right: -4px !important;
+  transform: translateY(-50%) !important;
+  cursor: e-resize !important;
+}
+
+/* 通用元素尺寸调整边框 */
+.ppt-edit-element-resize-border {
+  position: absolute !important;
+  border: 1.5px solid #4B67FF !important;
+  pointer-events: none !important;
+  z-index: 9999 !important;
+  box-sizing: border-box !important;
+  border-radius: 6px;
+}
+
+/* 椭圆手柄（仅用于普通元素/文本元素尺寸调整） */
+.ppt-edit-element-resize-handle {
+  position: absolute !important;
+  width: var(--ppt-handle-w, 28px) !important;
+  height: var(--ppt-handle-h, 14px) !important;
+  border-radius: 999px !important;
+  background: #fff !important;
+  border: 1px solid #cdd4e0 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12) !important;
+  pointer-events: auto !important;
+  z-index: 10000 !important;
+}
+
+.ppt-edit-element-resize-handle-n {
+  top: calc(var(--ppt-handle-h, 14px) / -2) !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  cursor: n-resize !important;
+}
+
+.ppt-edit-element-resize-handle-s {
+  bottom: calc(var(--ppt-handle-h, 14px) / -2) !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  cursor: s-resize !important;
+}
+
+.ppt-edit-element-resize-handle-w {
+  top: 50% !important;
+  left: 0 !important;
+  transform: translate(-50%, -50%) rotate(90deg) !important;
+  cursor: w-resize !important;
+}
+
+.ppt-edit-element-resize-handle-e {
+  top: 50% !important;
+  right: 0 !important;
+  transform: translate(50%, -50%) rotate(90deg) !important;
+  cursor: e-resize !important;
+}
+
+.ppt-edit-element-resize-border.ppt-edit-element-resize-disable-horizontal .ppt-edit-element-resize-handle-w,
+.ppt-edit-element-resize-border.ppt-edit-element-resize-disable-horizontal .ppt-edit-element-resize-handle-e {
+  display: none !important;
+}
+
+/* 文本选中框拖拽热区：向外约 8px、向内约 4px；手柄 z-index 更高 */
+.ppt-edit-element-drag-hit {
+  position: absolute !important;
+  pointer-events: auto !important;
+  cursor: move !important;
+  z-index: 9998 !important;
+}
+
+.ppt-edit-element-drag-hit-n {
+  top: -8px !important;
+  left: 0 !important;
+  right: 0 !important;
+  height: 12px !important;
+}
+
+.ppt-edit-element-drag-hit-s {
+  bottom: -8px !important;
+  left: 0 !important;
+  right: 0 !important;
+  height: 12px !important;
+}
+
+.ppt-edit-element-drag-hit-w {
+  top: 0 !important;
+  bottom: 0 !important;
+  left: -8px !important;
+  width: 12px !important;
+}
+
+.ppt-edit-element-drag-hit-e {
+  top: 0 !important;
+  bottom: 0 !important;
+  right: -8px !important;
+  width: 12px !important;
+}
+
+/* 图片缩放过程中的全局鼠标样式 */
+.image-resizing {
+  cursor: crosshair !important;
+}
+
+.image-resizing * {
+  cursor: crosshair !important;
+}
+
+/* 调整大小手柄样式 */
+.ppt-edit-resize-handle {
+  position: absolute !important;
+  width: 10px !important;
+  height: 10px !important;
+  background-color: #4B67FF !important;
+  border: 1px solid white !important;
+  border-radius: 50% !important;
+  pointer-events: auto !important;
+  z-index: 10000 !important;
+}
+
+/* 四个角的手柄位置 */
+.ppt-edit-resize-handle-nw {
+  top: -5px !important;
+  left: -5px !important;
+  cursor: nw-resize !important;
+}
+
+.ppt-edit-resize-handle-ne {
+  top: -5px !important;
+  right: -5px !important;
+  cursor: ne-resize !important;
+}
+
+.ppt-edit-resize-handle-sw {
+  bottom: -5px !important;
+  left: -5px !important;
+  cursor: sw-resize !important;
+}
+
+.ppt-edit-resize-handle-se {
+  bottom: -5px !important;
+  right: -5px !important;
+  cursor: se-resize !important;
+}
+
+/* 图片编辑引导气泡 */
+.ppt-edit-image-bubble {
+  position: absolute !important;
+  z-index: 9999 !important;
+  padding: 10px 28px !important;
+  border-radius: 10px !important;
+  font-size: 16px !important;
+  color: #fff !important;
+  box-shadow: 0px 0px 10px 0px rgba(0, 0, 0, 0.14);
+  background: linear-gradient(-64.65deg, rgba(162, 148, 252, 1),rgba(77, 105, 249, 1) 100%);
+  white-space: nowrap !important;
+  pointer-events: auto !important;
+  transition: all 300ms ease !important;
+  transform-origin: top center !important;
+  cursor: pointer;
+  letter-spacing: 2px;
+  animation: bubble-animation 0.5s ease-out forwards;
+}
+
+@keyframes bubble-animation {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) ;
+    -webkit-transform: translateY(20px) ;
+    -moz-transform: translateY(20px) ;
+    -ms-transform: translateY(20px) ;
+    -o-transform: translateY(20px) ;
+}
+  100% {
+    opacity: 1;
+    transform: translateY(0) ;
+    -webkit-transform: translateY(0) ;
+    -moz-transform: translateY(0) ;
+    -ms-transform: translateY(0) ;
+    -o-transform: translateY(0) ;
+}
+}
+
+.ppt-edit-image-bubble-content:hover {
+  transform: translateY(0) scale(1.1) !important;
+  transition: all 300ms ease !important;
+  -webkit-transform: translateY(0) scale(1.1) !important;
+  -moz-transform: translateY(0) scale(1.1) !important;
+  -ms-transform: translateY(0) scale(1.1) !important;
+  -o-transform: translateY(0) scale(1.1) !important;
+}
+
+.ppt-edit-image-bubble::before {
+    content: '';
+    position: absolute;
+    bottom: 98%; /* 指向顶部 */
+    left: 50%;
+    transform: translateX(-50%);
+    border-width: 0 8px 16px 8px;
+    border-style: solid;
+    border-color: transparent transparent #7982fa transparent; /* 倒三角 */
+}
+.ppt-edit-image-bubble::after {
+    content: '';
+    position: absolute;
+    bottom: 98%;
+    left: 0;
+    width: 100%;
+    height: 16px;
+    background-color: transparent;
+}
+
+/* AI生成 关键字高亮样式 */
+.ppt-edit-ai-highlight {
+  color: #FFE000 !important;
+  font-weight: 700 !important;
+}
+
+/* 海外版深色主题样式 */
+/* body[data-translations*="isMultilingualIntelligentCreation\":true"] .ppt-edit-toolbar {
+  background-color: #000 !important;
+  color: #fff !important;
+  border: 1px solid #414657 !important;
+  box-shadow: 0px 0px 5px 0px rgba(77, 152, 255, 0.3) !important;
+}
+
+body[data-translations*="isMultilingualIntelligentCreation\":true"] .ppt-edit-toolbar-separator {
+  background-color: rgba(255, 255, 255, 0.2) !important;
+} */
+
+body[data-translations*="isMultilingualIntelligentCreation\":true"] .ppt-edit-image-resize-handle {
+  background-color: #000 !important;
+  border: 1px solid #4B67FF !important;
+}
+
+/* 图片工具栏：适配大小 / 调整焦点 */
+.ppt-edit-image-tools .dropdown {
+  position: relative !important;
+}
+
+.ppt-edit-image-tools .dropdown.dropdown-open > .ppt-edit-image-tool-trigger .ppt-edit-toolbar-item,
+.ppt-edit-image-tools .dropdown.dropdown-open > .tooltip .ppt-edit-toolbar-item {
+  background-color: rgb(238 242 255) !important;
+  color: rgb(79 70 229) !important;
+}
+
+.ppt-edit-image-tools .dropdown.dropdown-open > .dropdown-content {
+  visibility: visible !important;
+  opacity: 1 !important;
+  display: block !important;
+}
+
+.ppt-edit-image-fit-popover,
+.ppt-edit-image-focus-popover {
+  position: absolute !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+}
+
+.ppt-edit-image-tools .dropdown.dropdown-bottom > .ppt-edit-image-fit-popover,
+.ppt-edit-image-tools .dropdown.dropdown-bottom > .ppt-edit-image-focus-popover {
+  top: calc(100% + 12px) !important;
+  bottom: auto !important;
+}
+
+.ppt-edit-image-tools .dropdown.dropdown-top > .ppt-edit-image-fit-popover,
+.ppt-edit-image-tools .dropdown.dropdown-top > .ppt-edit-image-focus-popover {
+  top: auto !important;
+  bottom: calc(100% + 12px) !important;
+}
+
+.ppt-edit-image-focus-marker {
+  background: #fff !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25) !important;
+}
+/* 针对所有可编辑元素，或者指定类名 */
+[contenteditable="true"] {
+  outline: none;
+  /* 避免进入编辑态后断行规则变化：长数字/连续字符不在中间被拆开（与 overflow-wrap:normal 一致） */
+  overflow-wrap: normal !important;
+  word-wrap: normal !important;
+  word-break: normal !important;
+}

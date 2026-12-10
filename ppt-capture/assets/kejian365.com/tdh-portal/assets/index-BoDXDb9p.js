@@ -1,0 +1,1 @@
+const a=t=>{const o=()=>{const e=document.createElement("textarea");e.value=t,e.style.position="fixed",e.style.opacity="0",document.body.appendChild(e),e.focus(),e.select();try{document.execCommand("copy")}catch{}document.body.removeChild(e)};navigator.clipboard&&location.protocol==="https:"?navigator.clipboard.writeText(t).then(()=>{}).catch(()=>{o()}):o()};export{a as c};

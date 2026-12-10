@@ -1,0 +1,1 @@
+function s(r){if(!r)return"";const e=r.error_message??r.errorMessage??r._error_message;return typeof e=="string"?e:""}function a(r){return!!r&&r.includes("纯图")}function t(r){return a(s(r))}export{a,t as i};

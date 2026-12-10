@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>封面页模板 · 国潮水墨</title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css"/>
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen overflow-hidden">
+    <!-- 页面容器：定义了整个PPT页面的标准尺寸(1280x720)、背景色和核心布局。 -->
+    <!-- 警告：此区域的尺寸(w-[1280px] h-[720px])和布局样式为页面基准，不可修改。 -->
+    <!-- 注意：禁止添加页眉和页脚 -->
+
+    <div class="w-[1280px] h-[720px] relative shadow-2xl overflow-hidden" style="font-family:'Songti SC','SimSun',serif;background-image:url('https://chatfiles.tydiczt.com/202611/tdh_creation/bg/2e819e3a4477455394cd88bfeebc9367.png');background-size:cover;background-position:center;">
+
+        <!-- -------------------- 背景装饰元素区域 (固定样式，不可修改，不可替换背景图) -------------------- -->
+        <div class="absolute inset-0 z-0">
+            <img src="https://chatfiles.tydiczt.com/202611/tdh_creation/bg/2e819e3a4477455394cd88bfeebc9367.png" class="w-full h-full object-cover" alt="国潮水墨背景">
+            <!-- 文字区半透蒙版 -->
+            <div class="absolute inset-0" style="background:linear-gradient(90deg,rgba(251,247,238,.94) 0%,rgba(251,247,238,.88) 26%,rgba(251,247,238,.62) 44%,rgba(251,247,238,.22) 62%,transparent 78%);"></div>
+        </div>
+
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域) -------------------- -->
+
+        <main class="relative z-10 h-full w-full flex flex-col justify-center pl-28 pr-40">
+
+            <div class="flex items-end gap-8">
+                <div class="w-px h-36 bg-gradient-to-b from-[#2E6E62] to-transparent"></div>
+                <div>
+                    <!-- 动画2 fadeInUp -->
+                    <h1 class="text-[80px] font-bold text-[#22453E] leading-tight tracking-wide animate__animated animate__fadeInUp">
+                        东方美学
+                    </h1>
+                    <!-- 动画3 fadeInUp -->
+                    <h1 class="text-[80px] font-bold text-[#2E6E62] leading-tight tracking-wide animate__animated animate__fadeInUp">
+                        品牌新生
+                    </h1>
+                </div>
+            </div>
+
+            <!-- 动画4 fadeIn delay-1s -->
+            <div class="mt-9 max-w-[520px] animate__animated animate__fadeIn animate__delay-1s">
+                <p class="text-[#3C5A52] text-base leading-loose tracking-wide">
+                    以东方气韵为骨，以现代设计为形。让千年美学在当代语境中重新生长，传统与未来在此交汇。
+                </p>
+            </div>
+
+            <!-- 动画5 fadeIn delay-2s -->
+            <div class="mt-10 flex items-center gap-6 text-xl text-[#5C7168] animate__animated animate__fadeIn animate__delay-2s">
+                <span><i class="fa-regular fa-calendar mr-2"></i>2026.01</span>
+                <span class="w-px h-4 bg-[#5C7168]/40"></span>
+                <span>品牌战略发布会</span>
+            </div>
+        </main>
+
+    </div>
+</body>
+</html>

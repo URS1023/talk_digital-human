@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>结束页模板 · 橙红科技</title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css"/>
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen overflow-hidden">
+    <!-- 页面容器：定义了整个PPT页面的标准尺寸(1280x720)、背景色和核心布局。 -->
+    <!-- 警告：此区域的尺寸(w-[1280px] h-[720px])和布局样式为页面基准，不可修改。 -->
+    <!-- 注意：禁止添加页眉和页脚 -->
+
+    <div class="w-[1280px] h-[720px] relative bg-[#FFFCF9] shadow-2xl overflow-hidden" style="font-family:'PingFang SC','Microsoft YaHei',sans-serif;">
+
+        <!-- -------------------- 背景装饰元素区域 (固定样式，不可修改，不可替换背景图) -------------------- -->
+        <div class="absolute inset-0 z-0">
+            <img src="https://chatfiles.tydiczt.com/202611/tdh_creation/bg/11c97c779c04b01b1b23b26000601b40.png" class="w-full h-full object-cover" alt="橙红科技背景">
+            <!-- 右侧文字区蒙版 -->
+            <div class="absolute inset-0" style="background:linear-gradient(270deg,rgba(255,252,249,.97) 0%,rgba(255,252,249,.94) 28%,rgba(255,252,249,.84) 44%,rgba(255,252,249,.44) 60%,transparent 78%);"></div>
+        </div>
+
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域) -------------------- -->
+        <!-- 右上装饰细线（静态） -->
+        <div class="absolute right-16 top-14 w-20 h-[2px] bg-[#F4511E]/45 z-10"></div>
+
+        <main class="relative z-10 h-full w-full flex flex-col justify-center items-end pr-24 pl-[46%] text-right">
+
+            <!-- 动画1 fadeIn：顶部小字 -->
+            <p class="text-[13px] font-bold tracking-[0.42em] text-[#F4511E] mb-6 animate__animated animate__fadeIn" style="font-family:Arial,sans-serif;">THANK YOU</p>
+
+            <!-- 动画2 zoomIn：巨型谢谢渐变大字 -->
+            <h1 class="text-[110px] font-black leading-none animate__animated animate__zoomIn" style="background-image:linear-gradient(120deg,#FF8A50 0%,#F4511E 40%,#C73E0E 72%,#F4511E 100%);-webkit-background-clip:text;background-clip:text;color:transparent;">谢谢</h1>
+
+            <!-- 动画3 fadeIn delay-1s：收尾文案 -->
+            <div class="mt-8 animate__animated animate__fadeIn animate__delay-1s">
+                <p class="mt-3 text-[13px] text-[#8A939C] tracking-wide">技术战略汇报 · 2026 年度 · 欢迎交流指正</p>
+            </div>
+        </main>
+    </div>
+</body>
+</html>

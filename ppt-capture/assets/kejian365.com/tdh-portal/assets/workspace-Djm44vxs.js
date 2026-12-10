@@ -1,0 +1,1 @@
+import{aW as r}from"./index-B0jsQ-_Q.js";function n(t){return r({url:"/train/tdh/index/humans",data:t})}function a(t){return r({url:"/train/tdh/index/templates",data:t})}function u(t){return r({url:"/admin/sys/hc/helps",data:t})}export{a,u as b,n as q};

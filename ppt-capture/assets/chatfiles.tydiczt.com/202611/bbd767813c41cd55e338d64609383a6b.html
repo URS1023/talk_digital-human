@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>内容页模板 · 橙红科技</title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css"/>
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen overflow-hidden">
+    <!-- 页面容器：定义了整个PPT页面的标准尺寸(1280x720)、背景色和核心布局。 -->
+    <!-- 警告：此区域的尺寸(w-[1280px] h-[720px])和布局样式为页面基准，不可修改。 -->
+    <!-- 注意：禁止添加页眉和页脚 -->
+
+    <div class="w-[1280px] h-[720px] relative bg-[#FFFCF9] shadow-2xl overflow-hidden" style="font-family:'PingFang SC','Microsoft YaHei',sans-serif;">
+
+        <!-- -------------------- 背景装饰元素区域 (固定样式，不可修改，不可替换背景图) -------------------- -->
+        <div class="absolute inset-0 z-0">
+            <img src="https://chatfiles.tydiczt.com/202611/tdh_creation/bg/11c97c779c04b01b1b23b26000601b40.png" class="w-full h-full object-cover" alt="橙红科技背景">
+            <!-- 整页蒙版：均匀一层浅暖白，背景科技纹理整体透出，内容区不再另加白块 -->
+            <div class="absolute inset-0" style="background:rgba(255,252,249,.84);"></div>
+        </div>
+
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域) -------------------- -->
+        <main class="relative z-10 h-full w-full flex flex-col px-16 py-9">
+
+            <!-- 动画1 fadeInDown：标题区 -->
+            <div class="mb-4 animate__animated animate__fadeInDown shrink-0">
+                <div class="flex items-end justify-between">
+                    <div>
+                        <div class="flex items-center gap-3">
+                            <span class="w-[6px] h-9 bg-[#F4511E]"></span>
+                            <h2 class="text-[34px] font-black text-[#1F2A33] tracking-tight">技术突破的四个支点</h2>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2×2 网格：动画2-5，flex-1 撑满剩余高度 -->
+            <div class="flex-1 grid grid-cols-2 grid-rows-2 gap-x-5 gap-y-4">
+                <!-- 动画2 fadeInUp -->
+                <div class="flex flex-col bg-white border-l-[3px] border-[#F4511E] px-6 py-5 shadow-[0_2px_10px_rgba(31,42,51,.05)] animate__animated animate__fadeInUp">
+                    <div class="flex items-baseline gap-3 mb-2 shrink-0">
+                        <span class="text-[13px] font-black text-[#F4511E]" style="font-family:Arial Black,sans-serif;">01</span>
+                        <h3 class="text-[20px] font-bold text-[#1F2A33]">算力底座</h3>
+                    </div>
+                    <div class="flex-1 flex items-center"><p class="text-[13.5px] leading-[1.85] text-[#5C6670]">混合调度与弹性扩缩容，让峰值成本下降三成，交付周期从周级压到天级。</p></div>
+                    <div class="shrink-0 pt-3 flex items-center gap-2">
+                        <span class="w-6 h-px bg-[#F4511E]/40"></span>
+                        <span class="text-[11px] tracking-widest text-[#9AA3AC]" style="font-family:Arial,sans-serif;">-30% COST · 周 → 天</span>
+                    </div>
+                </div>
+                <!-- 动画3 fadeInUp delay-1s -->
+                <div class="flex flex-col bg-white border-l-[3px] border-[#FF8A50] px-6 py-5 shadow-[0_2px_10px_rgba(31,42,51,.05)] animate__animated animate__fadeInUp animate__delay-1s">
+                    <div class="flex items-baseline gap-3 mb-2 shrink-0">
+                        <span class="text-[13px] font-black text-[#FF8A50]" style="font-family:Arial Black,sans-serif;">02</span>
+                        <h3 class="text-[20px] font-bold text-[#1F2A33]">数据治理</h3>
+                    </div>
+                    <div class="flex-1 flex items-center"><p class="text-[13.5px] leading-[1.85] text-[#5C6670]">统一口径与血缘追踪，把"同名不同义"的报表问题一次性收口。</p></div>
+                    <div class="shrink-0 pt-3 flex items-center gap-2">
+                        <span class="w-6 h-px bg-[#FF8A50]/40"></span>
+                        <span class="text-[11px] tracking-widest text-[#9AA3AC]" style="font-family:Arial,sans-serif;">1 套口径 · 全链路可溯</span>
+                    </div>
+                </div>
+                <!-- 动画4 fadeInUp delay-2s -->
+                <div class="flex flex-col bg-white border-l-[3px] border-[#C73E0E] px-6 py-5 shadow-[0_2px_10px_rgba(31,42,51,.05)] animate__animated animate__fadeInUp animate__delay-2s">
+                    <div class="flex items-baseline gap-3 mb-2 shrink-0">
+                        <span class="text-[13px] font-black text-[#C73E0E]" style="font-family:Arial Black,sans-serif;">03</span>
+                        <h3 class="text-[20px] font-bold text-[#1F2A33]">模型能力</h3>
+                    </div>
+                    <div class="flex-1 flex items-center"><p class="text-[13.5px] leading-[1.85] text-[#5C6670]">行业语料微调 + 检索增强，把通用模型变成懂业务的专用助手。</p></div>
+                    <div class="shrink-0 pt-3 flex items-center gap-2">
+                        <span class="w-6 h-px bg-[#C73E0E]/40"></span>
+                        <span class="text-[11px] tracking-widest text-[#9AA3AC]" style="font-family:Arial,sans-serif;">12 个业务场景已上线</span>
+                    </div>
+                </div>
+                <!-- 动画5 fadeInUp delay-3s -->
+                <div class="flex flex-col bg-white border-l-[3px] border-[#F4511E]/60 px-6 py-5 shadow-[0_2px_10px_rgba(31,42,51,.05)] animate__animated animate__fadeInUp animate__delay-3s">
+                    <div class="flex items-baseline gap-3 mb-2 shrink-0">
+                        <span class="text-[13px] font-black text-[#F4511E]/60" style="font-family:Arial Black,sans-serif;">04</span>
+                        <h3 class="text-[20px] font-bold text-[#1F2A33]">工程效能</h3>
+                    </div>
+                    <div class="flex-1 flex items-center"><p class="text-[13.5px] leading-[1.85] text-[#5C6670]">全链路自动化流水线，日均构建 240 次，回归测试从 4 小时到 18 分钟。</p></div>
+                    <div class="shrink-0 pt-3 flex items-center gap-2">
+                        <span class="w-6 h-px bg-[#F4511E]/40"></span>
+                        <span class="text-[11px] tracking-widest text-[#9AA3AC]" style="font-family:Arial,sans-serif;">240 次/日 · 4h → 18min</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 数据条：动画6-8（三个数据各自入场），撑满整行宽度 -->
+            <div class="shrink-0 flex items-center justify-around bg-[#1F2A33] mt-4 py-3.5">
+                <!-- 动画6 zoomIn -->
+                <div class="flex-1 text-center animate__animated animate__zoomIn animate__delay-2s">
+                    <div class="text-[26px] font-black text-white leading-none" style="font-family:Arial Black,sans-serif;">98.6<span class="text-[15px]">%</span></div>
+                    <div class="text-[11px] text-white/55 mt-1.5 tracking-wider">系统可用性</div>
+                </div>
+                <span class="w-px h-9 bg-white/15"></span>
+                <!-- 动画7 zoomIn delay-3s -->
+                <div class="flex-1 text-center animate__animated animate__zoomIn animate__delay-3s">
+                    <div class="text-[26px] font-black text-[#FF8A50] leading-none" style="font-family:Arial Black,sans-serif;">3.2<span class="text-[15px]">x</span></div>
+                    <div class="text-[11px] text-white/55 mt-1.5 tracking-wider">推理提速</div>
+                </div>
+                <span class="w-px h-9 bg-white/15"></span>
+                <!-- 动画8 zoomIn delay-4s -->
+                <div class="flex-1 text-center animate__animated animate__zoomIn animate__delay-4s">
+                    <div class="text-[26px] font-black text-white leading-none" style="font-family:Arial Black,sans-serif;">47<span class="text-[15px]"> 项</span></div>
+                    <div class="text-[11px] text-white/55 mt-1.5 tracking-wider">专利受理</div>
+                </div>
+            </div>
+
+            <!-- 动画9 fadeIn delay-5s：底部说明 -->
+            <p class="shrink-0 mt-2.5 text-[11.5px] text-[#8A939C] tracking-wide animate__animated animate__fadeIn animate__delay-5s" style="text-shadow:0 1px 2px rgba(255,255,255,.9),0 0 6px rgba(255,255,255,.8);">数据来源：2026 年度技术运营月报（1—10 月均值）</p>
+        </main>
+    </div>
+</body>
+</html>

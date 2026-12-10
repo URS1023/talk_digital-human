@@ -1,0 +1,1 @@
+import{aW as i}from"./index-B0jsQ-_Q.js";function a(t){return i({url:"/aippt/v1/pptx/animation/check",data:t})}function p(t){return i({url:"/aippt/v1/pptx/animation/create",data:t})}function r(t){return i({url:"/aippt/v1/pptx/animation/detail",data:t})}function e(t){return i({url:"/aippt/v1/pptx/animation/retry",data:t})}export{p as a,a as b,r as q,e as s};

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>章节页模板 · 橙红科技</title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css"/>
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen overflow-hidden">
+    <!-- 页面容器：定义了整个PPT页面的标准尺寸(1280x720)、背景色和核心布局。 -->
+    <!-- 警告：此区域的尺寸(w-[1280px] h-[720px])和布局样式为页面基准，不可修改。 -->
+    <!-- 注意：禁止添加页眉和页脚 -->
+
+    <div class="w-[1280px] h-[720px] relative bg-[#FFFCF9] shadow-2xl overflow-hidden" style="font-family:'PingFang SC','Microsoft YaHei',sans-serif;">
+
+        <!-- -------------------- 背景装饰元素区域 (固定样式，不可修改，不可替换背景图) -------------------- -->
+        <div class="absolute inset-0 z-0">
+            <img src="https://chatfiles.tydiczt.com/202611/tdh_creation/bg/11c97c779c04b01b1b23b26000601b40.png" class="w-full h-full object-cover" alt="橙红科技背景">
+            <!-- 右侧文字区蒙版 -->
+            <div class="absolute inset-0" style="background:linear-gradient(270deg,rgba(255,252,249,.97) 0%,rgba(255,252,249,.94) 30%,rgba(255,252,249,.82) 46%,rgba(255,252,249,.42) 62%,transparent 80%);"></div>
+        </div>
+
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域) -------------------- -->
+        <!-- 左侧巨型水印（静态装饰，不与文字叠加） -->
+        <p class="absolute left-14 top-14 text-[120px] font-black leading-none select-none pointer-events-none text-[#F4511E]/[0.06]" style="font-family:Arial Black,sans-serif;">CHAPTER</p>
+
+        <main class="relative z-10 h-full w-full flex flex-col justify-center items-end pr-24 pl-[44%] text-right">
+
+
+            <!-- 动画1 fadeInDown：数字在上（渐变大字） -->
+            <p class="text-[128px] font-black leading-none mb-1 animate__animated animate__fadeInDown" style="font-family:Arial Black,sans-serif;background-image:linear-gradient(135deg,#FF8A50 0%,#F4511E 48%,#C73E0E 78%,#F4511E 100%);-webkit-background-clip:text;background-clip:text;color:transparent;">01</p>
+
+            <!-- 动画2 fadeInUp：章节名在数字下方 -->
+            <h2 class="text-[56px] font-black text-[#1F2A33] leading-tight tracking-tight animate__animated animate__fadeInUp">技术突破</h2>
+
+            <!-- 动画3 zoomIn：短分割条 -->
+            <div class="flex justify-end gap-2 my-6 animate__animated animate__zoomIn">
+                <span class="w-16 h-[3px] bg-[#F4511E]"></span>
+                <span class="w-8 h-[3px] bg-[#FFB48A]"></span>
+            </div>
+
+
+        </main>
+    </div>
+</body>
+</html>

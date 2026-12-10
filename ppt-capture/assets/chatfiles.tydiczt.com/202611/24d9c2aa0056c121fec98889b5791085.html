@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>封面页模板 · 橙红科技</title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css"/>
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen overflow-hidden">
+    <!-- 页面容器：定义了整个PPT页面的标准尺寸(1280x720)、背景色和核心布局。 -->
+    <!-- 警告：此区域的尺寸(w-[1280px] h-[720px])和布局样式为页面基准，不可修改。 -->
+    <!-- 注意：禁止添加页眉和页脚 -->
+
+    <div class="w-[1280px] h-[720px] relative bg-[#FFFCF9] shadow-2xl overflow-hidden" style="font-family:'PingFang SC','Microsoft YaHei',sans-serif;">
+
+        <!-- -------------------- 背景装饰元素区域 (固定样式，不可修改，不可替换背景图) -------------------- -->
+        <div class="absolute inset-0 z-0">
+            <img src="https://chatfiles.tydiczt.com/202611/tdh_creation/bg/11c97c779c04b01b1b23b26000601b40.png" class="w-full h-full object-cover" alt="橙红科技背景">
+            <!-- 文字区半透蒙版：右侧为文字区，用近白渐变向右铺满，左侧科技元素透出 -->
+            <div class="absolute inset-0" style="background:linear-gradient(270deg,rgba(255,252,249,.97) 0%,rgba(255,252,249,.95) 22%,rgba(255,252,249,.86) 38%,rgba(255,252,249,.52) 54%,rgba(255,252,249,.14) 70%,transparent 84%);"></div>
+        </div>
+
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域) -------------------- -->
+        <!-- 右上角装饰细线（静态，不带动画） -->
+        <div class="absolute right-16 top-14 w-24 h-[2px] bg-[#F4511E]/50 z-10"></div>
+        <div class="absolute right-16 top-[68px] w-12 h-[2px] bg-[#F4511E]/25 z-10"></div>
+
+        <main class="relative z-10 h-full w-full flex flex-col justify-center items-end pr-24 pl-[46%] text-right">
+
+            <!-- 动画1 fadeInUp：主标题（橙色渐变大字） -->
+            <p class="text-[92px] font-black leading-none mb-6 animate__animated animate__fadeInUp" style="font-family:Arial Black,sans-serif;background-image:linear-gradient(120deg,#FF8A50 0%,#F4511E 42%,#C73E0E 74%,#F4511E 100%);-webkit-background-clip:text;background-clip:text;color:transparent;">2026</p>
+
+            <!-- 动画2-5 fadeInUp：副标题两行按词入场（深色，保持原样式） -->
+            <h1 class="text-[66px] font-black text-[#1F2A33] leading-[1.15] tracking-tight">
+                <span class="inline-block animate__animated animate__fadeInUp animate__delay-1s">数智</span><span class="inline-block animate__animated animate__fadeInUp animate__delay-1s">驱动</span><br>
+                <span class="inline-block animate__animated animate__fadeInUp animate__delay-2s">创新</span><span class="inline-block animate__animated animate__fadeInUp animate__delay-2s">未来</span>
+            </h1>
+        </main>
+    </div>
+</body>
+</html>

@@ -1,0 +1,1 @@
+function e(t){return Object.prototype.toString.call(t)==="[object Object]"}function i(t){return Number.isFinite(+t)}function r(){return/firefox/i.test(navigator.userAgent)}export{i as a,e as b,r as i};
