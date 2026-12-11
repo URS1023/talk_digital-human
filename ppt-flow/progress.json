@@ -1,0 +1,101 @@
+{
+  "topic": "高效团队会议：从会前准备到会后跟进",
+  "actualPages": 5,
+  "theme": "经典_智蓝商务",
+  "steps": [
+    {
+      "step": "输入主题并开始创作",
+      "topic": "高效团队会议：从会前准备到会后跟进",
+      "requirements": "面向日常项目团队，中文，约6页。给出会议前、中、后的行动步骤，并附一页可执行清单。简洁商务风，使用原创示例。"
+    },
+    {
+      "step": "提交生成大纲",
+      "pages": 6,
+      "language": "中文",
+      "depth": "简洁",
+      "illustration": "少图"
+    },
+    {
+      "step": "大纲可编辑",
+      "detectedPageControls": 6,
+      "streamBytes": 0,
+      "outlineComplete": false
+    },
+    {
+      "step": "选择模板",
+      "theme": "经典_智蓝商务"
+    },
+    {
+      "step": "幻灯片生成待确认",
+      "pages": 6,
+      "estimatedComputePoints": 54,
+      "theme": "经典_智蓝商务"
+    },
+    {
+      "step": "确认生成",
+      "approvedComputePoints": 54
+    },
+    {
+      "step": "在余额内精简为五页",
+      "pages": 5,
+      "removed": "常见误区避坑指南"
+    },
+    {
+      "step": "提交五页方案",
+      "pages": 5,
+      "estimatedComputePoints": 46
+    },
+    {
+      "step": "五页生成完成",
+      "progress": {
+        "state": "completed",
+        "progress": {
+          "total": 6,
+          "completed": 6,
+          "failed": 0,
+          "percentage": 100
+        },
+        "pageAssets": [
+          5
+        ]
+      }
+    },
+    {
+      "step": "手工编辑并保存封面演讲稿",
+      "change": "执行提示：会后24小时内，把结论、责任人和截止时间写进共享清单。",
+      "appearsInEditor": true
+    },
+    {
+      "step": "实际下载PDF",
+      "file": "meeting-workflow.pdf",
+      "bytes": 1356324
+    },
+    {
+      "step": "核对可编辑PPTX下载",
+      "entitlement": "会员专属",
+      "visibleStatus": [
+        "heading PPTX 文档, Value: 3",
+        "text PPTX 文档",
+        "text 会员专属"
+      ]
+    },
+    {
+      "step": "刷新验证编辑已持久化",
+      "verified": true
+    }
+  ],
+  "outlineEvidence": "saved project response and successful generation request",
+  "outlineFile": "outline.json",
+  "initialOutlineFile": "outline-initial.json",
+  "resourceIndex": "evidence.json",
+  "recordedResponses": 75,
+  "presentationRoute": "/tdh-portal/#/pptGenView?id=01e37e08d9219f220116c2f59412f6&source=ppt",
+  "exported": {
+    "format": "PDF",
+    "file": "meeting-workflow.pdf",
+    "pages": 5
+  },
+  "editablePptx": "会员专属",
+  "awaitingComputePointApproval": false,
+  "eventBufferGap": true
+}

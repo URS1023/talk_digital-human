@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import base64
 import hashlib
 import html
@@ -10,7 +11,7 @@ import re
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
-from replay_har import ARCHIVE, CAPTURE, PRIMARY_HOST, _local_path
+from replay_har import ARCHIVE, CAPTURE, PPT_STATUS, PRIMARY_HOST, _local_path
 
 
 def _content(entry: dict) -> bytes:
@@ -33,7 +34,9 @@ def _asset_path(host: str, path: str) -> Path:
     return Path("assets", _windows_name(host), *names)
 
 
-def _export_assets(entries: list[dict]) -> tuple[list[dict], dict[tuple[str, str], tuple[int, dict]]]:
+def _export_assets(
+    entries: list[dict], destination: Path = CAPTURE,
+) -> tuple[list[dict], dict[tuple[str, str], tuple[int, dict]]]:
     assets = []
     files = {}
     responses = {}
@@ -58,7 +61,7 @@ def _export_assets(entries: list[dict]) -> tuple[list[dict], dict[tuple[str, str
         if key in files:
             continue
 
-        output = CAPTURE / target
+        output = destination / target
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(data)
         files[key] = digest
@@ -99,7 +102,7 @@ def _find_ppt_evidence(entries: list[dict]) -> tuple[list[dict], str, dict[int, 
             packet = re.search(r"^event: outline_complete\r?\ndata: ([^\r\n]+)", stream, re.M)
             if packet:
                 outline = json.loads(packet[1]).get("markdown_outline", "")
-        if path.startswith("/api/aippt/v1/ppt/") and path.endswith("/status"):
+        if PPT_STATUS.fullmatch(path):
             data = json.loads(_content(entry)).get("data")
             if isinstance(data, dict):
                 record["task_status"] = data.get("status")
@@ -108,7 +111,9 @@ def _find_ppt_evidence(entries: list[dict]) -> tuple[list[dict], str, dict[int, 
     return api, outline, dict(status_by_task.values())
 
 
-def _export_slides(statuses: dict[int, dict], responses: dict[tuple[str, str], tuple[int, dict]]) -> list[dict]:
+def _export_slides(
+    statuses: dict[int, dict], responses: dict[tuple[str, str], tuple[int, dict]], destination: Path,
+) -> list[dict]:
     slides = []
     for sample, status in statuses.items():
         for item in status.get("variables", {}).get("页面列表", []):
@@ -123,7 +128,7 @@ def _export_slides(statuses: dict[int, dict], responses: dict[tuple[str, str], t
             for page in pages.values():
                 number = int(page["page_number"])
                 filename = f"pages/{sample}/{number:02d}.html"
-                output = CAPTURE / filename
+                output = destination / filename
                 output.parent.mkdir(parents=True, exist_ok=True)
                 output.write_text(page["html_content"], encoding="utf-8")
                 image = urlsplit(page.get("image", ""))
@@ -141,7 +146,7 @@ def _export_slides(statuses: dict[int, dict], responses: dict[tuple[str, str], t
     return sorted(slides, key=lambda slide: (slide["status_entry"], slide["number"]))
 
 
-def _build_index(slides: list[dict], assets: list[dict], has_outline: bool) -> None:
+def _build_index(slides: list[dict], assets: list[dict], has_outline: bool, destination: Path) -> None:
     previews = []
     for sample in dict.fromkeys(slide["status_entry"] for slide in slides):
         pages = {p["number"]: p for p in slides if p["status_entry"] == sample}
@@ -168,7 +173,15 @@ def _build_index(slides: list[dict], assets: list[dict], has_outline: bool) -> N
             templates.append(f'<li><a href="{url}">{html.escape(Path(path).stem)}</a></li>')
 
     outline = '<li><a href="outline.txt">录制的大纲</a></li>' if has_outline else ""
-    (CAPTURE / "index.html").write_text(
+    if not outline and (destination / "outline.json").is_file():
+        outline = '<li><a href="outline.json">录制的大纲</a></li>'
+    deck = ('<li><a href="meeting-workflow.pptx">下载实跑导出的 PPTX</a></li>'
+            if (destination / "meeting-workflow.pptx").is_file() else "")
+    if (destination / "meeting-workflow.pdf").is_file():
+        deck += '<li><a href="meeting-workflow.pdf">查看实跑导出的 PDF</a></li>'
+    workflow = ('<li><a href="progress.json">查看实跑步骤和验证结果</a></li>'
+                if (destination / "progress.json").is_file() else "")
+    (destination / "index.html").write_text(
         "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         "<title>PPT制作 · 本地素材</title><style>"
@@ -177,7 +190,7 @@ def _build_index(slides: list[dict], assets: list[dict], has_outline: bool) -> N
         "<h1>PPT制作 · 本地素材</h1>"
         "<ul><li><a href=\"/tdh-portal/\">录制的门户</a></li>"
         "<li><a href=\"evidence.json\">代码、素材和接口记录索引</a></li>"
-        f"{outline}</ul>{''.join(previews)}<h2>模板页</h2><ul>{''.join(templates)}</ul>"
+        f"{outline}{deck}{workflow}</ul>{''.join(previews)}<h2>模板页</h2><ul>{''.join(templates)}</ul>"
         "</body></html>",
         encoding="utf-8",
     )
@@ -185,21 +198,27 @@ def _build_index(slides: list[dict], assets: list[dict], has_outline: bool) -> N
 
 def main() -> None:
     """Write the captured files, slide previews and original HAR record numbers."""
-    with ARCHIVE.open(encoding="utf-8-sig") as archive:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--har", type=Path, default=ARCHIVE)
+    parser.add_argument("--output", type=Path, default=CAPTURE)
+    options = parser.parse_args()
+    destination = options.output.resolve()
+    destination.mkdir(parents=True, exist_ok=True)
+    with options.har.open(encoding="utf-8-sig") as archive:
         entries = json.load(archive)["log"]["entries"]
-    assets, responses = _export_assets(entries)
+    assets, responses = _export_assets(entries, destination)
     api, outline, statuses = _find_ppt_evidence(entries)
-    slides = _export_slides(statuses, responses)
+    slides = _export_slides(statuses, responses, destination)
     if outline:
-        (CAPTURE / "outline.txt").write_text(outline, encoding="utf-8")
+        (destination / "outline.txt").write_text(outline, encoding="utf-8")
     missing = [{"har_entry": n, "host": urlsplit(e["request"]["url"]).netloc,
                 "path": unquote(urlsplit(e["request"]["url"]).path),
                 "media_type": e["response"]["content"].get("mimeType", "")}
                for n, e in enumerate(entries, 1) if "text" not in e["response"]["content"]]
     evidence = {"assets": assets, "api": api, "slides": slides, "missing_bodies": missing}
-    (CAPTURE / "evidence.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
-    _build_index(slides, assets, bool(outline))
-    print(f"Exported {len(assets)} assets, {len(slides)} slides and {len(api)} API records to {CAPTURE}")
+    (destination / "evidence.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
+    _build_index(slides, assets, bool(outline), destination)
+    print(f"Exported {len(assets)} assets, {len(slides)} slides and {len(api)} API records to {destination}")
 
 
 if __name__ == "__main__":

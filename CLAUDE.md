@@ -34,6 +34,10 @@ python replay_har.py --extract    # rebuild replay-data/index.json + bodies from
 
 **Limits** — POST bodies over 32 MB are rejected with 413.
 
+## Product documentation
+
+`产品文档/` holds the enterprise-grade product planning set (requirements, UI design system, UX interaction specs, page/interface design, and the extracted baseline analysis appendix). It is documentation only — do not treat it as source code, and update the docs (not the code) when requirements change. `产品文档/附录/A-抓取数据分析与信息清单.md` records what the captured baseline site does and which files the claims come from; `产品文档/附录/B-二轮素材增量分析.md` covers the later capture round (live HAR, PPT flow, plaza and open platform).
+
 ## Notes for editing
 
 - Hosts are enumerated from *all* HAR entries (even non-extractable ones), because client code may reference them; the rewrite regex is built from that list. Adding a new host means re-extracting.

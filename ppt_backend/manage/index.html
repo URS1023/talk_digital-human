@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PPT 工作区管理</title>
+  <link rel="stylesheet" href="./manage.css">
+  <script type="module" src="./manage.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="./"><span aria-hidden="true">P</span> PPT 工作区管理</a>
+    <div class="actions"><a class="button" href="http://127.0.0.1:8080/">返回创作空间</a><button id="logout" hidden>退出</button></div>
+  </header>
+  <main id="login" class="login">
+    <h1>连接本地工作区</h1>
+    <form id="auth" class="form">
+      <label>访问令牌<input name="token" type="password" required autocomplete="current-password"></label>
+      <small>令牌文件位于 <code>.ppt-backend-data/local-token.txt</code></small>
+      <button class="primary">连接</button>
+    </form>
+  </main>
+  <div class="frame" id="workspace" hidden>
+    <nav aria-label="后台管理" class="nav">
+      <button data-view="tasks" aria-current="page">生成任务</button>
+      <button data-view="projects">PPT 项目</button>
+      <button data-view="templates">版式模板</button>
+      <button data-view="skills">生成技能</button>
+      <button data-view="exports">导出记录</button>
+    </nav>
+    <main class="content">
+      <section class="heading"><div><h1 id="heading">生成任务</h1><p id="description"></p></div><button id="refresh">刷新</button></section>
+      <dl class="overview" id="overview" aria-label="工作区总览"></dl>
+      <section class="results" id="results" aria-label="管理结果" aria-busy="false"></section>
+    </main>
+  </div>
+  <p id="message" class="message" role="status" hidden></p>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <header class="heading"><h2 id="detail-title"></h2><form method="dialog"><button aria-label="关闭详情">关闭</button></form></header>
+    <div id="detail-body"></div>
+  </dialog>
+</body>
+</html>

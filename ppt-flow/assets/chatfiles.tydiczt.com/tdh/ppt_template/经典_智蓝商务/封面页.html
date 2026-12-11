@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>封面页模版</title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css"/>
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+<body class="bg-gray-200 flex items-center justify-center min-h-screen">
+    <!-- 页面容器：定义了整个PPT页面的标准尺寸(1280x720)、背景色和核心布局。 -->
+    <!-- 警告：此区域的尺寸(w-[1280px] h-[720px])和布局样式为页面基准，不可修改。 -->
+    <div class="w-[1280px] h-[720px] bg-white shadow-lg overflow-hidden relative flex flex-col">
+        
+        <!-- -------------------- 背景装饰元素区域 (固定样式，不可修改，可替换背景图) -------------------- -->
+        <div class="absolute top-0 left-0 w-full h-full overflow-hidden">
+            <!-- 装饰1: 左上角圆形 -->
+            <div class="absolute -top-1/4 -left-1/4 w-1/2 h-1/2 bg-blue-900/10 rounded-full"></div>
+            <!-- 装饰2: 右下角圆形 -->
+            <div class="absolute -bottom-1/4 -right-1/4 w-1/2 h-1/2 bg-gray-500/10 rounded-full"></div>
+            
+            <!-- 装饰3: "波浪" SVG -->
+            <svg class="absolute bottom-0 left-0 w-full h-40 text-blue-900/80" viewBox="0 0 1440 160" preserveAspectRatio="none">
+                <path fill="currentColor" fill-opacity="1" d="M0,128L48,117.3C96,107,192,85,288,80C384,75,480,85,576,106.7C672,128,768,160,864,160C960,160,1056,128,1152,112C1248,96,1344,96,1392,96L1440,96L1440,160L1392,160C1344,160,1248,160,1152,160C1056,160,960,160,864,160C768,160,672,160,576,160C480,160,384,160,288,160C192,160,96,160,48,160L0,160Z"></path>
+            </svg>
+        </div>
+
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域) -------------------- -->
+
+        <main class="w-full h-full flex flex-col justify-center items-center p-24 z-10 text-center">
+            
+            <!-- 标题和副标题区域 -->
+            <div class="animate__animated animate__fadeInDown">
+                <!-- 主标题 -->
+                <h1 class="text-6xl font-bold text-blue-900 leading-tight mb-4">商业计划书与市场分析报告</h1>
+                
+                <!-- 分割线装饰 -->
+                <div class="w-32 h-1 bg-blue-800 mx-auto my-6"></div>
+
+                <!-- 副标题 -->
+                <p class="text-2xl text-gray-600">探索未来市场的无限可能</p>
+            </div>
+            
+                <!-- 汇报人及日期信息 -->
+            <div class="mt-16 animate__animated animate__fadeInUp animate__delay-1s">
+                <!-- 汇报人 -->
+                <p class="text-xl text-gray-700 font-semibold">汇报人：[您的姓名]</p>
+                <!-- 日期  -->
+                <p class="text-lg text-gray-600 mt-2">日期：[汇报日期]</p>
+            </div>
+        </main>
+        
+        <footer class="absolute bottom-0 left-0 w-full p-10 flex justify-between items-center z-10">
+        </footer>
+    </div>
+</body>
+</html>

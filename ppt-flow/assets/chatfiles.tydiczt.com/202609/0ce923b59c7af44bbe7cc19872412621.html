@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>内容页模板 </title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css"/>
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+
+    <!-- 
+    ==========================================================================
+    PPT 设计配色规范 (Design System) - 商务蓝调版
+    ==========================================================================
+    
+    1. 核心主色 (Primary Colors)
+       - 深邃蓝 (Deep Blue): text-blue-900, bg-blue-900
+         用途: 页面大标题、重要背景、强调文字
+       - 经典蓝 (Classic Blue): text-blue-800, bg-blue-800
+         用途: 分割线、图标主色、数字序号
+
+    2. 辅助中性色 (Neutral Colors)
+       - 正文灰 (Body Gray): text-gray-600 (正文), text-gray-700 (次要标题)
+       - 装饰灰 (Decor Gray): bg-gray-500 (低透明度装饰), border-gray-300 (虚线/边框)
+       - 背景白 (Background White): bg-white (卡片/主背景), bg-gray-50 (微弱底纹)
+
+    3. 装饰元素规范 (Decoration Style)
+       - 形状: 正圆形 (rounded-full)
+       - 透明度: 极低透明度 (bg-blue-900/5, bg-gray-500/10)
+       - 风格: 几何硬边，清晰锐利 (无高斯模糊/混合模式)
+    ==========================================================================
+    -->
+
+<body class="bg-gray-200 flex items-center justify-center min-h-screen">
+    <!-- 页面容器：定义了整个PPT页面的标准尺寸(1280x720)、背景色和核心布局。 -->
+    <!-- 警告：此区域的尺寸(w-[1280px] h-[720px])和布局样式为页面基准，不可修改。 -->
+    <!-- 注意：禁止添加页眉和页脚 -->
+
+    <div class="w-[1280px] h-[720px] bg-white shadow-lg overflow-hidden relative flex flex-col p-16">
+
+       <!-- -------------------- 背景装饰元素区域 (固定样式，不可修改) -------------------- -->
+        <div class="absolute top-0 right-0 -mr-20 -mt-20 w-80 h-80 bg-blue-900/5 rounded-full z-0"></div>
+        <div class="absolute bottom-0 left-0 -ml-16 -mb-16 w-64 h-64 bg-gray-500/10 rounded-full z-0"></div>
+
+        <!-- -------------------- 顶部标题栏 （仅可修改标题文字内容） -------------------- -->
+        <header class="w-full mb-10 flex-shrink-0 relative z-10">
+            <h2 class="text-4xl font-bold text-blue-900 pb-3 border-b-4 border-blue-800 inline-block animate__animated animate__fadeInDown">
+                核心要点分析
+            </h2>
+        </header>
+
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域，不可使用背景图) -------------------- -->
+        <main class="flex-grow w-full flex items-center gap-16 relative z-10">
+            
+            <!-- 左侧文本内容 -->
+            <div class="w-1/2 flex flex-col space-y-10 animate__animated animate__fadeInLeft">
+                
+                <!-- Item 1 -->
+                <div class="flex items-start group">
+                    <div class="flex-shrink-0 w-14 h-14 bg-blue-100 rounded-full flex items-center justify-center shadow-sm group-hover:bg-blue-900 transition-colors duration-300">
+                        <i class="fas fa-landmark text-2xl text-blue-800 group-hover:text-white transition-colors duration-300"></i>
+                    </div>
+                    <div class="ml-6">
+                        <h3 class="text-2xl font-bold text-blue-900 mb-2">战略定位清晰</h3>
+                        <p class="text-gray-600 leading-relaxed text-lg text-justify">
+                            公司聚焦核心业务，明确长期发展方向与市场定位，为持续增长奠定基础。
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Item 2 -->
+                <div class="flex items-start group">
+                    <div class="flex-shrink-0 w-14 h-14 bg-gray-100 rounded-full flex items-center justify-center shadow-sm group-hover:bg-blue-800 transition-colors duration-300">
+                        <i class="fas fa-users text-2xl text-gray-700 group-hover:text-white transition-colors duration-300"></i>
+                    </div>
+                    <div class="ml-6">
+                        <h3 class="text-2xl font-bold text-blue-900 mb-2">客户关系稳固</h3>
+                        <p class="text-gray-600 leading-relaxed text-lg text-justify">
+                            通过优质服务与深度合作，建立了高忠诚度的客户群体，市场口碑良好。
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Item 3 -->
+                <div class="flex items-start group">
+                    <div class="flex-shrink-0 w-14 h-14 bg-blue-50 rounded-full flex items-center justify-center shadow-sm group-hover:bg-blue-900 transition-colors duration-300">
+                        <i class="fas fa-microchip text-2xl text-blue-600 group-hover:text-white transition-colors duration-300"></i>
+                    </div>
+                    <div class="ml-6">
+                        <h3 class="text-2xl font-bold text-blue-900 mb-2">技术创新驱动</h3>
+                        <p class="text-gray-600 leading-relaxed text-lg text-justify">
+                            持续投入研发，掌握多项核心专利技术，产品竞争力行业领先。
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右侧图片占位 -->
+            <div class="w-1/2 h-full flex items-center justify-center animate__animated animate__fadeInRight">
+
+                <div class="w-full h-[460px] bg-white rounded-xl shadow-xl overflow-hidden p-3 border border-gray-200 transform rotate-2 hover:rotate-0 transition-transform duration-500">
+                     <img src="https://chatfiles.tydiczt.com/202604/tdh_creation/bg/68e64872ace883c4a2ef981356ce1c29.png" alt="数据分析图表" class="w-full h-full object-cover rounded-lg">
+                </div>
+            </div>
+        </main>
+    </div>
+</body>
+</html>

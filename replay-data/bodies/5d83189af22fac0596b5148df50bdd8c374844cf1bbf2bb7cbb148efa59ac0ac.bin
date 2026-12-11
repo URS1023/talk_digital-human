@@ -1,0 +1,1 @@
+import{d as a,r,b as o,I as n,e as t}from"./index-B0jsQ-_Q.js";const l=["src"],f=a({__name:"FileManager",setup(s){const e=r("/pan-portal");return o(()=>{e.value=`${window.location.origin}/pan-portal`}),(c,i)=>(n(),t("iframe",{class:"w-full h-full",src:e.value,frameborder:"0"},null,8,l))}});export{f as default};

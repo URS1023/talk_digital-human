@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>目录页</title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css"/>
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+<body class="bg-gray-200 flex items-center justify-center min-h-screen">
+
+    <!-- 页面容器：定义了整个PPT页面的标准尺寸(1280x720)、背景色和核心布局。 -->
+    <!-- 警告：此区域的尺寸(w-[1280px] h-[720px])和布局样式为页面基准，不可修改。 -->
+    <div class="w-[1280px] h-[720px] bg-white shadow-lg overflow-hidden relative flex">
+        
+        <!-- -------------------- 左侧装饰元素区域 (固定样式，不可修改，不可使用背景图) -------------------- -->
+        <div class="w-1/3 bg-blue-900 flex flex-col justify-center items-center text-white p-12 relative">
+             <div class="absolute top-0 left-0 w-full h-full bg-black/20"></div>
+            
+            <div class="z-10 text-center animate__animated animate__fadeInDown">
+                
+                <h2 class="text-5xl font-bold border-b-4 border-gray-400 pb-4 whitespace-nowrap">C O N T E N T S</h2>
+                
+                <p class="text-2xl mt-4 opacity-80">目录</p>
+            </div>
+        </div>
+
+
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域) -------------------- -->
+        <div class="w-2/3 flex flex-col justify-center p-20">
+            
+            <ol class="space-y-8 text-2xl text-gray-700">
+                
+                <li class="flex items-center animate__animated animate__fadeInRight" style="animation-delay: 0.2s;">
+                    <span class="text-4xl font-bold text-blue-800 w-16">01</span>
+                    <span class="border-b-2 border-dotted border-gray-300 flex-grow mx-4"></span>
+                    <span>市场宏观环境分析</span>
+                </li>
+                
+                <li class="flex items-center animate__animated animate__fadeInRight" style="animation-delay: 0.4s;">
+                    <span class="text-4xl font-bold text-blue-800 w-16">02</span>
+                    <span class="border-b-2 border-dotted border-gray-300 flex-grow mx-4"></span>
+                    <span>目标用户群体画像</span>
+                </li>
+
+                <li class="flex items-center animate__animated animate__fadeInRight" style="animation-delay: 0.6s;">
+                    <span class="text-4xl font-bold text-blue-800 w-16">03</span>
+                    <span class="border-b-2 border-dotted border-gray-300 flex-grow mx-4"></span>
+                    <span>产品核心优势与定位</span>
+                </li>
+
+                <li class="flex items-center animate__animated animate__fadeInRight" style="animation-delay: 0.8s;">
+                    <span class="text-4xl font-bold text-blue-800 w-16">04</span>
+                    <span class="border-b-2 border-dotted border-gray-300 flex-grow mx-4"></span>
+                    <span>商业模式与盈利预期</span>
+                </li>
+
+                <li class="flex items-center animate__animated animate__fadeInRight" style="animation-delay: 1.0s;">
+                    <span class="text-4xl font-bold text-blue-800 w-16">05</span>
+                    <span class="border-b-2 border-dotted border-gray-300 flex-grow mx-4"></span>
+                    <span>风险评估与应对策略</span>
+                </li>
+            </ol>
+        </div>
+    </div>
+</body>
+</html>

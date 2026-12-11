@@ -1,0 +1,1 @@
+import{aW as t}from"./index-B0jsQ-_Q.js";function r(e){return t({url:"/train/ppt/theme/delete",data:e})}function a(e){return t({url:"/train/ppt/theme/copy",data:e})}function n(e){return t({url:"/aippt/v1/pptx/template/rename",data:e})}function u(e){return t({url:"/aippt/v1/pptx/template/delete",data:e})}export{a,u as d,r as q,n as r};

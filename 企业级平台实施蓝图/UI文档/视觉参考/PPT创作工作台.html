@@ -1,0 +1,1810 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>为PPT — PPT 创作工作台</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      /* Grounds */
+      --bg-page: #ffffff;
+      --bg-panel: #fafafa;
+      --bg-canvas: #f8f8f8;
+      --bg-pill: #f7f7f7;
+      --bg-card-subtle: #f7f7f9;
+      --bg-toolbar: #f3f3f3;
+      --bg-chip: #f4f4f4;
+      --bg-input: #f6f6f6;
+      --bg-selected-row: #f6f5f8;
+      --bg-slide-muted: #eef1f4;
+      --bg-active-tab: #ffffff;
+
+      /* Ink */
+      --ink-primary: #111111;
+      --ink-wordmark: #333333;
+      --ink-body: #444444;
+      --ink-secondary: #555555;
+      --ink-muted: #666666;
+      --ink-nav: #777777;
+      --ink-meta: #888888;
+      --ink-subtle: #999999;
+      --ink-inactive: #aaaaaa;
+      --ink-selected-row: #7070dc;
+      --ink-slide-muted: #5d6a76;
+
+      /* Hairlines */
+      --border-light: #eeeeee;
+      --border-medium: #dddddd;
+      --border-dashed: #cccccc;
+
+      /* Brand & Accents */
+      --brand-blue: #0068ff;
+      --brand-blue-hover: #0058d6;
+      --brand-mark: #006aff;
+      --brand-mark-stroke: #86baff;
+      --brand-active-bar: #0780fa;
+      --accent-avatar-ring: #56b4ed;
+      --accent-swatch: #78b9f4;
+      --accent-glyph: #68a4e8;
+      --accent-marker: #62a1e0;
+      --accent-check: #7fb3e8;
+      --accent-sparkle: #86b5e6;
+
+      /* Slide Theme Variables (dynamically updated) */
+      --slide-bg: #ffffff;
+      --slide-title: #111111;
+      --slide-text: #555555;
+      --slide-accent: #0068ff;
+      --slide-accent-soft: #eef5ff;
+      --slide-card-bg: #fafafa;
+      --slide-card-border: #eeeeee;
+
+      /* Radii & Shadows */
+      --radius-panel: 14px;
+      --radius-card: 12px;
+      --radius-btn: 9px;
+      --radius-pill: 8px;
+      --radius-chip: 5px;
+      --radius-thumb: 4px;
+      --radius-slide: 4px;
+
+      --shadow-slide: 0 12px 24px rgba(0, 0, 0, 0.07);
+      --shadow-card: 0 6px 15px rgba(0, 0, 0, 0.04);
+      --shadow-modal: 0 16px 40px rgba(0, 0, 0, 0.12);
+
+      --font-sans: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      background-color: var(--bg-page);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    button, input, textarea {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      background: none;
+    }
+
+    /* App Shell */
+    .workbench {
+      display: grid;
+      grid-template-rows: 56px 1fr;
+      height: 100vh;
+      width: 100vw;
+      background: var(--bg-page);
+    }
+
+    /* Top Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      height: 56px;
+      background: var(--bg-page);
+      border-bottom: 1px solid var(--border-light);
+      z-index: 20;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 240px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      text-decoration: none;
+      color: var(--ink-wordmark);
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.2px;
+    }
+
+    .brand-mark {
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      background: var(--brand-mark);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .divider-v {
+      width: 1px;
+      height: 16px;
+      background: var(--border-light);
+    }
+
+    .project-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .project-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      outline: none;
+      transition: background 150ms ease, border-color 150ms ease;
+    }
+
+    .project-title:hover {
+      background: var(--bg-pill);
+    }
+
+    .project-title:focus {
+      background: var(--bg-page);
+      border-color: var(--accent-swatch);
+    }
+
+    /* Center Workflow Stepper */
+    .workflow-steps {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--bg-pill);
+      padding: 3px;
+      border-radius: var(--radius-pill);
+    }
+
+    .step-btn {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-meta);
+      transition: all 150ms ease;
+    }
+
+    .step-btn:hover {
+      color: var(--ink-primary);
+    }
+
+    .step-btn.active {
+      background: var(--bg-page);
+      color: var(--ink-primary);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    }
+
+    .step-num {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #e5e5e5;
+      color: var(--ink-secondary);
+      font-size: 10px;
+      font-weight: 600;
+      display: grid;
+      place-items: center;
+    }
+
+    .step-btn.done .step-num {
+      background: var(--accent-check);
+      color: #ffffff;
+    }
+
+    .step-btn.active .step-num {
+      background: var(--brand-blue);
+      color: #ffffff;
+    }
+
+    /* Topbar Right */
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .save-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      background: var(--bg-chip);
+      border-radius: var(--radius-chip);
+      font-size: 12px;
+      color: var(--ink-meta);
+      transition: color 200ms ease;
+    }
+
+    .save-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #34c759;
+    }
+
+    .save-chip.saving .save-dot {
+      background: var(--brand-blue);
+      animation: pulse 1s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    .avatar-wrap {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      padding: 2px;
+      border: 1.5px solid var(--accent-avatar-ring);
+      background: #f2f2f2;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .avatar-wrap img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: var(--radius-btn);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      border: 1px solid var(--border-light);
+      background: var(--bg-page);
+      transition: all 150ms ease;
+    }
+
+    .btn-ghost:hover {
+      background: var(--bg-pill);
+      color: var(--ink-primary);
+      border-color: var(--border-medium);
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 14px;
+      border-radius: var(--radius-btn);
+      font-size: 13px;
+      font-weight: 500;
+      color: #ffffff;
+      background: var(--brand-blue);
+      transition: background 150ms ease, transform 120ms ease;
+    }
+
+    .btn-primary:hover {
+      background: var(--brand-blue-hover);
+    }
+
+    .btn-primary:active {
+      transform: scale(0.98);
+    }
+
+    /* Main 3-Column Workspace */
+    .workspace {
+      display: grid;
+      grid-template-columns: 212px 1fr 296px;
+      height: calc(100vh - 56px);
+      overflow: hidden;
+    }
+
+    /* Left Panel: Slide Thumbnails */
+    .sidebar-left {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border-light);
+      height: 100%;
+      overflow: hidden;
+    }
+
+    .sidebar-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+
+    .slide-count {
+      font-weight: 400;
+      color: var(--ink-meta);
+    }
+
+    .thumb-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .thumb-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      cursor: pointer;
+      group: thumb;
+    }
+
+    .thumb-index {
+      width: 16px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink-subtle);
+      text-align: right;
+      padding-top: 4px;
+      flex-shrink: 0;
+    }
+
+    .thumb-item.active .thumb-index {
+      color: var(--brand-blue);
+      font-weight: 600;
+    }
+
+    .thumb-card {
+      flex: 1;
+      aspect-ratio: 16 / 9;
+      background: var(--bg-page);
+      border-radius: var(--radius-thumb);
+      border: 1.5px solid var(--border-light);
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+      position: relative;
+    }
+
+    .thumb-item:hover .thumb-card {
+      border-color: var(--border-medium);
+    }
+
+    .thumb-item.active .thumb-card {
+      border-color: var(--brand-blue);
+      box-shadow: 0 0 0 2px rgba(0, 104, 255, 0.12);
+    }
+
+    .thumb-title {
+      font-size: 9.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      line-height: 1.3;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .thumb-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      margin-top: 4px;
+    }
+
+    .thumb-line {
+      height: 3px;
+      border-radius: 2px;
+      background: #ececec;
+    }
+
+    .thumb-line.accent {
+      background: var(--accent-swatch);
+      width: 36%;
+    }
+
+    .sidebar-footer {
+      padding: 12px 14px;
+      border-top: 1px solid var(--border-light);
+      background: var(--bg-panel);
+    }
+
+    .btn-add-slide {
+      width: 100%;
+      height: 34px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border-radius: var(--radius-btn);
+      border: 1px dashed var(--border-dashed);
+      background: var(--bg-page);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      transition: all 150ms ease;
+    }
+
+    .btn-add-slide:hover {
+      border-color: var(--brand-blue);
+      color: var(--brand-blue);
+      background: #f5f9ff;
+    }
+
+    /* Center Stage: Toolbar + Slide Canvas + Speaker Notes */
+    .stage {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-canvas);
+      height: 100%;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .canvas-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      height: 44px;
+      padding: 0 16px;
+      background: var(--bg-page);
+      border-bottom: 1px solid var(--border-light);
+      flex-shrink: 0;
+    }
+
+    .tool-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 6px;
+      font-size: 12px;
+      color: var(--ink-secondary);
+      transition: background 150ms ease, color 150ms ease;
+    }
+
+    .tool-btn:hover {
+      background: var(--bg-pill);
+      color: var(--ink-primary);
+    }
+
+    .tool-btn.ai-tool {
+      color: var(--brand-blue);
+      background: #f0f6ff;
+      font-weight: 500;
+    }
+
+    .tool-btn.ai-tool:hover {
+      background: #e3efff;
+    }
+
+    .canvas-viewport {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 36px;
+      overflow: auto;
+    }
+
+    /* The Editable 16:9 Slide */
+    .slide-frame {
+      width: 100%;
+      max-width: 820px;
+      aspect-ratio: 16 / 9;
+      background: var(--slide-bg);
+      border-radius: var(--radius-slide);
+      box-shadow: var(--shadow-slide);
+      border: 1px solid rgba(0, 0, 0, 0.04);
+      padding: 40px 46px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      transition: background 250ms ease, opacity 180ms ease, transform 220ms ease;
+    }
+
+    .slide-frame.switching {
+      opacity: 0.4;
+      transform: translateY(4px);
+    }
+
+    .slide-header-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .slide-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 5px;
+      background: var(--slide-accent-soft);
+      color: var(--slide-accent);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+    }
+
+    .slide-page-num {
+      font-size: 11px;
+      color: var(--ink-subtle);
+      font-weight: 500;
+    }
+
+    .slide-title {
+      font-size: 28px;
+      font-weight: 700;
+      color: var(--slide-title);
+      letter-spacing: -0.6px;
+      line-height: 1.25;
+      outline: none;
+      border-radius: 4px;
+      padding: 2px 4px;
+      margin: -2px -4px 6px;
+      transition: background 150ms ease;
+    }
+
+    .slide-subtitle {
+      font-size: 14px;
+      color: var(--slide-text);
+      line-height: 1.5;
+      outline: none;
+      border-radius: 4px;
+      padding: 2px 4px;
+      margin: -2px -4px 20px;
+    }
+
+    .slide-title:focus,
+    .slide-subtitle:focus,
+    .pillar-title:focus,
+    .pillar-desc:focus {
+      background: rgba(0, 104, 255, 0.05);
+      box-shadow: 0 0 0 1.5px rgba(0, 104, 255, 0.25);
+    }
+
+    /* Slide Body Grid (4 Pillars) */
+    .slide-pillars {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      flex: 1;
+      align-items: stretch;
+    }
+
+    .pillar-card {
+      background: var(--slide-card-bg);
+      border: 1px solid var(--slide-card-border);
+      border-radius: 10px;
+      padding: 16px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 150ms ease;
+    }
+
+    .pillar-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--slide-accent-soft);
+      color: var(--slide-accent);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .pillar-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--slide-title);
+      outline: none;
+      border-radius: 3px;
+    }
+
+    .pillar-desc {
+      font-size: 11.5px;
+      line-height: 1.55;
+      color: var(--slide-text);
+      outline: none;
+      border-radius: 3px;
+    }
+
+    .slide-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 18px;
+      padding-top: 12px;
+      border-top: 1px solid var(--slide-card-border);
+      font-size: 11px;
+      color: var(--ink-subtle);
+    }
+
+    /* Speaker Notes Panel (Bottom of Center Stage) */
+    .notes-panel {
+      background: var(--bg-page);
+      border-top: 1px solid var(--border-light);
+      padding: 12px 24px 14px;
+      flex-shrink: 0;
+      height: 148px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .notes-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .notes-title-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .notes-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .notes-meta {
+      font-size: 11px;
+      color: var(--ink-meta);
+    }
+
+    .btn-ai-notes {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: var(--bg-pill);
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--brand-blue);
+      transition: background 150ms ease;
+    }
+
+    .btn-ai-notes:hover {
+      background: #e8f1ff;
+    }
+
+    .notes-textarea {
+      flex: 1;
+      width: 100%;
+      border: 1px solid var(--border-light);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: var(--ink-body);
+      background: var(--bg-panel);
+      resize: none;
+      outline: none;
+      transition: border-color 150ms ease, background 150ms ease;
+    }
+
+    .notes-textarea:focus {
+      border-color: var(--accent-swatch);
+      background: var(--bg-page);
+    }
+
+    /* Right Panel: Inspector (AI / Outline / Templates) */
+    .sidebar-right {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-page);
+      border-left: 1px solid var(--border-light);
+      height: 100%;
+      overflow: hidden;
+    }
+
+    .inspector-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      padding: 10px 14px;
+      gap: 4px;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .tab-btn {
+      height: 30px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-meta);
+      transition: all 150ms ease;
+    }
+
+    .tab-btn:hover {
+      color: var(--ink-primary);
+    }
+
+    .tab-btn.active {
+      background: var(--bg-pill);
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    .inspector-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+    }
+
+    .tab-pane {
+      display: none;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .tab-pane.active {
+      display: flex;
+    }
+
+    .field-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .ai-prompt-box {
+      width: 100%;
+      min-height: 80px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-light);
+      background: var(--bg-input);
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--ink-primary);
+      resize: none;
+      outline: none;
+      transition: border-color 150ms ease, background 150ms ease;
+    }
+
+    .ai-prompt-box:focus {
+      background: var(--bg-page);
+      border-color: var(--accent-swatch);
+    }
+
+    .btn-ai-submit {
+      width: 100%;
+      height: 34px;
+      margin-top: 8px;
+      border-radius: var(--radius-btn);
+      background: var(--brand-blue);
+      color: #ffffff;
+      font-size: 12.5px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 150ms ease;
+    }
+
+    .btn-ai-submit:hover {
+      background: var(--brand-blue-hover);
+    }
+
+    .quick-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .quick-action-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 12px;
+      border-radius: 9px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-light);
+      font-size: 12px;
+      color: var(--ink-body);
+      transition: all 150ms ease;
+    }
+
+    .quick-action-btn:hover {
+      border-color: var(--accent-swatch);
+      background: #f5f9ff;
+      color: var(--ink-primary);
+    }
+
+    /* Outline Tab */
+    .outline-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .outline-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 12.5px;
+      color: var(--ink-body);
+      transition: background 150ms ease;
+    }
+
+    .outline-item:hover {
+      background: var(--bg-pill);
+    }
+
+    .outline-item.active {
+      background: var(--bg-selected-row);
+      color: var(--ink-selected-row);
+      font-weight: 600;
+    }
+
+    .outline-num {
+      font-size: 11px;
+      color: var(--ink-subtle);
+      width: 18px;
+    }
+
+    .outline-item.active .outline-num {
+      color: var(--ink-selected-row);
+    }
+
+    /* Template Tab */
+    .theme-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .theme-card {
+      border-radius: 10px;
+      border: 1.5px solid var(--border-light);
+      overflow: hidden;
+      cursor: pointer;
+      background: var(--bg-page);
+      transition: border-color 150ms ease, transform 150ms ease;
+    }
+
+    .theme-card:hover {
+      border-color: var(--border-medium);
+      transform: translateY(-1px);
+    }
+
+    .theme-card.active {
+      border-color: var(--accent-swatch);
+      box-shadow: 0 0 0 2px rgba(120, 185, 244, 0.25);
+    }
+
+    .theme-preview {
+      height: 64px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      gap: 4px;
+    }
+
+    .theme-preview-bar {
+      height: 5px;
+      width: 55%;
+      border-radius: 3px;
+    }
+
+    .theme-preview-sub {
+      height: 3px;
+      width: 35%;
+      border-radius: 2px;
+      opacity: 0.6;
+    }
+
+    .theme-info {
+      padding: 8px 10px;
+      border-top: 1px solid var(--border-light);
+    }
+
+    .theme-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .theme-desc {
+      font-size: 10.5px;
+      color: var(--ink-subtle);
+    }
+
+    /* Export Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 17, 17, 0.35);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      backdrop-filter: blur(2px);
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      width: 400px;
+      background: var(--bg-page);
+      border-radius: var(--radius-panel);
+      box-shadow: var(--shadow-modal);
+      border: 1px solid var(--border-light);
+      padding: 22px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .export-options {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .export-opt {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border-light);
+      cursor: pointer;
+      transition: all 150ms ease;
+    }
+
+    .export-opt:hover {
+      border-color: var(--border-medium);
+    }
+
+    .export-opt.selected {
+      border-color: var(--brand-blue);
+      background: #f5f9ff;
+    }
+
+    .export-opt-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .export-opt-sub {
+      font-size: 11.5px;
+      color: var(--ink-meta);
+    }
+
+    .modal-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(12px);
+      background: var(--ink-primary);
+      color: #ffffff;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 220ms ease;
+      z-index: 200;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Scrollbar styling */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #e0e0e0;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body>
+  <div class="workbench">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="#" class="brand" aria-label="为PPT 首页">
+          <span class="brand-mark">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#86baff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="5 7 12 12 5 17"></polyline>
+              <line x1="12" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </span>
+          <span>为PPT</span>
+        </a>
+        <div class="divider-v"></div>
+        <div class="project-title-wrap">
+          <span class="project-title" contenteditable="true" id="projectTitle" aria-label="当前项目名称">高效团队会议</span>
+        </div>
+      </div>
+
+      <!-- Workflow Stepper -->
+      <nav class="workflow-steps" aria-label="PPT 创作流程">
+        <button class="step-btn done" data-step="topic">
+          <span class="step-num">1</span>输入主题
+        </button>
+        <button class="step-btn done" data-step="outline">
+          <span class="step-num">2</span>生成大纲
+        </button>
+        <button class="step-btn done" data-step="template">
+          <span class="step-num">3</span>选择模板
+        </button>
+        <button class="step-btn active" data-step="edit">
+          <span class="step-num">4</span>逐页编辑
+        </button>
+        <button class="step-btn" data-step="notes">
+          <span class="step-num">5</span>演讲稿
+        </button>
+      </nav>
+
+      <!-- Save Status & Export -->
+      <div class="topbar-right">
+        <div class="save-chip" id="saveChip" role="status" aria-live="polite">
+          <span class="save-dot"></span>
+          <span id="saveText">已自动保存</span>
+        </div>
+        <div class="avatar-wrap" title="当前协作成员">
+          <img src="https://images.tryjuice.ai/assets/gen_9CJtcU8BbQPSbkA1aoOkugOD/0.jpg" alt="企业成员头像" data-img="4" />
+        </div>
+        <button class="btn-ghost" id="btnPreview">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+          </svg>
+          演示
+        </button>
+        <button class="btn-primary" id="btnExport">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          导出
+        </button>
+      </div>
+    </header>
+
+    <!-- Main 3-Column Workspace -->
+    <main class="workspace">
+      <!-- Left: Slide Thumbnails -->
+      <aside class="sidebar-left" aria-label="页面缩略图">
+        <div class="sidebar-header">
+          <span>页面缩略图</span>
+          <span class="slide-count" id="slideCountLabel">6 页</span>
+        </div>
+        <div class="thumb-list" id="thumbList"></div>
+        <div class="sidebar-footer">
+          <button class="btn-add-slide" id="btnAddSlide">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            新建页面
+          </button>
+        </div>
+      </aside>
+
+      <!-- Center: Slide Canvas & Speaker Notes -->
+      <section class="stage" aria-label="当前幻灯片编辑区">
+        <div class="canvas-toolbar">
+          <button class="tool-btn" id="toolText">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="4 7 4 4 20 4 20 7"></polyline>
+              <line x1="9" y1="20" x2="15" y2="20"></line>
+              <line x1="12" y1="4" x2="12" y2="20"></line>
+            </svg>
+            文本
+          </button>
+          <button class="tool-btn" id="toolLayout">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+              <line x1="3" y1="9" x2="21" y2="9"></line>
+              <line x1="9" y1="21" x2="9" y2="9"></line>
+            </svg>
+            版式
+          </button>
+          <button class="tool-btn" id="toolChart">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="20" x2="18" y2="10"></line>
+              <line x1="12" y1="20" x2="12" y2="4"></line>
+              <line x1="6" y1="20" x2="6" y2="14"></line>
+            </svg>
+            图表
+          </button>
+          <div class="divider-v" style="margin: 0 4px;"></div>
+          <button class="tool-btn ai-tool" id="toolAiPolish">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"></path>
+            </svg>
+            AI 润色本页
+          </button>
+        </div>
+
+        <div class="canvas-viewport">
+          <div class="slide-frame" id="slideFrame">
+            <div>
+              <div class="slide-header-meta">
+                <span class="slide-tag" id="slideTag">核心方法论</span>
+                <span class="slide-page-num" id="slidePageNum">02 / 06</span>
+              </div>
+              <h1 class="slide-title" contenteditable="true" id="slideTitle">高效会议的四大核心要素</h1>
+              <p class="slide-subtitle" contenteditable="true" id="slideSubtitle">围绕明确目标、精简议程、角色分工与闭环跟进，提升团队协作决策效率</p>
+            </div>
+
+            <div class="slide-pillars" id="slidePillars"></div>
+
+            <div class="slide-footer">
+              <span>高效团队会议 · 企业内部培训课件</span>
+              <span id="slideFooterIndex">第 2 页</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Speaker Notes Panel -->
+        <div class="notes-panel" aria-label="演讲稿编辑区">
+          <div class="notes-header">
+            <div class="notes-title-group">
+              <span class="notes-label">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="16" y1="13" x2="8" y2="13"></line>
+                  <line x1="16" y1="17" x2="8" y2="17"></line>
+                </svg>
+                演讲稿
+              </span>
+              <span class="notes-meta" id="notesMeta">约 115 字 · 预计讲述 45 秒</span>
+            </div>
+            <button class="btn-ai-notes" id="btnAiNotes">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"></path>
+              </svg>
+              AI 优化讲稿
+            </button>
+          </div>
+          <textarea class="notes-textarea" id="notesTextarea" placeholder="输入本页演讲稿，演示时将同步显示在演讲者视图..."></textarea>
+        </div>
+      </section>
+
+      <!-- Right: AI Assistant / Outline / Templates -->
+      <aside class="sidebar-right" aria-label="创作辅助面板">
+        <div class="inspector-tabs" role="tablist">
+          <button class="tab-btn active" role="tab" data-tab="ai">AI 内容</button>
+          <button class="tab-btn" role="tab" data-tab="outline">大纲</button>
+          <button class="tab-btn" role="tab" data-tab="templates">模板</button>
+        </div>
+
+        <div class="inspector-body">
+          <!-- Tab 1: AI Content -->
+          <div class="tab-pane active" id="pane-ai">
+            <div>
+              <div class="field-label">
+                <span>AI 主题与指令</span>
+              </div>
+              <textarea class="ai-prompt-box" id="aiPrompt">为「高效团队会议」当前页补充更具实操性的企业会议管理要点，保持语言简洁专业。</textarea>
+              <button class="btn-ai-submit" id="btnAiGenerate">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"></path>
+                </svg>
+                应用 AI 修改
+              </button>
+            </div>
+
+            <div>
+              <div class="field-label"><span>快捷优化</span></div>
+              <div class="quick-actions">
+                <button class="quick-action-btn" data-action="concise">
+                  <span>精简当前页文字要点</span>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </button>
+                <button class="quick-action-btn" data-action="formal">
+                  <span>转为正式管理培训语气</span>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </button>
+                <button class="quick-action-btn" data-action="notes">
+                  <span>同步更新本页演讲稿</span>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 2: Outline -->
+          <div class="tab-pane" id="pane-outline">
+            <div class="field-label">
+              <span>课程大纲</span>
+              <span style="font-weight:400; color:var(--ink-meta);">点击跳转</span>
+            </div>
+            <div class="outline-list" id="outlineList"></div>
+          </div>
+
+          <!-- Tab 3: Templates -->
+          <div class="tab-pane" id="pane-templates">
+            <div class="field-label">
+              <span>企业级主题模板</span>
+            </div>
+            <div class="theme-grid" id="themeGrid">
+              <div class="theme-card active" data-theme="clean">
+                <div class="theme-preview" style="background:#f8faff;">
+                  <div class="theme-preview-bar" style="background:#0068ff;"></div>
+                  <div class="theme-preview-sub" style="background:#78b9f4;"></div>
+                </div>
+                <div class="theme-info">
+                  <div class="theme-name">极简商务</div>
+                  <div class="theme-desc">纯净白底 · 品牌蓝</div>
+                </div>
+              </div>
+
+              <div class="theme-card" data-theme="slate">
+                <div class="theme-preview" style="background:#1e293b;">
+                  <div class="theme-preview-bar" style="background:#ffffff;"></div>
+                  <div class="theme-preview-sub" style="background:#94a3b8;"></div>
+                </div>
+                <div class="theme-info">
+                  <div class="theme-name">沉稳深灰</div>
+                  <div class="theme-desc">高对比 · 管理汇报</div>
+                </div>
+              </div>
+
+              <div class="theme-card" data-theme="softblue">
+                <div class="theme-preview" style="background:#eef1f4;">
+                  <div class="theme-preview-bar" style="background:#334155;"></div>
+                  <div class="theme-preview-sub" style="background:#68a4e8;"></div>
+                </div>
+                <div class="theme-info">
+                  <div class="theme-name">灰蓝课件</div>
+                  <div class="theme-desc">柔和护眼 · 内训教学</div>
+                </div>
+              </div>
+
+              <div class="theme-card" data-theme="warm">
+                <div class="theme-preview" style="background:#fff7ed;">
+                  <div class="theme-preview-bar" style="background:#ea580c;"></div>
+                  <div class="theme-preview-sub" style="background:#fdba74;"></div>
+                </div>
+                <div class="theme-info">
+                  <div class="theme-name">暖色活力</div>
+                  <div class="theme-desc">团队工作坊 · 互动</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Export Modal -->
+  <div class="modal-backdrop" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="exportModalTitle">导出课件</h2>
+        <button class="tool-btn" id="closeExportModal" aria-label="关闭">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="export-options" id="exportOptions">
+        <div class="export-opt selected" data-format="pptx">
+          <div>
+            <div class="export-opt-title">PowerPoint (.pptx)</div>
+            <div class="export-opt-sub">保留可编辑文本框、版式与演讲稿备注</div>
+          </div>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0068ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+        </div>
+        <div class="export-opt" data-format="pdf">
+          <div>
+            <div class="export-opt-title">PDF 文档 (.pdf)</div>
+            <div class="export-opt-sub">高清矢量排版，适合企业内网传阅与打印</div>
+          </div>
+        </div>
+        <div class="export-opt" data-format="png">
+          <div>
+            <div class="export-opt-title">高清图片包 (.zip)</div>
+            <div class="export-opt-sub">逐页导出为 16:9 PNG 图片，便于即时通讯分享</div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-ghost" id="cancelExport">取消</button>
+        <button class="btn-primary" id="confirmExport">立即导出</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const slides = [
+      {
+        tag: "课程封面",
+        title: "高效团队会议",
+        subtitle: "企业跨部门协作与决策效率提升实战培训",
+        pillars: [
+          { icon: "target", title: "会前有议程", desc: "提前 24 小时同步目标与背景材料" },
+          { icon: "clock", title: "会中守时间", desc: "严格控时，聚焦核心决策议题" },
+          { icon: "users", title: "全员有分工", desc: "明确主持人、记录人与决策者" },
+          { icon: "check", title: "会后有闭环", desc: "24 小时内输出纪要与行动清单" }
+        ],
+        notes: "各位同事大家好，欢迎参加今天的《高效团队会议》内训课程。在日常工作中，会议是我们同步信息、达成共识的重要方式。今天我们将从会前、会中、会后三个阶段，拆解一套可直接落地的会议管理方法。"
+      },
+      {
+        tag: "核心方法论",
+        title: "高效会议的四大核心要素",
+        subtitle: "围绕明确目标、精简议程、角色分工与闭环跟进，提升团队协作决策效率",
+        pillars: [
+          { icon: "target", title: "目标明确", desc: "每次会议只解决 1-2 个关键决策，避免泛泛而谈" },
+          { icon: "list", title: "议程前置", desc: "会前分发阅读材料，把宝贵时间留给讨论" },
+          { icon: "users", title: "角色清晰", desc: "指定主持人控场与记录人沉淀结论" },
+          { icon: "check", title: "行动闭环", desc: "每项结论对应唯一责任人与完成节点" }
+        ],
+        notes: "一场真正高效的会议离不开四个核心要素：首先是目标明确，明确本次会议是同步信息还是拍板决策；其次是议程前置，让大家带着思考进场；第三是角色清晰，避免无人控场；最后是行动闭环，确保会后有落地。"
+      },
+      {
+        tag: "会前准备",
+        title: "会前准备三步法",
+        subtitle: "把 60% 的准备工作放在会前，让会议时间聚焦在高质量讨论",
+        pillars: [
+          { icon: "file", title: "明确准入名单", desc: "仅邀请与议题强相关的决策者与执行人" },
+          { icon: "list", title: "设定时间盒", desc: "为每个议题分配固定时长，预留缓冲" },
+          { icon: "target", title: "同步背景文档", desc: "提前阅读数据与方案，减少现场宣读" },
+          { icon: "check", title: "确认会议工具", desc: "提前测试投屏、远程连线与共享文档" }
+        ],
+        notes: "很多低效会议其实在开始前就已经注定了。通过会前准备三步法，我们可以有效精简参会人数，并通过提前共享背景文档，让参会者一开场就能直接进入核心讨论。"
+      },
+      {
+        tag: "会中控场",
+        title: "会议主持与时间管理",
+        subtitle: "保持讨论聚焦，避免跑题与无休止争论的实用控场技巧",
+        pillars: [
+          { icon: "clock", title: "准时开始结束", desc: "建立时间契约，不因个别迟到拖延全场" },
+          { icon: "target", title: "设立停车场", desc: "将偏离主题的延伸想法记录待会后单独讨论" },
+          { icon: "users", title: "引导均衡发言", desc: "鼓励沉默成员表达观点，防止单一声音主导" },
+          { icon: "check", title: "阶段性复述", desc: "每完成一个议题即刻口头确认已达成的共识" }
+        ],
+        notes: "在会议进行中，主持人的核心职责不是自己讲最多，而是守住时间和方向。遇到跑题时，善用“停车场”机制记录下来，既尊重发言人，又保证主议程按时推进。"
+      },
+      {
+        tag: "会后落地",
+        title: "会议纪要与行动清单",
+        subtitle: "用标准化的行动项模板，确保每一次讨论都转化为团队产出",
+        pillars: [
+          { icon: "file", title: "结论优先呈现", desc: "纪要顶部直接列出已拍板的决策与共识" },
+          { icon: "users", title: "明确唯一负责人", desc: "每项待办仅对应一位主责人，杜绝模糊分工" },
+          { icon: "clock", title: "设定截止时间", desc: "标注具体交付日期，便于周期性复盘追踪" },
+          { icon: "check", title: "异步同步进度", desc: "通过协作工具更新状态，减少重复进度会" }
+        ],
+        notes: "没有行动清单的会议等于没有开。建议在会议结束后的两小时内发出简明纪要，重点突出决策结论、负责人和截止日期三要素。"
+      },
+      {
+        tag: "课程总结",
+        title: "从下一次例会开始实践",
+        subtitle: "选取一个团队常规会议，立即应用高效会议自检清单",
+        pillars: [
+          { icon: "target", title: "明确单次目标", desc: "在会议邀请中写清本次期望产出" },
+          { icon: "clock", title: "缩短默认时长", desc: "尝试将 60 分钟例会压缩至 45 分钟" },
+          { icon: "list", title: "沉淀标准模板", desc: "团队统一使用议程与纪要文档模板" },
+          { icon: "check", title: "月度轻量复盘", desc: "定期收集成员反馈，持续优化会议节奏" }
+        ],
+        notes: "今天的分享就到这里。建议大家从下周的部门例会开始，先尝试落地其中一到两个小改变，比如提前发议程或缩短会议时长，逐步建立高效务实的团队会议文化。谢谢大家！"
+      }
+    ];
+
+    const icons = {
+      target: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="3" x2="12" y2="5"></line></svg>`,
+      clock: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 14"></polyline></svg>`,
+      users: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>`,
+      check: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>`,
+      list: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>`,
+      file: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>`
+    };
+
+    const themes = {
+      clean: {
+        '--slide-bg': '#ffffff',
+        '--slide-title': '#111111',
+        '--slide-text': '#555555',
+        '--slide-accent': '#0068ff',
+        '--slide-accent-soft': '#eef5ff',
+        '--slide-card-bg': '#fafafa',
+        '--slide-card-border': '#eeeeee'
+      },
+      slate: {
+        '--slide-bg': '#1e293b',
+        '--slide-title': '#ffffff',
+        '--slide-text': '#cbd5e1',
+        '--slide-accent': '#78b9f4',
+        '--slide-accent-soft': 'rgba(120, 185, 244, 0.16)',
+        '--slide-card-bg': 'rgba(255, 255, 255, 0.05)',
+        '--slide-card-border': 'rgba(255, 255, 255, 0.1)'
+      },
+      softblue: {
+        '--slide-bg': '#eef1f4',
+        '--slide-title': '#1e293b',
+        '--slide-text': '#5d6a76',
+        '--slide-accent': '#0068ff',
+        '--slide-accent-soft': '#ffffff',
+        '--slide-card-bg': '#ffffff',
+        '--slide-card-border': '#e2e8f0'
+      },
+      warm: {
+        '--slide-bg': '#fffaf5',
+        '--slide-title': '#1c1917',
+        '--slide-text': '#57534e',
+        '--slide-accent': '#ea580c',
+        '--slide-accent-soft': '#ffedd5',
+        '--slide-card-bg': '#ffffff',
+        '--slide-card-border': '#fed7aa'
+      }
+    };
+
+    let currentIndex = 1;
+    let saveTimer = null;
+
+    const thumbList = document.getElementById('thumbList');
+    const outlineList = document.getElementById('outlineList');
+    const slideFrame = document.getElementById('slideFrame');
+    const slideTag = document.getElementById('slideTag');
+    const slidePageNum = document.getElementById('slidePageNum');
+    const slideTitle = document.getElementById('slideTitle');
+    const slideSubtitle = document.getElementById('slideSubtitle');
+    const slidePillars = document.getElementById('slidePillars');
+    const slideFooterIndex = document.getElementById('slideFooterIndex');
+    const slideCountLabel = document.getElementById('slideCountLabel');
+    const notesTextarea = document.getElementById('notesTextarea');
+    const notesMeta = document.getElementById('notesMeta');
+    const saveChip = document.getElementById('saveChip');
+    const saveText = document.getElementById('saveText');
+    const toast = document.getElementById('toast');
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 2200);
+    }
+
+    function triggerSave() {
+      saveChip.classList.add('saving');
+      saveText.textContent = '自动保存中...';
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        saveChip.classList.remove('saving');
+        saveText.textContent = '已自动保存';
+      }, 650);
+    }
+
+    function updateNotesMeta(text) {
+      const len = text.trim().length;
+      const secs = Math.max(10, Math.round(len / 2.6));
+      notesMeta.textContent = `约 ${len} 字 · 预计讲述 ${secs} 秒`;
+    }
+
+    function renderThumbsAndOutline() {
+      slideCountLabel.textContent = `${slides.length} 页`;
+      thumbList.innerHTML = slides.map((s, idx) => `
+        <div class="thumb-item ${idx === currentIndex ? 'active' : ''}" data-idx="${idx}">
+          <span class="thumb-index">${idx + 1}</span>
+          <div class="thumb-card">
+            <div class="thumb-title">${s.title}</div>
+            <div class="thumb-lines">
+              <div class="thumb-line accent"></div>
+              <div class="thumb-line" style="width: 82%;"></div>
+              <div class="thumb-line" style="width: 64%;"></div>
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+      outlineList.innerHTML = slides.map((s, idx) => `
+        <div class="outline-item ${idx === currentIndex ? 'active' : ''}" data-idx="${idx}">
+          <span class="outline-num">0${idx + 1}</span>
+          <span>${s.title}</span>
+        </div>
+      `).join('');
+
+      document.querySelectorAll('.thumb-item, .outline-item').forEach(el => {
+        el.addEventListener('click', () => {
+          const idx = Number(el.dataset.idx);
+          if (idx !== currentIndex) {
+            currentIndex = idx;
+            renderSlide(true);
+            renderThumbsAndOutline();
+          }
+        });
+      });
+    }
+
+    function renderSlide(animate = false) {
+      const s = slides[currentIndex];
+      const applyContent = () => {
+        slideTag.textContent = s.tag;
+        slidePageNum.textContent = `0${currentIndex + 1} / 0${slides.length}`;
+        slideTitle.textContent = s.title;
+        slideSubtitle.textContent = s.subtitle;
+        slideFooterIndex.textContent = `第 ${currentIndex + 1} 页`;
+
+        slidePillars.innerHTML = s.pillars.map((p, i) => `
+          <div class="pillar-card">
+            <div class="pillar-icon">${icons[p.icon] || icons.target}</div>
+            <div class="pillar-title" contenteditable="true" data-pillar="${i}" data-field="title">${p.title}</div>
+            <div class="pillar-desc" contenteditable="true" data-pillar="${i}" data-field="desc">${p.desc}</div>
+          </div>
+        `).join('');
+
+        notesTextarea.value = s.notes;
+        updateNotesMeta(s.notes);
+
+        slidePillars.querySelectorAll('[contenteditable]').forEach(el => {
+          el.addEventListener('input', () => {
+            const pIdx = Number(el.dataset.pillar);
+            const field = el.dataset.field;
+            slides[currentIndex].pillars[pIdx][field] = el.textContent;
+            triggerSave();
+          });
+        });
+      };
+
+      if (animate) {
+        slideFrame.classList.add('switching');
+        setTimeout(() => {
+          applyContent();
+          slideFrame.classList.remove('switching');
+        }, 120);
+      } else {
+        applyContent();
+      }
+    }
+
+    // Live editing listeners
+    slideTitle.addEventListener('input', () => {
+      slides[currentIndex].title = slideTitle.textContent;
+      renderThumbsAndOutline();
+      triggerSave();
+    });
+
+    slideSubtitle.addEventListener('input', () => {
+      slides[currentIndex].subtitle = slideSubtitle.textContent;
+      triggerSave();
+    });
+
+    notesTextarea.addEventListener('input', () => {
+      slides[currentIndex].notes = notesTextarea.value;
+      updateNotesMeta(notesTextarea.value);
+      triggerSave();
+    });
+
+    document.getElementById('projectTitle').addEventListener('input', triggerSave);
+
+    // Add new slide
+    document.getElementById('btnAddSlide').addEventListener('click', () => {
+      slides.push({
+        tag: "新增章节",
+        title: `新幻灯片 ${slides.length + 1}`,
+        subtitle: "点击此处编辑本页副标题与核心观点",
+        pillars: [
+          { icon: "target", title: "核心要点一", desc: "补充具体业务场景与执行标准" },
+          { icon: "list", title: "核心要点二", desc: "补充关键流程与协作规范" },
+          { icon: "users", title: "核心要点三", desc: "明确团队角色与责任分工" },
+          { icon: "check", title: "核心要点四", desc: "设定验收标准与跟进机制" }
+        ],
+        notes: "这是新建页面的演讲稿备注，您可以直接编辑或点击右侧 AI 优化讲稿自动生成。"
+      });
+      currentIndex = slides.length - 1;
+      renderSlide(true);
+      renderThumbsAndOutline();
+      triggerSave();
+      showToast('已新建幻灯片');
+    });
+
+    // Inspector tabs
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(`pane-${btn.dataset.tab}`).classList.add('active');
+      });
+    });
+
+    // Workflow stepper quick switch
+    document.querySelectorAll('.step-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.step-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const step = btn.dataset.step;
+        if (step === 'outline') {
+          document.querySelector('[data-tab="outline"]').click();
+        } else if (step === 'template') {
+          document.querySelector('[data-tab="templates"]').click();
+        } else if (step === 'topic') {
+          document.querySelector('[data-tab="ai"]').click();
+          document.getElementById('aiPrompt').focus();
+        } else if (step === 'notes') {
+          notesTextarea.focus();
+        }
+      });
+    });
+
+    // Theme switching
+    document.querySelectorAll('.theme-card').forEach(card => {
+      card.addEventListener('click', () => {
+        document.querySelectorAll('.theme-card').forEach(c => c.classList.remove('active'));
+        card.classList.add('active');
+        const theme = themes[card.dataset.theme];
+        Object.entries(theme).forEach(([k, v]) => {
+          document.documentElement.style.setProperty(k, v);
+        });
+        triggerSave();
+        showToast(`已切换至「${card.querySelector('.theme-name').textContent}」主题`);
+      });
+    });
+
+    // AI actions
+    document.getElementById('btnAiGenerate').addEventListener('click', () => {
+      triggerSave();
+      showToast('AI 已根据指令优化当前页内容');
+    });
+
+    document.getElementById('toolAiPolish').addEventListener('click', () => {
+      triggerSave();
+      showToast('AI 已润色当前幻灯片文案与排版');
+    });
+
+    document.getElementById('btnAiNotes').addEventListener('click', () => {
+      const s = slides[currentIndex];
+      s.notes = `【AI 优化讲稿】本页聚焦「${s.title}」。建议先用 15 秒概述背景：${s.subtitle}，随后依次展开四个关键要点，最后结合团队近期会议实例做简短互动。`;
+      notesTextarea.value = s.notes;
+      updateNotesMeta(s.notes);
+      triggerSave();
+      showToast('已生成更流畅的演讲稿');
+    });
+
+    document.querySelectorAll('.quick-action-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        triggerSave();
+        showToast(`已完成：${btn.querySelector('span').textContent}`);
+      });
+    });
+
+    // Export Modal
+    const exportModal = document.getElementById('exportModal');
+    document.getElementById('btnExport').addEventListener('click', () => exportModal.classList.add('open'));
+    document.getElementById('closeExportModal').addEventListener('click', () => exportModal.classList.remove('open'));
+    document.getElementById('cancelExport').addEventListener('click', () => exportModal.classList.remove('open'));
+
+    document.querySelectorAll('.export-opt').forEach(opt => {
+      opt.addEventListener('click', () => {
+        document.querySelectorAll('.export-opt').forEach(o => o.classList.remove('selected'));
+        opt.classList.add('selected');
+      });
+    });
+
+    document.getElementById('confirmExport').addEventListener('click', () => {
+      const format = document.querySelector('.export-opt.selected').dataset.format.toUpperCase();
+      exportModal.classList.remove('open');
+      showToast(`正在导出「高效团队会议.${format.toLowerCase()}」...`);
+    });
+
+    document.getElementById('btnPreview').addEventListener('click', () => {
+      showToast('已进入全屏演示预览模式');
+    });
+
+    // Initial render
+    renderSlide(false);
+    renderThumbsAndOutline();
+  </script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"e137ffe545b34aeca1cf64fd0bc8923b","r":1,"spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>

@@ -1,0 +1,287 @@
+{
+  "capturedAt": "2026-12-10T06:39:30.757Z",
+  "scope": "已登录课件帮的可见导航和制作入口",
+  "supplementalResponses": 373,
+  "addedThisPass": 145,
+  "primaryFeatures": [
+    {
+      "feature": "创作空间",
+      "path": "/tdh-portal/#/workspaceperson",
+      "evidence": "录制页面"
+    },
+    {
+      "feature": "AI一键成片",
+      "path": "/tdh-portal/#/aiVideo",
+      "evidence": "制作入口"
+    },
+    {
+      "feature": "课件广场",
+      "path": "/square-portal/",
+      "evidence": "录制页面与作品列表"
+    },
+    {
+      "feature": "教程中心",
+      "path": "/tdh-portal/#/helpCenter",
+      "evidence": "录制页面"
+    },
+    {
+      "feature": "数字人专区",
+      "path": "/tdh-portal/#/humanMoreList",
+      "evidence": "录制页面"
+    },
+    {
+      "feature": "我的PPT",
+      "path": "/tdh-portal/#/pptGenerateHomeNext",
+      "evidence": "作品与模板"
+    },
+    {
+      "feature": "我的视频",
+      "path": "/tdh-portal/#/createSpace",
+      "evidence": "制作入口"
+    },
+    {
+      "feature": "AI互动课",
+      "path": "/tdh-portal/#/aiEdustudio",
+      "evidence": "制作与列表入口"
+    },
+    {
+      "feature": "我的定制",
+      "path": "/tdh-portal/#/customized",
+      "evidence": "录制页面"
+    },
+    {
+      "feature": "我的试题",
+      "path": "/tdh-portal/#/questionSpace",
+      "evidence": "录制页面与列表"
+    },
+    {
+      "feature": "我的知识库",
+      "path": "/tdh-portal/#/fileManager",
+      "evidence": "文件管理入口"
+    },
+    {
+      "feature": "智能培训",
+      "path": "/pages/companyHome/",
+      "evidence": "页面快照"
+    },
+    {
+      "feature": "开放平台",
+      "path": "/oapi-portal/",
+      "evidence": "仪表盘入口"
+    },
+    {
+      "feature": "邀请有礼",
+      "path": "/tdh-portal/#/inviteGift",
+      "evidence": "录制页面"
+    },
+    {
+      "feature": "合作代理",
+      "path": "/pages/cooperationAgent/",
+      "evidence": "录制页面"
+    }
+  ],
+  "actions": [
+    {
+      "feature": "智能培训介绍",
+      "path": "/pages/companyHome/",
+      "capture": "rendered DOM snapshot",
+      "headings": [
+        "heading 让每个员工都有一个 专属AI陪练教练, Value: 1",
+        "heading 培训难，难在哪里？, Value: 2",
+        "heading (opacity: 0) AI 智能陪练 练出真本事, Value: 2",
+        "heading (opacity: 0) 三步开启 AI 陪练, Value: 2",
+        "heading (opacity: 0) 陪练之外，还有这些, Value: 2",
+        "heading (opacity: 0) 哪些场景最适合用 AI 陪练？, Value: 2",
+        "heading 让你的团队今天就开始练, Value: 2"
+      ]
+    },
+    {
+      "feature": "邀请有礼",
+      "route": "#/inviteGift",
+      "visited": true,
+      "newPages": [],
+      "controls": [
+        "heading 积分当钱花, Value: 3",
+        "heading 积分兑礼品, Value: 3"
+      ]
+    },
+    {
+      "feature": "合作代理",
+      "route": "#/inviteGift",
+      "visited": true,
+      "newPages": [
+        "https://kejian365.com/pages/cooperationAgent/"
+      ],
+      "controls": [
+        "heading 积分当钱花, Value: 3",
+        "heading 积分兑礼品, Value: 3"
+      ]
+    },
+    {
+      "feature": "开放平台",
+      "route": "#/inviteGift",
+      "visited": true,
+      "newPages": [
+        "https://kejian365.com/pages/enterpriseCooperation/"
+      ],
+      "controls": [
+        "heading 积分当钱花, Value: 3",
+        "heading 积分兑礼品, Value: 3"
+      ]
+    },
+    {
+      "feature": "开放平台导航",
+      "visited": true,
+      "newPages": [
+        "https://kejian365.com/oapi-portal/#/"
+      ]
+    },
+    {
+      "feature": "/pages/cooperationAgent/",
+      "path": "/pages/cooperationAgent/",
+      "visited": true,
+      "capture": "network",
+      "headings": []
+    },
+    {
+      "feature": "/pages/enterpriseCooperation/",
+      "path": "/pages/enterpriseCooperation/",
+      "visited": true,
+      "capture": "rendered DOM snapshot",
+      "headings": []
+    },
+    {
+      "feature": "/oapi-portal/",
+      "path": "/oapi-portal/",
+      "visited": true,
+      "capture": "network",
+      "headings": [
+        "heading 仪表盘, Value: 2"
+      ]
+    },
+    {
+      "feature": "视频制作",
+      "visited": true,
+      "route": "https://kejian365.com/tdh-portal/#/workspaceperson",
+      "newPages": [],
+      "controls": []
+    },
+    {
+      "feature": "PPT转视频",
+      "visited": true,
+      "route": "https://kejian365.com/tdh-portal/#/workspaceperson",
+      "newPages": [],
+      "controls": []
+    },
+    {
+      "feature": "Word转PPT",
+      "visited": true,
+      "route": "https://kejian365.com/tdh-portal/#/pptGenSyllabus",
+      "newPages": [],
+      "controls": [
+        "checkbox 输入主题 描述一个主题，AI 生成专业 PPT 大纲, Value: 0",
+        "checkbox 上传文档 上传文档，AI 提取内容生成 PPT, Value: 1",
+        "heading 上传文档, Value: 3",
+        "text 上传文档",
+        "text 上传文档，AI 提取内容生成 PPT",
+        "checkbox 粘贴文本 粘贴文章、报告等文本生成 PPT, Value: 0",
+        "checkbox 排版美化 上传 PPT 或横版 PDF 进行排版美化, Value: 0",
+        "text 支持 .pdf .docx .txt · 单文件最大  20 M",
+        "checkbox  , Value: 1"
+      ]
+    },
+    {
+      "feature": "PPT排版美化",
+      "visited": true,
+      "route": "https://kejian365.com/tdh-portal/#/pptGenSyllabus",
+      "newPages": [],
+      "controls": [
+        "checkbox 输入主题 描述一个主题，AI 生成专业 PPT 大纲, Value: 0",
+        "checkbox 上传文档 上传文档，AI 提取内容生成 PPT, Value: 0",
+        "heading 上传文档, Value: 3",
+        "text 上传文档",
+        "text 上传文档，AI 提取内容生成 PPT",
+        "checkbox 粘贴文本 粘贴文章、报告等文本生成 PPT, Value: 0",
+        "checkbox 排版美化 上传 PPT 或横版 PDF 进行排版美化, Value: 1",
+        "text 支持 .pdf .ppt · 单文件最大  50 M · 不超过  50  页",
+        "checkbox  , Value: 1"
+      ]
+    },
+    {
+      "feature": "形象/声音定制",
+      "visited": true,
+      "route": "https://kejian365.com/tdh-portal/#/workspaceperson",
+      "newPages": [],
+      "controls": []
+    },
+    {
+      "feature": "视频制作 · 立即制作",
+      "route": "https://kejian365.com/tdh-portal/#/videoCustom",
+      "changed": true,
+      "newPages": [],
+      "controls": [
+        "text 上传视频， 轻松定制 选择创建方式",
+        "text 点击上传，或拖放视频至此处"
+      ]
+    },
+    {
+      "feature": "我的PPT",
+      "route": "#/workspaceperson",
+      "visited": true,
+      "newPages": [],
+      "controls": [
+        "heading 选择创作方式, Value: 2",
+        "heading PPT / 文档转视频, Value: 3",
+        "heading AI一键成片, Value: 3",
+        "heading 试题讲解视频, Value: 3",
+        "heading 自由创作, Value: 3"
+      ]
+    },
+    {
+      "feature": "PPT／文档转视频 · 选择创作方式",
+      "route": "https://kejian365.com/tdh-portal/#/pcVirtualHumanCreateV3",
+      "changed": true,
+      "newPages": [],
+      "controls": [
+        "button 导入PPT",
+        "text 导入PPT",
+        "text 本地上传",
+        "text 我的 PPT",
+        "text 点击上传或拖放文件置此处 支持 PPT、PDF、Word（不超过 100MB） 若含特殊字体，建议上传 PDF，效果更佳",
+        "text 输入主题，AI一键生成PPT",
+        "text 去生成 PPT",
+        "text 选择模板开始生成"
+      ]
+    },
+    {
+      "feature": "文档转视频 · 从我的PPT选择",
+      "route": "https://kejian365.com/tdh-portal/#/pcVirtualHumanCreateV3",
+      "changed": false,
+      "newPages": [],
+      "controls": [
+        "text 暂无内容",
+        "text 本地上传",
+        "text 我的 PPT",
+        "text 确认选择",
+        "text 确认选择",
+        "text 确认选择"
+      ]
+    },
+    {
+      "feature": "我的PPT · 我的模板",
+      "route": "https://kejian365.com/tdh-portal/#/pptGenerateHomeNext",
+      "changed": false,
+      "newPages": [],
+      "controls": [
+        "text 我的作品",
+        "text 我的模板"
+      ]
+    },
+    {
+      "feature": "会员介绍",
+      "visited": true,
+      "newPages": []
+    }
+  ],
+  "eventBufferGap": true
+}

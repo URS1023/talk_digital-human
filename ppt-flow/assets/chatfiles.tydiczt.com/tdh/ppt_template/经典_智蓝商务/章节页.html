@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>章节页模板</title>
+        <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css"/>
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+<body class="bg-gray-200 flex items-center justify-center min-h-screen">
+
+    <!-- 页面容器：定义了整个PPT页面的标准尺寸(1280x720)、背景色和核心布局。 -->
+    <!-- 警告：此区域的尺寸(w-[1280px] h-[720px])和布局样式为页面基准，不可修改。 -->
+    <div class="w-[1280px] h-[720px] bg-white shadow-lg overflow-hidden relative flex items-center justify-center bg-gradient-to-br from-gray-50 to-blue-100">
+        
+        <!-- -------------------- 背景装饰元素区域 (固定样式，不可修改) -------------------- -->
+        <div class="absolute top-0 right-0 -mt-20 -mr-20 w-80 h-80 bg-blue-800/10 rounded-full"></div>
+        <div class="absolute bottom-0 left-0 -mb-16 -ml-16 w-72 h-72 bg-gray-500/10 rounded-full"></div>
+        
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域，不可使用背景图) -------------------- -->
+        <div class="relative z-10 text-center flex flex-col items-center animate__animated animate__zoomIn transform -translate-y-16">
+            
+            <div class="text-9xl font-extrabold text-blue-800 opacity-80">
+                01
+            </div>
+            
+            <!-- 装饰性分隔线 (固定样式，不可修改) -->
+            <div class="w-32 h-1 bg-gray-500 my-8"></div>
+            
+            <!-- 章节标题 -->
+            <h1 class="text-6xl font-bold text-blue-900 tracking-wider">
+                市场宏观环境分析
+            </h1>
+
+            <!-- 章节描述 -->
+            <p class="text-2xl text-gray-600 mt-6 max-w-3xl px-4">
+                在这里添加您对本章节的简要描述或介绍性文字。
+            </p>
+        </div>
+
+        <div class="absolute bottom-0 left-0 h-4 bg-blue-800 animate__animated animate__fadeInLeft" style="width: 30%;"></div>
+        <div class="absolute top-0 right-0 h-4 bg-gray-500 animate__animated animate__fadeInRight" style="width: 30%;"></div>
+    </div>
+</body>
+</html>

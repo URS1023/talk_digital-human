@@ -1,0 +1,1 @@
+import{aW as t}from"./index-B0jsQ-_Q.js";function n(e){return t({url:"/admin/dept/tree",data:e})}function u(e){return t({url:"/admin/dept/childTree",data:e})}function i(e){return t({url:"/admin/dept/list",data:e})}function s(e){return t({url:"/admin/dept/save",data:e})}function a(e){return t({url:"/admin/post/list",data:e})}export{i as a,u as b,a as c,n as q,s};

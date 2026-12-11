@@ -15,21 +15,43 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+import httpx
+
 from replay_catalog import entry_module, inspect_routes, render_catalog
+from portal_ppt import PortalPPT
 
 
 WORKSPACE = Path(__file__).resolve().parent
 ARCHIVE = WORKSPACE / "kejian365.com.har"
 DATA = WORKSPACE / "replay-data"
 CAPTURE = WORKSPACE / "ppt-capture"
+FLOW_CAPTURE = WORKSPACE / "ppt-flow"
+OBSERVED = WORKSPACE / "platform-capture.json"
 PRIMARY_HOST = "kejian365.com"
 ENTRY_PATH = "/tdh-portal/"
+STUDIO_PATH = "/local-ppt/studio/"
+STUDIO_API = "/local-ppt/studio-api/"
+STUDIO_FILES = {
+    "index.html", "studio.js", "studio.css", "api.js", "views.js", "avatar-studio.js",
+    "portal-entry.js", "portal-avatar.css",
+}
 ASSET_PATH = f"{ENTRY_PATH}assets/"
 EXTERNAL_PREFIX = "/_har/"
 CAPTURE_PREFIX = "/ppt-capture/"
+FLOW_PREFIX = "/ppt-flow/"
 CATALOG_PATH = "/replay/"
+ADDITIONAL_PORTALS = {
+    "/square-portal/": "课件广场",
+    "/pages/companyHome/": "智能培训介绍（页面快照）",
+    "/pages/cooperationAgent/": "合作代理",
+    "/pages/enterpriseCooperation/": "企业服务（页面快照）",
+    "/oapi-portal/": "开放平台",
+}
 CONTENT_RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+)")
 REQUEST_RANGE = re.compile(r"bytes=(\d*)-(\d*)")
+PPT_STATUS = re.compile(r"/api/aippt/v1/ppt/[^/]+/status")
+PPT_DETAIL = re.compile(r"/api/aippt/v1/ppt/[^/]+")
+PPT_SCRIPT = re.compile(r"/_har/[^/]+/aippt/workflow/[^/]+/generate_script/口播稿列表\.json")
 LOCAL_POLICY = "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; form-action 'self'"
 
 
@@ -118,8 +140,41 @@ class _Replay:
         self.routes = defaultdict(list)
         for route in index["routes"]:
             self.routes[route["method"], route["path"]].append(route)
+        self.ppt_snapshots = self._completed_ppt_snapshots()
         self.response_count = len(index["routes"])
         self.coverage = self._inspect_catalog()
+        self.portal = PortalPPT(self.origin, DATA.parent, self.routes)
+
+    def _completed_ppt_snapshots(self) -> dict[tuple[str, str, str], str]:
+        snapshots = {}
+        for (method, path), routes in self.routes.items():
+            if method == "GET" and PPT_SCRIPT.fullmatch(path):
+                script = next((route for route in reversed(routes) if route["segment"] is None), None)
+                if script:
+                    snapshots[method, path, ""] = script["file"]
+                continue
+            is_status = PPT_STATUS.fullmatch(path)
+            is_query = method == "POST" and path in {"/api/train/ppt/query", "/api/train/ppt/query/content"}
+            if not is_query and (method != "GET" or not (is_status or PPT_DETAIL.fullmatch(path))):
+                continue
+            for route in reversed(routes):
+                if route["segment"] is not None or "json" not in route["content_type"]:
+                    continue
+                try:
+                    response = json.loads((DATA / "bodies" / route["file"]).read_bytes())
+                except (OSError, ValueError):
+                    continue
+                payload = response.get("data") if isinstance(response, dict) else None
+                if not isinstance(payload, dict):
+                    continue
+                page_count = payload.get("partCount" if is_query else "part_count")
+                ready = (payload.get("status") == "completed" if is_status
+                         else isinstance(page_count, int) and page_count > 0 and payload.get("status") == 1)
+                if ready:
+                    snapshots.setdefault((method, path, route["digest"] if is_query else ""), route["file"])
+                    if not is_query:
+                        break
+        return snapshots
 
     def _inspect_catalog(self) -> dict:
         html_files = self.routes.get(("GET", ENTRY_PATH), [])
@@ -133,6 +188,9 @@ class _Replay:
         coverage = inspect_routes(bundle, set(scripts))
         coverage["entry_module"] = module
         coverage["response_count"] = self.response_count
+        coverage["portals"] = {path: text for path, text in ADDITIONAL_PORTALS.items() if ("GET", path) in self.routes}
+        coverage["observed"] = OBSERVED.is_file()
+        coverage["ppt_flow"] = (FLOW_CAPTURE / "index.html").is_file()
         return coverage
 
     def rewrite(self, body: bytes) -> bytes:
@@ -146,6 +204,7 @@ class _Replay:
 
 
 class _Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     def __init__(self, *args, replay: _Replay, **kwargs) -> None:
         self.replay = replay
         super().__init__(*args, **kwargs)
@@ -157,45 +216,146 @@ class _Handler(BaseHTTPRequestHandler):
         self._serve("GET")
 
     def do_POST(self) -> None:
+        self._serve_request("POST")
+
+    def do_PATCH(self) -> None:
+        self._serve_request("PATCH")
+
+    def do_DELETE(self) -> None:
+        self._serve_request("DELETE")
+
+    def _serve_request(self, method: str) -> None:
         length = int(self.headers.get("Content-Length", "0"))
         if not 0 <= length <= 32 * 1024 * 1024:
             self.send_error(413)
             return
         body = self.rfile.read(length)
-        self._serve("POST", _body_digest(body) if body else "")
+        self._serve(method, body=body)
 
-    def _serve(self, method: str, digest: str = "") -> None:
+    def _serve(self, method: str, body: bytes = b"") -> None:
         address = urlsplit(self.path)
         path = unquote(address.path)
+        if path.startswith(STUDIO_API):
+            self._studio_api("HEAD" if self.command == "HEAD" else method, path.removeprefix(STUDIO_API),
+                             address.query, body)
+            return
+        if method == "GET" and path.startswith(STUDIO_PATH):
+            filename = path.removeprefix(STUDIO_PATH) or "index.html"
+            if filename not in STUDIO_FILES:
+                self.send_error(404)
+                return
+            file = WORKSPACE / "ppt_backend" / "studio" / filename
+            kind = mimetypes.guess_type(filename)[0] or "text/plain"
+            self._send_headers(200, kind + "; charset=utf-8", file.stat().st_size)
+            if self.command != "HEAD":
+                self.wfile.write(file.read_bytes())
+            return
+        if method == "GET" and path in ("/manage", "/manage/"):
+            self.send_response(302)
+            self.send_header("Location", self.replay.portal.api_origin + "/manage/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.replay.portal.handle(self, method, path, body):
+            return
+        digest = _body_digest(body) if body else ""
         if method == "GET" and path in ("/", ENTRY_PATH.rstrip("/"), CATALOG_PATH.rstrip("/")):
             self.send_response(302)
             self.send_header("Location", CATALOG_PATH if path.startswith(CATALOG_PATH.rstrip("/")) else ENTRY_PATH)
+            self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        if method == "GET" and path in (CATALOG_PATH, f"{CATALOG_PATH}coverage.json"):
+        if method == "GET" and path in (CATALOG_PATH, f"{CATALOG_PATH}coverage.json", f"{CATALOG_PATH}observed.json"):
             self._send_catalog(path)
             return
         if method == "GET" and path.startswith(CAPTURE_PREFIX):
-            self._send_capture(path.removeprefix(CAPTURE_PREFIX))
+            self._send_capture(CAPTURE, path.removeprefix(CAPTURE_PREFIX))
+            return
+        if method == "GET" and path.startswith(FLOW_PREFIX):
+            self._send_capture(FLOW_CAPTURE, path.removeprefix(FLOW_PREFIX))
             return
 
         candidates = self.replay.routes.get((method, path), [])
+        if method == "GET" and not candidates and not path.endswith("/"):
+            directory = self.replay.routes.get((method, f"{path}/"), [])
+            if any(route["content_type"].startswith("text/html") for route in directory):
+                location = address.path + "/" + (f"?{address.query}" if address.query else "")
+                self.send_response(302)
+                self.send_header("Location", location)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
         if not candidates and method == "GET" and path.startswith(ENTRY_PATH):
             if self.headers.get("Sec-Fetch-Mode") == "navigate" or "text/html" in self.headers.get("Accept", ""):
                 candidates = self.replay.routes.get(("GET", ENTRY_PATH), [])
+        snapshot = self.replay.ppt_snapshots.get((method, path, digest))
+        if snapshot and PPT_SCRIPT.fullmatch(path):
+            # The script's query string is a cache buster. Reopen the saved version.
+            candidates = [route for route in candidates if route["file"] == snapshot] or candidates
         candidates = [route for route in candidates if route["query"] == address.query] or candidates
         candidates = [route for route in candidates if route["digest"] == digest] or candidates
         if not candidates:
             self.send_error(404, "Response was not captured")
             return
 
-        full_response = next((route for route in candidates if route["segment"] is None), None)
+        full_response = next((route for route in candidates if route["file"] == snapshot), None)
+        if full_response is None:
+            full_response = next((route for route in candidates if route["segment"] is None), None)
         if full_response:
             self._send_file(DATA / "bodies" / full_response["file"], full_response["content_type"])
             return
         self._send_partial(candidates)
 
+    def _studio_api(self, method: str, route: str, query: str, body: bytes) -> None:
+        origins = {self.replay.origin, self.replay.origin.replace("127.0.0.1", "localhost")}
+        if (self.headers.get("X-PPT-Portal") != "studio"
+                or "http://" + self.headers.get("Host", "") not in origins
+                or self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}
+                or self.headers.get("Origin", self.replay.origin) not in origins):
+            self.send_error(403)
+            return
+        if not re.fullmatch(r"[a-z0-9_-]+(?:/[a-z0-9_-]+)*", route) or route.split("/")[0] not in {
+            "avatar-studio", "projects", "jobs", "templates", "assets", "credits","skills",
+        }:
+            self.send_error(404)
+            return
+        started = False
+        try:
+            headers = self.replay.portal.api_auth()
+            for name in ("Content-Type", "Idempotency-Key", "Range", "If-Range", "Last-Event-ID"):
+                if value := self.headers.get(name):
+                    headers[name] = value
+            location = route + (f"?{query}" if query else "")
+            with self.replay.portal.http.stream(method, location, headers=headers, content=body or None) as response:
+                self.send_response(response.status_code)
+                for name in ("Content-Type", "Content-Length", "Content-Encoding", "Content-Disposition", "Content-Range",
+                             "Accept-Ranges", "Cache-Control"):
+                    if value := response.headers.get(name):
+                        self.send_header(name, value)
+                if "content-length" not in response.headers:
+                    self.send_header("Connection", "close")
+                    self.close_connection = True
+                self.end_headers()
+                started = True
+                for chunk in response.iter_raw():
+                    if method != "HEAD":
+                        self.wfile.write(chunk)
+        except (httpx.HTTPError, FileNotFoundError) as exc:
+            self.log_error("Local PPT service error: %s", type(exc).__name__)
+            if started:
+                self.close_connection = True
+            else:
+                self.send_error(502, "Local PPT service unavailable")
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+
     def _send_catalog(self, path: str) -> None:
+        if path.endswith("/observed.json"):
+            if OBSERVED.is_file():
+                self._send_file(OBSERVED, "application/json; charset=utf-8")
+            else:
+                self.send_error(404)
+            return
         if path == CATALOG_PATH:
             content_type = "text/html"
             page = render_catalog(self.replay.coverage, ENTRY_PATH, self.replay.response_count,
@@ -208,23 +368,49 @@ class _Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _send_capture(self, relative_path: str) -> None:
+    def _send_capture(self, root: Path, relative_path: str) -> None:
         relative_path = relative_path or "index.html"
         index_files = {"index.html", "evidence.json", "outline.txt"}
+        if root == FLOW_CAPTURE:
+            index_files.update({"outline.json", "outline-initial.json", "progress.json", "meeting-workflow.pdf"})
         if relative_path not in index_files and not re.fullmatch(r"pages/\d+/\d+\.html", relative_path):
             self.send_error(404)
             return
-        path = CAPTURE / relative_path
+        path = root / relative_path
         if not path.is_file():
             self.send_error(404)
             return
         media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        self._send_file(path, f"{media_type}; charset=utf-8")
+        content_type = media_type
+        if media_type.startswith("text/") or media_type == "application/json":
+            content_type += "; charset=utf-8"
+        self._send_file(path, content_type)
 
     def _send_file(self, body_path: Path, content_type: str) -> None:
         media_type = content_type.split(";", 1)[0].lower()
         if media_type.startswith("text/") or any(kind in media_type for kind in ("json", "javascript", "xml")):
             body = self.replay.rewrite(body_path.read_bytes())
+            path = urlsplit(self.path).path
+            if media_type == "text/html" and path.startswith(ENTRY_PATH) and not path.startswith(ASSET_PATH):
+                launcher = f'<script defer src="{STUDIO_PATH}portal-entry.js"></script>'.encode()
+                body = body.replace(b"</body>", launcher + b"</body>", 1)
+            if path == ASSET_PATH + "index-Cv6hRwE9.js":
+                body = body.replace(b'await w.push({path:"/pptThemeStyle",query:{pptId:D}})',
+                                    b'await window.startGordenOriginal(D)',1)
+                body = body.replace('R.$t("pptGenSyllabus.selectTemplateAndGenerate",{defaultValue:"挑选模板并生成"})'.encode(),
+                                    '"生成 PPT"'.encode(),1)
+            if path in {"/api/train/ppt/theme/query", "/api/train/ppt/layout/query"}:
+                decoded = self.replay.portal.template_response(path, json.loads(body))
+                body = json.dumps(decoded, ensure_ascii=False).encode()
+            if path == "/api/admin/public/setting/info":
+                config = json.loads(body)
+                settings = config.get("data") or {}
+                if settings.get("appFunLimitSetting"):
+                    limits = json.loads(settings["appFunLimitSetting"])
+                    limits["majorPptPrice"] = {"singlePage": 1, "preDeductedImageModelCompute": 0,
+                                               "preDeductedImageModelDiscount": 1}
+                    settings["appFunLimitSetting"] = json.dumps(limits, ensure_ascii=False)
+                    body = json.dumps(config, ensure_ascii=False).encode()
             self._send_headers(200, content_type, len(body))
             if self.command != "HEAD":
                 self.wfile.write(body)
@@ -257,6 +443,10 @@ class _Handler(BaseHTTPRequestHandler):
     def _send_headers(self, status: int, content_type: str, length: int, content_range: str = "") -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
+        if urlsplit(self.path).path.startswith(ENTRY_PATH) and content_type.startswith("text/html"):
+            # The saved client needs a session marker before it will request an outline.
+            # This marker is valid only for the local portal and carries no API credentials.
+            self.send_header("Set-Cookie", "auth-token=local-workspace; Path=/; SameSite=Strict")
         self.send_header("Content-Length", str(length))
         self.send_header("Content-Security-Policy", LOCAL_POLICY)
         if content_range:

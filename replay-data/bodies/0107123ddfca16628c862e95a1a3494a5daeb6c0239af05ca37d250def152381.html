@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>结束页模版</title>
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/tdh/assets/css/all.min.css">
+    <link rel="stylesheet" href="https://chatfiles.tydiczt.com/aippt/asst/css/animate.css/animate.min.css"/>
+    <script src="https://chatfiles.tydiczt.com/tdh/assets/js/3.4.16.js"></script>
+    <script>
+        MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']]
+            }
+        };
+    </script>
+    <script src="https://chatfiles.tydiczt.com/aippt/asst/js/mathjax/tex-svg.js"></script>
+</head>
+<body class="bg-gray-200 flex items-center justify-center min-h-screen">
+
+        <!-- 页面容器：定义了整个PPT页面的标准尺寸(1280x720)、背景色和核心布局。 -->
+        <!-- 警告：此区域的尺寸(w-[1280px] h-[720px])和布局样式为页面基准，不可修改。 -->    
+        <div class="w-[1280px] h-[720px] bg-blue-900 shadow-lg overflow-hidden relative flex flex-col items-center justify-center text-white">
+        
+        <!-- -------------------- 背景装饰元素 (固定样式，不可修改) -------------------- -->
+        <div class="absolute inset-0 bg-black opacity-20"></div>
+        <div class="absolute top-10 left-10 w-32 h-32 border-4 border-white/20 rounded-full"></div>
+        <div class="absolute bottom-10 right-10 w-48 h-48 border-8 border-white/20 rounded-lg transform rotate-45"></div>
+
+
+        <!-- -------------------- 页面核心内容区 (这是本页模板的核心可修改区域，不可使用背景图) -------------------- -->
+        
+        <div class="z-10 text-center animate__animated animate__zoomIn">
+            
+            <h2 class="text-7xl font-bold tracking-widest">感谢观看</h2>
+            
+            <div class="w-24 h-1 bg-white mx-auto my-8"></div>
+            
+            <p class="text-4xl opacity-80">Q & A</p>
+        </div>
+         <!-- 汇报人及联系方式信息（可选） -->    
+        <footer class="absolute bottom-12 text-center text-lg opacity-70 z-10">          
+            <p>汇报人：[您的姓名] | 联系方式：[您的邮箱或电话]</p>
+        </footer>
+    </div>
+</body>
+</html>

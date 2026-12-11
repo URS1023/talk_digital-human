@@ -1,0 +1,199 @@
+{
+  "assets": [
+    {
+      "har_entry": 1,
+      "host": "kejian365.com",
+      "path": "/tdh-portal/assets/concise-content-selected-DNDc00I_.webp",
+      "file": "assets/kejian365.com/tdh-portal/assets/concise-content-selected-DNDc00I_.webp",
+      "media_type": "image/webp",
+      "bytes": 7520,
+      "sha256": "b5f292259bb2b64c54018f73283275e772743277af07e8acb153765508b1fba9"
+    },
+    {
+      "har_entry": 2,
+      "host": "kejian365.com",
+      "path": "/tdh-portal/assets/single-image-selected-DsjpmE9-.webp",
+      "file": "assets/kejian365.com/tdh-portal/assets/single-image-selected-DsjpmE9-.webp",
+      "media_type": "image/webp",
+      "bytes": 7498,
+      "sha256": "2e9d520dfbfceb102225eee445646081418597c26077a74b17a8578b1e3e1ed5"
+    },
+    {
+      "har_entry": 10,
+      "host": "chatfiles.tydiczt.com",
+      "path": "/tdh/ppt_template/经典_智蓝商务/封面页.jpg",
+      "file": "assets/chatfiles.tydiczt.com/tdh/ppt_template/经典_智蓝商务/封面页.jpg",
+      "media_type": "image/jpeg",
+      "bytes": 121017,
+      "sha256": "d7fc7cdf199c211d1f6496a48aad8ef4a8918b5237ab393812d959f438adf5bb"
+    },
+    {
+      "har_entry": 11,
+      "host": "chatfiles.tydiczt.com",
+      "path": "/tdh/ppt_template/经典_智蓝商务/封面页.html",
+      "file": "assets/chatfiles.tydiczt.com/tdh/ppt_template/经典_智蓝商务/封面页.html",
+      "media_type": "text/html",
+      "bytes": 3556,
+      "sha256": "c91b5b3323e78b548259c38c675106b71867b1e0ce8fc3d9ce809f2f354647a9"
+    },
+    {
+      "har_entry": 12,
+      "host": "chatfiles.tydiczt.com",
+      "path": "/tdh/ppt_template/经典_智蓝商务/目录页.html",
+      "file": "assets/chatfiles.tydiczt.com/tdh/ppt_template/经典_智蓝商务/目录页.html",
+      "media_type": "text/html",
+      "bytes": 4014,
+      "sha256": "90a41315bbbb2bf071c97c6a47a17c5dceadab6a533b6faba9cb52373d16b84f"
+    },
+    {
+      "har_entry": 13,
+      "host": "chatfiles.tydiczt.com",
+      "path": "/tdh/ppt_template/经典_智蓝商务/章节页.html",
+      "file": "assets/chatfiles.tydiczt.com/tdh/ppt_template/经典_智蓝商务/章节页.html",
+      "media_type": "text/html",
+      "bytes": 2734,
+      "sha256": "011bfaa2a1b3b5222d8014a9a6b6dfeb1c8679b8e3c86bbb0d24e958a1dccf74"
+    },
+    {
+      "har_entry": 14,
+      "host": "chatfiles.tydiczt.com",
+      "path": "/202609/0ce923b59c7af44bbe7cc19872412621.html",
+      "file": "assets/chatfiles.tydiczt.com/202609/0ce923b59c7af44bbe7cc19872412621.html",
+      "media_type": "text/html",
+      "bytes": 6613,
+      "sha256": "176598f7d46883654df6f62fef7cd1f7eebc712802364ba06cdd7533e51a2213"
+    },
+    {
+      "har_entry": 15,
+      "host": "chatfiles.tydiczt.com",
+      "path": "/tdh/ppt_template/经典_智蓝商务/结束页.html",
+      "file": "assets/chatfiles.tydiczt.com/tdh/ppt_template/经典_智蓝商务/结束页.html",
+      "media_type": "text/html",
+      "bytes": 2329,
+      "sha256": "0107123ddfca16628c862e95a1a3494a5daeb6c0239af05ca37d250def152381"
+    },
+    {
+      "har_entry": 16,
+      "host": "chatfiles.tydiczt.com",
+      "path": "/tdh/ppt_template/经典_智蓝商务/章节页.jpg",
+      "file": "assets/chatfiles.tydiczt.com/tdh/ppt_template/经典_智蓝商务/章节页.jpg",
+      "media_type": "image/webp",
+      "bytes": 18502,
+      "sha256": "d9cdb317d7ae65199791bc1679ff1dc2591fce0b4b0dccfb8984cb91d14edd24"
+    },
+    {
+      "har_entry": 17,
+      "host": "chatfiles.tydiczt.com",
+      "path": "/tdh/ppt_template/经典_智蓝商务/结束页.jpg",
+      "file": "assets/chatfiles.tydiczt.com/tdh/ppt_template/经典_智蓝商务/结束页.jpg",
+      "media_type": "image/webp",
+      "bytes": 20560,
+      "sha256": "cafa52aa97ba5d0d878f4fa2be114f7e41023a7a04df6a968deb39302200910c"
+    },
+    {
+      "har_entry": 18,
+      "host": "chatfiles.tydiczt.com",
+      "path": "/tdh/ppt_template/经典_智蓝商务/目录页.jpg",
+      "file": "assets/chatfiles.tydiczt.com/tdh/ppt_template/经典_智蓝商务/目录页.jpg",
+      "media_type": "image/webp",
+      "bytes": 36644,
+      "sha256": "12b3a15aa91c7f8c299cfb1e345762b6faf76e07be1bd0bdc7492c0870d89e39"
+    },
+    {
+      "har_entry": 19,
+      "host": "chatfiles.tydiczt.com",
+      "path": "/aippt/202604/req_1776321328869_tddo2w4_1.jpeg",
+      "file": "assets/chatfiles.tydiczt.com/aippt/202604/req_1776321328869_tddo2w4_1.jpeg",
+      "media_type": "image/webp",
+      "bytes": 109474,
+      "sha256": "3a7340de961242d24a4b6f3a96fe86f447da2a2716e9d24357e3de9281e7fe3b"
+    },
+    {
+      "har_entry": 20,
+      "host": "kejian365.com",
+      "path": "/tdh-portal/assets/intelligentCreationLogin-wRA9DN0f.css",
+      "file": "assets/kejian365.com/tdh-portal/assets/intelligentCreationLogin-wRA9DN0f.css",
+      "media_type": "",
+      "bytes": 11119,
+      "sha256": "06171dded39929a7c0521006b9242970a40cfa097223d4686a1cf9bc2249141d"
+    },
+    {
+      "har_entry": 21,
+      "host": "kejian365.com",
+      "path": "/tdh-portal/assets/login-bg-DKHMDe1d.webp",
+      "file": "assets/kejian365.com/tdh-portal/assets/login-bg-DKHMDe1d.webp",
+      "media_type": "image/webp",
+      "bytes": 51414,
+      "sha256": "21f6e4ff0ef54c434c699e9392c8174ef1b171dc850616773f610b9db12d2a9b"
+    },
+    {
+      "har_entry": 22,
+      "host": "kejian365.com",
+      "path": "/tdh-portal/assets/vx-bg-BkT0jOF5.webp",
+      "file": "assets/kejian365.com/tdh-portal/assets/vx-bg-BkT0jOF5.webp",
+      "media_type": "image/webp",
+      "bytes": 5702,
+      "sha256": "c54c84016d14ff6f07fd897a0effc30f52a327598ef470093afd451707dd0dc5"
+    },
+    {
+      "har_entry": 23,
+      "host": "kejian365.com",
+      "path": "/tdh-portal/assets/code-bg-B-9_W07o.webp",
+      "file": "assets/kejian365.com/tdh-portal/assets/code-bg-B-9_W07o.webp",
+      "media_type": "image/webp",
+      "bytes": 5710,
+      "sha256": "294289c50b876b7404fd53a24d49318547a530f666f3f193b5e448dc0b274d90"
+    }
+  ],
+  "api": [
+    {
+      "method": "POST",
+      "path": "/api/train/ppt/save",
+      "record": 3,
+      "bytes": 105,
+      "phase": "提交大纲生成"
+    },
+    {
+      "method": "POST",
+      "path": "/api/train/ppt/save",
+      "record": 4,
+      "bytes": 105,
+      "phase": "大纲流式生成"
+    },
+    {
+      "method": "POST",
+      "path": "/api/user/vip/trial/info",
+      "record": 5,
+      "bytes": 271,
+      "phase": "模板资源"
+    },
+    {
+      "method": "POST",
+      "path": "/api/train/ppt/query",
+      "record": 6,
+      "bytes": 7625,
+      "phase": "模板资源"
+    },
+    {
+      "method": "POST",
+      "path": "/api/train/ppt/theme/query",
+      "record": 7,
+      "bytes": 85,
+      "phase": "模板资源"
+    },
+    {
+      "method": "POST",
+      "path": "/api/train/ppt/theme/query",
+      "record": 8,
+      "bytes": 72722,
+      "phase": "模板资源"
+    },
+    {
+      "method": "POST",
+      "path": "/api/train/ppt/layout/query",
+      "record": 9,
+      "bytes": 4191,
+      "phase": "模板资源"
+    }
+  ]
+}

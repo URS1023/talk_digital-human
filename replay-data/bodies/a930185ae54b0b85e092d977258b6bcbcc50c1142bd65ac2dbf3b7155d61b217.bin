@@ -1,0 +1,1 @@
+import{d as e}from"./bubble-chart-fill-CdX5UxLN.js";import{d as o,I as n,ah as c,h as t,ca as s,l as i,k as r,aw as p}from"./index-B0jsQ-_Q.js";const l=o({__name:"commonEmpty",props:{description:{type:String,default:"暂无数据"}},setup(a){return(m,d)=>(n(),c(t(s),{description:a.description},{icon:i(()=>[r(t(p),{icon:t(e)},null,8,["icon"])]),_:1},8,["description"]))}});export{l as _};

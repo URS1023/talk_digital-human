@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>为PPT · 创作工作台</title>
+  <link rel="stylesheet" href="./studio.css">
+  <script type="module" src="./studio.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到工作区</a>
+  <header class="topbar">
+    <div class="topbar-left">
+      <a class="brand" href="./" aria-label="为PPT 首页"><span aria-hidden="true" class="brand-mark"></span>为PPT</a>
+      <span class="project-label" id="project-label" hidden></span>
+    </div>
+    <nav id="steps" class="steps" aria-label="PPT 创作流程" hidden></nav>
+    <div class="topbar-right" id="top-actions"></div>
+  </header>
+  <main id="main" tabindex="-1"></main>
+  <div class="notices" aria-live="polite" aria-atomic="true">
+    <div id="notice" hidden></div>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-heading">
+      <h2 id="dialog-title"></h2>
+      <button class="button icon-button quiet" type="button" id="close-dialog" aria-label="关闭对话框">×</button>
+    </div>
+    <div id="dialog-body"></div>
+  </dialog>
+  <template id="login-template">
+    <section class="login-wrap" aria-labelledby="login-title">
+      <form id="login-form" class="login-card panel">
+        <h1 id="login-title">连接创作工作台</h1>
+        <p class="muted">在本机使用工作区访问令牌登录。</p>
+        <label for="token">访问令牌</label>
+        <input type="password" id="token" name="token" required autocomplete="off" spellcheck="false"
+               aria-describedby="token-help">
+        <p id="token-help" class="hint">本地令牌位于 <code>.ppt-backend-data/local-token.txt</code>。</p>
+        <p id="login-error" class="inline-error" role="alert" hidden></p>
+        <button class="button primary" type="submit">进入工作台</button>
+      </form>
+    </section>
+  </template>
+  <noscript>请启用 JavaScript 后使用 PPT 创作工作台。</noscript>
+</body>
+</html>

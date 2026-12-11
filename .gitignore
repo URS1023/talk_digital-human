@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ppt-backend-data/
+replay.stdout.log
+replay.stderr.log
+.env
+.env.*
+!.env.example
+*.har
