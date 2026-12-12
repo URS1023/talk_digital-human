@@ -236,6 +236,7 @@ results.onclick = (event) => {
       showDetail(job.project_title, `<p>${html(jobTypes[job.kind])} · ${html(statuses[job.status])} · ${job.finished} / ${job.total}</p>
         <p>任务编号 <code>${html(job.id)}</code></p><p>来源版本 ${job.revision} · ${date(job.updated_at)}</p>
         ${job.result.engine ? `<p>内容引擎 ${html(job.result.model || (job.result.engine === "configured_model" ? "AI 模型" : "本地规则"))}</p>` : ""}
+        ${job.result.image_model ? `<p>生图转可编辑 PPT · ${html(job.result.image_model)}</p>` : ""}
         ${job.result.skill ? `<p>生成技能 ${html(job.result.skill)}</p>` : ""}
         ${job.result.style_skill ? `<p>所用版式 ${html(job.result.template)} · ${html(job.result.style_skill)}</p>` : ""}
         ${job.result.research?.status === "completed" ? `<p>秘塔搜索返回 ${job.result.research.sources} 条资料</p>` : ""}

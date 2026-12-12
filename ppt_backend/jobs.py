@@ -13,7 +13,7 @@ from pathlib import Path
 from pydantic_core import from_json
 
 from ppt_backend.ai import LAST_MODEL, detail_outline_page, enrich_slide, model_settings, review_slide
-from ppt_backend import aipais, gorden
+from ppt_backend import aipais, gorden, image_author
 from ppt_backend.deck_skills import AUTHOR_SKILLS, SKILL_STYLES
 from ppt_backend.avatar_video import AvatarStudio
 from ppt_backend.content import create_outline, document_sources, slide_from_outline, project_theme
@@ -21,7 +21,7 @@ from ppt_backend.metaso import metaso_key, search_web
 from ppt_backend.models import ImagePlacement, PageDesign, ProjectContent, Slide
 from ppt_backend.native_deck import build_native
 from ppt_backend.native_masters import master_file, powerpoint_pdf
-from ppt_backend.render import MIME_TYPES, checks, editable_html, export_filename, fit_generated_page, render, validate_export
+from ppt_backend.render import MIME_TYPES, checks, correct_canvas_contrast, editable_html, export_filename, fit_generated_page, render, validate_export
 from ppt_backend.storage import Problem, Store, encode, timestamp
 from ppt_backend.video_composition import compose_page, join_pages
 from ppt_backend.visual_evidence import chart_matches, charts_from_document
@@ -44,7 +44,9 @@ def exported_pages(content: ProjectContent, options: dict) -> list[Slide]:
 def images_for(store: Store, db: sqlite3.Connection, workspace: str, slides: list[Slide]) -> dict[str, bytes]:
     """Load the local image bytes required by a revision."""
     images = {}
-    for image_id in {image.asset_id for slide in slides for image in (slide.image,slide.background_image) if image}:
+    for image_id in {image.asset_id for slide in slides for image in
+                     (slide.image, slide.background_image, *(slide.image_canvas.photos if slide.image_canvas else []))
+                     if image and image.asset_id}:
         store.asset(db, workspace, image_id)
         images[image_id] = (store.root / "assets" / image_id).read_bytes()
     return images
@@ -137,7 +139,7 @@ class Worker:
             if not isinstance(partial, dict):
                 return
             fields = {key: value for key, value in partial.items() if key in
-                      {"subtitle", "bullets", "notes", "visual_plan", "decision", "transition", "design", "table", "chart", "visual", "findings", "revision", "pages","texts"}}
+                      {"subtitle", "bullets", "notes", "visual_plan", "decision", "transition", "design", "table", "chart", "visual", "findings", "revision", "pages","texts","canvas"}}
             if not fields or fields == previous:
                 return
             last = now
@@ -199,7 +201,8 @@ class Worker:
         result = {"engine": engine, "pages": len(outline), "research": research}
         if engine == "configured_model":
             result["model"] = LAST_MODEL.get() or model_settings()[1]
-            result["skill"] = gorden.NAME if content.author_skill in {"auto",gorden.SKILL} else AUTHOR_SKILLS[content.author_skill][0]
+            if content.generation_mode == "classic":
+                result["skill"] = gorden.NAME if content.author_skill in {"auto",gorden.SKILL} else AUTHOR_SKILLS[content.author_skill][0]
         if options.get("detailed"):
             expanded = []
             warnings = []
@@ -350,6 +353,11 @@ class Worker:
                 self.store.finish(db, current, "completed", result, None, 0)
 
     def _generate(self, job: sqlite3.Row, content: ProjectContent, options: dict) -> None:
+        image_mode = content.generation_mode == "image"
+        if image_mode and not aipais.enabled():
+            raise Problem(503, "image_configuration", "请先配置 AIPAIS 生图密钥。")
+        if image_mode and not any(model_settings()):
+            raise Problem(503, "model_configuration", "请先配置大纲与页面设计模型。")
         workspace = job["workspace"]
         with self.store.connection() as db:
             theme = project_theme(db,workspace,content)
@@ -380,8 +388,10 @@ class Worker:
         if style_skill := SKILL_STYLES.get(theme.id):
             result["style_skill"] = style_skill
         uses_model = any(model_settings())
-        result["engine"] = "configured_model" if uses_model else "outline_copy"
-        if uses_model:
+        result["engine"] = "image_author" if image_mode else "configured_model" if uses_model else "outline_copy"
+        if image_mode:
+            result["image_model"] = image_author.MODEL
+        elif uses_model:
             result["model"] = model_settings()[1]
             result["skill"] = gorden.NAME if content.author_skill in {"auto",gorden.SKILL} else AUTHOR_SKILLS[content.author_skill][0]
             if content.author_skill in {"auto",gorden.SKILL}:
@@ -435,6 +445,18 @@ class Worker:
             with self.store.connection() as db:
                 self.store.guard(self.store.job(db, workspace, job["id"]), job)
             try:
+                if image_mode:
+                    def validate_layout(slide):
+                        correct_canvas_contrast(slide)
+                        issues = checks([slide], theme, content.ratio)
+                        for issue in issues:
+                            if issue["severity"] == "error" or issue["code"] == "low_contrast":
+                                raise Problem(422, issue["code"], issue["message"])
+
+                    slide = image_author.plan_page(content, page, position, charts.get(page.id), instructions,
+                                                   self._draft_stream(job, position, page, "design"), validate_layout)
+                    image_author.artwork(self.store, job, slide, content.ratio, position)
+                    return {"slide": slide.model_dump(), "model": LAST_MODEL.get()}
                 slide = slide_from_outline(page, previous.get(page.id))
                 if not any((slide.image, slide.table, slide.chart)):
                     if page.id in charts:

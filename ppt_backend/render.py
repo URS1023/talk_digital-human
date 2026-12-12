@@ -153,6 +153,18 @@ def _brand(theme: Template) -> str:
 
 
 def _layout(slide: Slide, theme: Template, width: float, index: int) -> tuple[list[Text], Box | None, list[Panel]]:
+    if canvas := slide.image_canvas:
+        texts = []
+        for i, item in enumerate(canvas.texts):
+            value = item.text if item.field == "text" else getattr(slide, item.field)
+            if not value:
+                continue
+            field = f"canvas-{i}" if item.field == "text" else item.field
+            text = _text(canvas_box(item, width), value, item.size, item.color, item.bold)
+            texts.append(replace(text, field=field, value=value))
+        media = canvas_box(canvas.exhibit, width) if canvas.exhibit else None
+        panels = [Panel(canvas_box(rule, width), rule.color) for rule in canvas.rules]
+        return texts, media, panels
     """Use the same editorial layout for browser, PDF, and editable PowerPoint."""
     if slide.design:
         from ppt_backend.designed_layout import compose
@@ -364,6 +376,12 @@ def editable_html(slide: Slide, theme: Template, ratio: Ratio, index: int, image
         alt=escape(slide.background_image.alt_text,quote=True)
         opacity=.96 if slide.layout=="cover" and slide.design else .37
         layers.insert(0,f'<img alt="{alt}" src="/local-ppt/asset/{slide.background_image.asset_id}" style="inset:0;width:100%;height:100%;object-fit:cover;opacity:{opacity}">')
+    if slide.image_canvas:
+        for photo in slide.image_canvas.photos:
+            if photo.asset_id:
+                alt = escape(photo.subject, quote=True)
+                layers.append(f'<img alt="{alt}" src="/local-ppt/asset/{photo.asset_id}"'
+                              f' style="{geometry(canvas_box(photo, width))};object-fit:cover">')
     for item in texts:
         attr = f' data-slide-text="{item.field}"' if item.field else ""
         tag = "h1" if item.field == "title" else "p"
@@ -384,7 +402,9 @@ def editable_html(slide: Slide, theme: Template, ratio: Ratio, index: int, image
         for i,row in enumerate(rows):
             color = "#FFFFFF" if i==0 else _slide_ink(theme)
             bg = _brand(theme) if i==0 else _tint(_brand(theme),_paper(theme),.07 if i%2 else .02)
-            cells.append("<tr>"+"".join(f'<td style="background:{bg};color:{color}">{escape(value)}</td>' for value in row)+"</tr>")
+            cells.append("<tr>"+"".join(
+                f'<td data-slide-text="cell-{i}-{j}" style="background:{bg};color:{color}">{escape(value)}</td>'
+                for j, value in enumerate(row))+"</tr>")
         layers.append(f'<table style="{geometry(media)}"><tbody>{"".join(cells)}</tbody></table>')
     if slide.design and slide.design.formula:
         b,raw = formula_placement(slide,width)
@@ -398,7 +418,7 @@ def editable_html(slide: Slide, theme: Template, ratio: Ratio, index: int, image
                   "}}body{animation:turn .4s both}"+ "".join(f"body>[data-slide-text]:nth-of-type({i}){{animation:enter .24s {min(i,12)*.08:.2f}s backwards}}" for i in range(1,32))+"}")
     return (f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>'
             f'html,body{{margin:0;width:{width * scale:.0f}px;height:{height * scale:.0f}px}}'
-            f'body{{position:relative;overflow:hidden;background:{_paper(theme)};font-family:'
+            f'body{{position:relative;overflow:hidden;background:{page_background(slide, theme)};font-family:'
             f'"{escape(theme.font, quote=True)}","Microsoft YaHei",sans-serif}}'
             f'body>div,body>h1,body>p,body>img{{position:absolute;margin:0;overflow-wrap:anywhere}}'
             f'body>h1{{text-wrap:balance}}body>p{{text-wrap:pretty}}'
@@ -408,6 +428,41 @@ def editable_html(slide: Slide, theme: Template, ratio: Ratio, index: int, image
 
 def _size(ratio: Ratio) -> tuple[float, float]:
     return (960 if ratio == "16:9" else 720), 540
+
+
+def canvas_box(item, width):
+    return Box(item.x * width / 1000, item.y * .54, item.w * width / 1000, item.h * .54)
+
+
+def canvas_photos(model, width, images):
+    if not model.image_canvas:
+        return
+    for photo in model.image_canvas.photos:
+        raw = images.get(photo.asset_id)
+        if raw is None:
+            continue
+        box = canvas_box(photo, width)
+        with Image.open(io.BytesIO(raw)) as image:
+            cropped = ImageOps.fit(image.convert("RGB"), (round(box.width * 2), round(box.height * 2)))
+            buffer = io.BytesIO()
+            cropped.save(buffer, format="JPEG", quality=93)
+        yield box, buffer.getvalue(), photo.subject
+
+
+def page_background(slide, theme):
+    return slide.image_canvas.background if slide.image_canvas else _paper(theme)
+
+
+def correct_canvas_contrast(slide):
+    canvas = slide.image_canvas
+    for text in canvas.texts:
+        if any(photo.x <= text.x < photo.x + photo.w and photo.y <= text.y < photo.y + photo.h
+               for photo in canvas.photos):
+            continue
+        background = next((rule.color for rule in reversed(canvas.rules)
+                           if rule.x <= text.x < rule.x + rule.w and rule.y <= text.y < rule.y + rule.h),
+                          canvas.background)
+        text.color = _readable(text.color, background)
 
 
 def _hex(color: str) -> tuple[int, int, int]:
@@ -422,6 +477,8 @@ def _pdf_color(color: str) -> tuple[float, ...]:
 def _add_text(slide, item: Text, font: str) -> None:
     b = item.box
     shape = slide.shapes.add_textbox(Pt(b.x), Pt(b.y), Pt(b.width), Pt(b.height))
+    if item.field:
+        shape.name = item.field
     frame = shape.text_frame
     frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
     frame.word_wrap = False
@@ -597,7 +654,7 @@ def _pptx(slides: list[Slide], theme: Template, ratio: Ratio, images: dict[str, 
     for index, model in enumerate(slides, 1):
         slide = deck.slides.add_slide(deck.slide_layouts[6])
         slide.background.fill.solid()
-        slide.background.fill.fore_color.rgb = RGBColor(*_hex(_paper(theme)))
+        slide.background.fill.fore_color.rgb = RGBColor(*_hex(page_background(model, theme)))
         if model.background_image:
             raw=background_plate(images[model.background_image.asset_id],width,height,_paper(theme),.96 if model.layout=="cover" and model.design else .37)
             bg=slide.shapes.add_picture(io.BytesIO(raw),0,0,Pt(width),Pt(height))
@@ -612,10 +669,13 @@ def _pptx(slides: list[Slide], theme: Template, ratio: Ratio, images: dict[str, 
             style = shape._element.find(qn("p:style"))
             if style is not None:
                 shape._element.remove(style)
+        for box, raw, subject in canvas_photos(model, width, images):
+            picture = slide.shapes.add_picture(io.BytesIO(raw), Pt(box.x), Pt(box.y), Pt(box.width), Pt(box.height))
+            picture._element.nvPicPr.cNvPr.set("descr", subject)
         animation_targets = []
         for text in texts:
             _add_text(slide, text, theme.font)
-            if text.field == "title" or text.field.startswith("bullet"):
+            if text.field == "title" or text.field.startswith(("bullet", "canvas-")):
                 animation_targets.append(slide.shapes[-1].shape_id)
         if media and model.image:
             _picture_pptx(slide, media, images[model.image.asset_id], model)
@@ -678,13 +738,15 @@ def _pdf(slides: list[Slide], theme: Template, ratio: Ratio, images: dict[str, b
         doc.set_metadata({"title": title})
         for index, model in enumerate(slides, first_page_number):
             page = doc.new_page(width=width, height=height)
-            page.draw_rect(page.rect, color=None, fill=_pdf_color(_paper(theme)))
+            page.draw_rect(page.rect, color=None, fill=_pdf_color(page_background(model, theme)))
             if model.background_image:
                 raw=background_plate(images[model.background_image.asset_id],width,height,_paper(theme),.96 if model.layout=="cover" and model.design else .37)
                 page.insert_image(page.rect,stream=raw)
             texts, media, panels = _layout(model, theme, width, index)
             for panel in panels:
                 page.draw_rect(panel.box.rect, color=None, fill=_pdf_color(panel.color))
+            for box, raw, _ in canvas_photos(model, width, images):
+                page.insert_image(box.rect, stream=raw)
             for text in texts:
                 _pdf_text(page, text)
             if media and model.image:
@@ -737,6 +799,16 @@ def checks(slides: list[Slide], theme: Template, ratio: Ratio) -> list[dict]:
                 visible = [text for text in texts if text.field]
                 bounds = pymupdf.Rect(0, 0, width, height)
                 frames = [*([media] if media else []), *(text.box for text in texts), *(p.box for p in panels)]
+                if slide.image_canvas:
+                    frames.extend(canvas_box(photo, width) for photo in slide.image_canvas.photos)
+                    if media and slide.table:
+                        for row in [slide.table.headers, *slide.table.rows]:
+                            for value in row:
+                                cell = Box(0, 0, media.width / len(row) - 10,
+                                           media.height / (len(slide.table.rows) + 1) - 9)
+                                if min(cell.width, cell.height) < 18 or _text(cell, value, 18, theme.foreground).size < 10:
+                                    record("table_text_overflow", "error", "表格空间不足，请加宽表格或缩短单元格。")
+                                    break
                 if slide.design and slide.design.formula:
                     frames.append(formula_placement(slide,width)[0])
                 displayed = "\n".join([*(t.value for t in texts), *(v for row in ([slide.table.headers,*slide.table.rows] if slide.table else []) for v in row)])
@@ -759,11 +831,16 @@ def checks(slides: list[Slide], theme: Template, ratio: Ratio) -> list[dict]:
                     text_regions.append(region)
                 if any(region.intersects(other) for i, region in enumerate(text_regions)
                        for other in text_regions[i + 1:]):
-                    record("text_overlap", "warning", "部分文字区域重叠。")
+                    record("text_overlap", "error" if slide.image_canvas else "warning", "部分文字区域重叠。")
+                if slide.image_canvas and media and any(region.intersects(media.rect) for region in text_regions):
+                    record("exhibit_overlap", "error", "正文与图表区域重叠，请给展项留出独立位置。")
                 for text in visible:
                     sample = pymupdf.Point(text.box.x + 1, text.box.y + 1)
                     background = next((p.color for p in reversed(panels) if p.box.rect.contains(sample)),
-                                      _paper(theme))
+                                      page_background(slide, theme))
+                    if slide.image_canvas and any(canvas_box(photo, width).rect.contains(sample)
+                                                  for photo in slide.image_canvas.photos):
+                        continue
                     if _contrast(text.color, background) < (3 if text.size >= 24 else 4.5):
                         record("low_contrast", "warning", "部分文字与背景的对比度偏低。")
                         break

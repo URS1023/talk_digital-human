@@ -1,7 +1,7 @@
 import { api, describe, hasToken, inPortal, jobEvents, jobFinished, loadTemplateThumbnails, setToken, upload } from "./api.js";
 import { openAvatarStudio } from "./avatar-studio.js";
 import {
-  activePages, assetList, button, editorView, escape, outlineView, pageButtons, selectedPage,
+  activePages, assetList, button, editorView, escape, generationView, outlineView, pageButtons, selectedPage,
   setupView, slidePreview, stages, templatesView,
 } from "./views.js";
 
@@ -9,12 +9,15 @@ const byId = (id) => document.getElementById(id);
 const main = byId("main");
 const dialog = byId("dialog");
 const dialogBody = byId("dialog-body");
+const imageEntry = new URLSearchParams(location.search).get("mode") === "image";
+const thumbnails = {scope:"", images:new Map(), observer:null};
 const defaults = () => ({
   title: "", topic: "", requirements: "", source_text: "", source_ids: [], illustration_ids: [],
   language: "zh-CN", audience: "", page_count: 5, depth: "standard", illustration: "none",
   ratio: "16:9", template_id: "auto",
 });
 const state = {
+  imageMode: imageEntry, livePages: new Map(), livePage: 1, livePinned: false, liveURLs: new Map(),
   connected: false, project: null, step: "setup", setup: defaults(), setupDirty: false,
   pageId: null, inspector: "content", templates: [], assets: new Map(), issues: null,
   generationIssues: [], job: null, quote: null, busy: false, dirty: new Map(), change: 0,
@@ -24,7 +27,7 @@ const fieldNames = {
   topic: "topic", requirements: "requirements", "source-text": "source_text", "page-count": "page_count",
   language: "language", audience: "audience", depth: "depth", ratio: "ratio",
 };
-const stageViews = { setup: setupView, outline: outlineView, templates: templatesView, editor: editorView };
+const stageViews = { setup: setupView, outline: outlineView, templates: templatesView, generation: generationView, editor: editorView };
 const jobNames = { outline: "生成大纲", generate: "生成幻灯片", export: "导出文件" };
 const statuses = {
   queued: "排队中", running: "处理中", completed: "已完成", partial: "部分完成", failed: "失败", cancelled: "已取消",
@@ -45,7 +48,8 @@ function tell(message, error = false) {
 
 function canOpen(step) {
   return step === "setup" || (step === "outline" && !!state.project)
-    || (step === "templates" && !!state.project?.outline.length)
+    || (step === "generation" && state.imageMode && state.step === "generation")
+    || (step === "templates" && !state.imageMode && !!state.project?.outline.length)
     || (step === "editor" && !!state.project?.slides.length);
 }
 
@@ -60,23 +64,27 @@ function saveState(value, text) {
 function renderHeader() {
   const project = state.project;
   const steps = byId("steps");
+  document.querySelector(".brand").href = state.imageMode ? "./?mode=image" : "./";
   byId("project-label").textContent = project?.title || "";
   byId("project-label").hidden = !project;
   steps.hidden = !state.connected;
-  steps.innerHTML = state.connected ? stages.map(([id, text], index) =>
-    `<button type="button" class="step ${index < stages.findIndex(([key]) => key === state.step) ? "done" : ""}"
+  const currentStages = state.imageMode
+    ? [...stages.slice(0, -1), ["generation", "逐页生成"], stages.at(-1)]
+    : stages;
+  steps.innerHTML = state.connected ? currentStages.map(([id, text], index) =>
+    `<button type="button" class="step ${index < currentStages.findIndex(([key]) => key === state.step) ? "done" : ""}"
       data-action="go-${id}" ${state.step === id ? 'aria-current="step"' : ""}
-      ${state.step === id || !canOpen(id) ? "disabled" : ""}>
+      ${state.step === id || state.step === "generation" || !canOpen(id) ? "disabled" : ""}>
       <span class="step-index" aria-hidden="true">${index + 1}</span>${text}</button>`
   ).join("") : "";
   byId("top-actions").innerHTML = state.connected ? [
     project ? '<span id="save-state" class="save-state" role="status"></span>' : "",
-    inPortal ? '<a class="button quiet" href="/tdh-portal/#/workspaceperson">创作空间</a>' : "",
-    button("open-projects", "我的项目", { variant: "quiet" }),
-    state.step !== "editor" ? button("avatar-studio", "数字人工作室", { id: "models", variant: "quiet" }) : "",
+    inPortal ? '<a class="button quiet studio-home" href="/tdh-portal/#/workspaceperson">创作空间</a>' : "",
+    button("open-projects", "我的项目", { variant: "quiet", disabled: state.step === "generation" }),
+    !state.imageMode && state.step !== "editor" ? button("avatar-studio", "数字人工作室", { id: "models", variant: "quiet" }) : "",
     state.step === "editor" ? button("save", "保存", { variant: "quiet" }) : "",
     state.step === "editor" ? button("preview", "预览") : "",
-    state.step === "editor" ? button("avatar-studio", "讲解视频", { id: "video" }) : "",
+    !state.imageMode && state.step === "editor" ? button("avatar-studio", "讲解视频", { id: "video" }) : "",
     state.step === "editor" ? button("export", "导出", { variant: "primary" }) : "",
   ].join("") : "";
   if (project) saveState(state.dirty.size || state.setupDirty ? "unsaved" : "saved",
@@ -109,6 +117,7 @@ function render({ focus = false } = {}) {
   if (state.step === "templates") loadTemplateThumbnails(main);
   renderJob();
   if (state.step === "editor") updateCanvas();
+  syncPageThumbnails();
   setUrl();
   if (focus) (main.querySelector("[data-stage-heading]") || main).focus();
 }
@@ -153,7 +162,7 @@ async function login(event) {
 }
 
 async function connect() {
-  state.templates = await api("/templates");
+  if (!imageEntry) state.templates = await api("/templates");
   state.connected = true;
   const url = new URL(location.href);
   const projectId = url.searchParams.get("project");
@@ -190,6 +199,7 @@ async function openProject(id, requestedStep) {
   const next = await api(`/projects/${id}`);
   clearTimeout(state.saveTimer);
   state.project = next;
+  state.imageMode = next.generation_mode === "image";
   state.setup = { ...defaults(), ...Object.fromEntries(Object.keys(defaults()).map((key) => [key, next[key]])) };
   state.setupDirty = false;
   state.dirty.clear();
@@ -223,6 +233,7 @@ function resetProject() {
   Object.assign(state, { project: null, step: "setup", setup: defaults(), setupDirty: false, pageId: null,
     inspector: "content", quote: null, issues: null, generationIssues: [], job: null });
   state.dirty.clear();
+  state.imageMode = imageEntry;
   dialog.close();
   render({ focus: true });
 }
@@ -263,6 +274,10 @@ async function writeChanges() {
       throw error;
     }
   }
+  if (state.step === "editor" && state.imageMode) {
+    updateCanvas();
+    syncPageThumbnails();
+  }
 }
 
 function changed(key, autosave = true) {
@@ -284,7 +299,9 @@ async function saveSetup() {
   }
   const data = { ...state.setup, topic, title: topic };
   if (!state.project) {
-    state.project = await api("/projects", { method: "POST", body: data });
+    state.project = await api("/projects", { method: "POST", body: {
+      ...data, generation_mode: state.imageMode ? "image" : "classic",
+    } });
   } else {
     await savePending();
     const sources = new Set(data.source_ids);
@@ -330,17 +347,48 @@ function renderJob() {
   }
   const current = job.finished || 0;
   const total = job.total || 1;
-  container.innerHTML = `<div class="job-bar"><div class="row between">
-    <span>${jobNames[job.kind]} · ${job.cancel_requested ? "正在取消" : statuses[job.status] || "处理中"} · ${current} / ${total}</span>
+  const active = state.livePages.get(state.livePage);
+  const live = state.imageMode && ["outline", "generate"].includes(job.kind);
+  const image = active?.asset && state.liveURLs.get(active.asset);
+  const draft = live ? active?.draft : state.jobDraft;
+  container.innerHTML = `<div class="job-bar${live ? " live-job" : ""}"><div class="row between job-heading">
+    <div class="row"><strong>${jobNames[job.kind]}</strong><span class="hint">${job.cancel_requested ? "正在取消" : statuses[job.status] || "处理中"} · ${current} / ${total} 页</span></div>
     ${button("cancel-job", "取消任务", { disabled: job.cancel_requested })}</div>
     <progress aria-label="${jobNames[job.kind]}进度" value="${current}" max="${total}"></progress>
-    ${state.jobDraft ? `<div class="stack"><strong>${escape(state.jobDraft.title)}</strong>${state.jobDraft.lines.map((line) =>
+    ${live ? `<nav class="image-live-pages" aria-label="实时生成页面">${Array.from({ length: total }, (_, i) =>
+      `<button type="button" class="button quiet" data-live-page="${i + 1}" aria-pressed="${state.livePage === i+1}"
+        aria-label="查看第 ${i+1} 页">${i+1}${state.livePages.get(i+1)?.done ? " ✓" : ""}</button>`).join("")}</nav>` : ""}
+    ${job.kind === "generate" && live ? `<div class="live-stage">
+      ${image ? `<img class="image-live-proof" src="${image}" alt="${escape(active.label)}">`
+        : `<span class="hint">${escape(active?.label || "正在准备页面设计")}</span>`}
+    </div>` : ""}
+    ${active?.label && image ? `<p class="hint">${escape(active.label)}</p>` : ""}
+    ${draft ? `<div class="stack live-draft"><strong>${escape(draft.title)}</strong>${draft.lines.map((line) =>
       `<p>${escape(line)}</p>`).join("")}</div>` : ""}</div>`;
+}
+
+function updateLive(page, change, job) {
+  if (!page) return;
+  state.livePages.set(page, { ...state.livePages.get(page), ...change });
+  if (!state.livePinned && (job.kind === "outline" || !state.livePages.get(state.livePage)?.asset)) state.livePage = page;
+}
+
+function loadLiveAsset(job, key, route) {
+  if (state.liveURLs.has(key)) return;
+  state.liveURLs.set(key, "");
+  api(route, { binary: true }).then((blob) => {
+    if (state.job?.id !== job.id) return;
+    state.liveURLs.set(key, URL.createObjectURL(blob));
+    renderJob();
+  }).catch(() => state.liveURLs.delete(key));
 }
 
 async function waitJob(job) {
   state.job = job;
   state.jobDraft = null;
+  state.livePages.clear();
+  state.livePage = 1;
+  state.livePinned = false;
   renderJob();
   let retries = 0;
   let cursor = 0;
@@ -355,11 +403,37 @@ async function waitJob(job) {
           const bullets = Array.isArray(fields.bullets) ? fields.bullets : [];
           state.jobDraft = {title:event.data.title, lines:[fields.subtitle, ...bullets, fields.visual_plan, fields.notes]
             .filter((line) => typeof line === "string" && line)};
+          if (state.imageMode) {
+            if (event.data.phase === "story") {
+              if (Array.isArray(fields.pages)) fields.pages.forEach((page, i) => updateLive(i+1, {draft:{
+                title: page?.title || "", lines: Array.isArray(page?.bullets)
+                  ? page.bullets.filter((line) => typeof line === "string") : [],
+              }}, job));
+            } else {
+              const visible = Array.isArray(fields.canvas?.texts)
+                ? fields.canvas.texts.map((item) => item?.text).filter((line) => typeof line === "string" && line) : [];
+              updateLive(event.data.position, {draft:{ ...state.jobDraft, lines:[...visible, ...state.jobDraft.lines] }}, job);
+            }
+          }
+        }
+        if (event.type === "image_stage") {
+          const {position, stage, status, asset_id} = event.data;
+          const label = stage === "design" ? (status === "ready" ? "整页设计已就绪" : "正在生成整页设计")
+            : status === "ready" ? "独立素材已提取，正在组装" : "正在从设计稿提取图片";
+          updateLive(position, {label: "第 " + position + " 页 · " + label,
+            ...(stage === "design" && asset_id ? {asset:asset_id} : {})}, job);
+          if (stage === "design" && asset_id) loadLiveAsset(job, asset_id, `/assets/${asset_id}/download`);
         }
         if (event.type === "page" || event.type === "outline_page") {
           state.job.finished = event.data.finished ?? event.data.position;
           const page = event.data.slide || event.data.page;
           if (page) state.jobDraft = {title:page.title, lines:[...page.bullets, page.notes].filter(Boolean)};
+          if (state.imageMode) {
+            const position = event.data.position;
+            updateLive(position, {done:true,label:event.data.error?.message || "第 " + position + " 页已完成",
+              ...(page ? {draft:state.jobDraft} : {}), ...(event.data.slide ? {asset:page.id} : {})}, job);
+            if (event.data.slide) loadLiveAsset(job, page.id, `/jobs/${job.id}/slides/${page.id}/preview`);
+          }
         }
         if (jobFinished({status:event.type})) break;
         renderJob();
@@ -378,11 +452,21 @@ async function waitJob(job) {
   } finally {
     state.job = null;
     state.jobDraft = null;
+    for (const url of state.liveURLs.values()) if (url) URL.revokeObjectURL(url);
+    state.liveURLs.clear();
     renderJob();
   }
 }
 
 async function monitorProjectJob(job) {
+  if (state.imageMode && job.kind === "generate") {
+    state.step = "generation";
+    render({focus:true});
+  }
+  if (state.imageMode && job.kind === "outline" && state.step === "setup") {
+    state.step = "outline";
+    render();
+  }
   const done = await waitJob(job);
   if (done.status === "completed" || done.status === "partial") {
     state.project = await api(path());
@@ -394,6 +478,10 @@ async function monitorProjectJob(job) {
     tell(done.status === "partial" ? "已保留成功页，可以重试失败页。"
       : done.kind === "outline" ? "大纲已生成并保存" : "幻灯片已生成并保存");
   } else {
+    if (state.step === "generation") {
+      state.step = state.project.slides.length ? "editor" : "outline";
+      render({focus:true});
+    }
     tell(done.status === "cancelled" ? "任务已取消。" : done.error?.message || "任务失败，请检查内容后重试。", done.status === "failed");
   }
 }
@@ -447,6 +535,23 @@ function updateCanvas() {
   const canvas = byId("canvas");
   if (!canvas) return;
   const chosen = selectedPage(state);
+  if (chosen?.image_canvas) {
+    const key = chosen.id + ":" + state.project.revision;
+    if (state.imageId !== key) {
+      if (state.imageURL) URL.revokeObjectURL(state.imageURL);
+      state.imageURL = "";
+      state.imageId = key;
+      api(path(`/slides/${chosen.id}/preview`), {binary:true}).then((blob) => {
+        if (state.imageId !== key) return;
+        state.imageURL = URL.createObjectURL(blob);
+        updateCanvas();
+      }).catch((error) => tell(describe(error), true));
+    }
+    canvas.innerHTML = slidePreview(state, state.imageURL);
+    const count = byId("notes-count");
+    if (count) count.textContent = `${chosen.notes.length} 字`;
+    return;
+  }
   const id = chosen?.image?.asset_id || null;
   if (state.imageId !== id) {
     if (state.imageURL) URL.revokeObjectURL(state.imageURL);
@@ -469,6 +574,49 @@ function refreshPageButtons() {
   const offset = [list.scrollTop, list.scrollLeft];
   list.innerHTML = pageButtons(state);
   [list.scrollTop, list.scrollLeft] = offset;
+  syncPageThumbnails();
+}
+
+function syncPageThumbnails() {
+  thumbnails.observer?.disconnect();
+  const project = state.project;
+  const scope = project ? `${project.id}/${project.revision}` : "";
+  if (thumbnails.scope !== scope) {
+    for (const pending of thumbnails.images.values()) {
+      pending.then((url) => { if (url) URL.revokeObjectURL(url); });
+    }
+    thumbnails.scope = scope;
+    thumbnails.images.clear();
+  }
+  const nodes = main.querySelectorAll("[data-slide-thumb]");
+  if (!nodes.length) return;
+  const attach = (node) => {
+    const id = node.dataset.slideThumb;
+    let pending = thumbnails.images.get(id);
+    if (!pending) {
+      pending = api(path(`/slides/${id}/preview`), {binary:true})
+        .then((blob) => URL.createObjectURL(blob)).catch(() => "");
+      thumbnails.images.set(id, pending);
+    }
+    pending.then((url) => {
+      if (!url || !node.isConnected || thumbnails.scope !== scope) return;
+      const image = new Image();
+      image.src = url;
+      image.alt = "";
+      node.replaceChildren(image);
+    });
+  };
+  thumbnails.observer = new IntersectionObserver((entries, observer) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      observer.unobserve(entry.target);
+      attach(entry.target);
+    }
+  });
+  for (const node of nodes) {
+    if (thumbnails.images.has(node.dataset.slideThumb)) attach(node);
+    else thumbnails.observer.observe(node);
+  }
 }
 
 function applyField(target) {
@@ -476,6 +624,8 @@ function applyField(target) {
   const page = selectedPage(state);
   if (!name || !page) return;
   if (name === "alt_text") page.image.alt_text = target.value;
+  else if (name === "canvas-background") page.image_canvas.background = target.value;
+  else if (/^canvas-\d+$/.test(name)) page.image_canvas.texts[Number(name.slice(7))].text = target.value;
   else if (name === "hidden") page.hidden = target.checked;
   else if (name === "bullets") page.bullets = target.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   else page[name] = target.value;
@@ -539,7 +689,8 @@ async function requestQuote() {
   const quote = state.quote;
   openDialog("确认生成幻灯片", `<div class="stack">
     <div class="dialog-info">
-      <p><span>创作技能</span><strong>GordenPPTSkill · 原创</strong></p>
+      ${state.imageMode ? "<p><span>生成方式</span><strong>gpt-image-2.6 · 整页设计与素材提取</strong></p>"
+        : "<p><span>创作技能</span><strong>GordenPPTSkill · 原创</strong></p>"}
       <p><span>生成页面</span><strong>${quote.page_ids.length} 页</strong></p>
       <p><span>本地额度</span><strong>使用 ${quote.credits} 点 · 可用 ${quote.balance} 点</strong></p>
     </div>
@@ -589,7 +740,7 @@ async function showExports() {
   const { items } = await api(`/jobs?project_id=${state.project.id}&limit=25`);
   const history = items.filter((job) => job.kind === "export").slice(0, 5);
   openDialog("导出演示文稿", `<form id="export-form" class="stack">
-    <fieldset class="stack"><legend class="sr-only">导出格式</legend>
+    <fieldset class="export-formats"><legend>导出格式</legend>
       <label class="export-option"><input type="radio" name="format" value="pptx" checked>
         <span><strong>PowerPoint · PPTX</strong><br><span class="hint">保留可编辑页面内容和演讲稿</span></span></label>
       <label class="export-option"><input type="radio" name="format" value="pdf">
@@ -681,7 +832,7 @@ function applyMedia(form) {
 
 async function library() {
   await savePending();
-  const { items } = await api("/projects?limit=30");
+  const { items } = await api("/projects?limit=30" + (state.imageMode ? "&generation_mode=image" : ""));
   openDialog("我的项目", `<div class="stack">
     <div class="row between">${button("new-project", "新建 PPT", { variant: "primary" })}
     ${inPortal ? "" : button("logout", "退出工作区", { variant: "quiet" })}</div>
@@ -819,6 +970,27 @@ main.addEventListener("change", (event) => {
       setMedia("image", { asset_id: item.id, alt_text: file.name.replace(/\.[^.]+$/, "").slice(0, 240) });
     });
   }
+  if (element.dataset.photo !== undefined && element.files.length) {
+    const slide = selectedPage(state);
+    const position = Number(element.dataset.photo);
+    const file = element.files[0];
+    element.value = "";
+    void run(async () => {
+      const item = await upload(file);
+      if (item.kind !== "image") throw new Error("请选择 PNG、JPEG 或 WebP 图片。");
+      slide.image_canvas.photos[position].asset_id = item.id;
+      changed("slides", false);
+      await savePending();
+    });
+  }
+});
+
+main.addEventListener("click", (event) => {
+  const page = event.target.closest("[data-live-page]");
+  if (!page) return;
+  state.livePage = Number(page.dataset.livePage);
+  state.livePinned = true;
+  renderJob();
 });
 
 window.addEventListener("beforeunload", (event) => {

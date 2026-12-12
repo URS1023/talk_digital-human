@@ -131,6 +131,346 @@
   new MutationObserver(syncAvatarPage).observe(document.body, { childList: true, subtree: true });
   syncAvatarPage();
 
+  const imagePptStart = "/tdh-portal/#/pptGenSyllabus?source=ppt&type=theme&mode=image";
+
+  function imagePptCard(kind, description, reference) {
+    const mode = kind === "mode";
+    const link = document.createElement("a");
+    link.href = imagePptStart;
+    link.className = mode ? "mode-card portal-image-ppt-mode" : "portal-image-ppt-card portal-image-ppt-hot";
+    link.setAttribute("aria-label", "生图转可编辑 PPT");
+    const copy = document.createElement("div");
+    copy.className = mode ? "mode-card-copy" : "portal-image-ppt-copy";
+    const title = document.createElement(mode ? "h3" : "strong");
+    title.textContent = "生图转可编辑 PPT";
+    const subtitle = document.createElement(mode ? "p" : "span");
+    subtitle.textContent = description;
+    copy.append(title, subtitle);
+    const art = document.createElement("span");
+    art.className = "portal-image-ppt-art";
+    art.setAttribute("aria-hidden", "true");
+    const image = new Image();
+    image.src = "/local-ppt/studio/image-ppt-preview.webp";
+    image.alt = "";
+    image.width = 320;
+    image.height = 180;
+    art.append(image);
+    if (mode) {
+      link.style.setProperty("--mode-accent", "#7362ec");
+      link.style.setProperty("--mode-rgb", "115, 98, 236");
+      title.className = "mode-card-title";
+      subtitle.className = "mode-card-desc";
+      const check = document.createElement("span");
+      check.className = "mode-card-check portal-image-ppt-check";
+      check.setAttribute("aria-hidden", "true");
+      check.textContent = "✓";
+      // The existing mode component uses scoped styles. Read its scope from the mounted card.
+      for (const {name} of reference.attributes) {
+        if (name.startsWith("data-v-")) {
+          for (const element of [link, copy, title, subtitle, check]) element.setAttribute(name, "");
+        }
+      }
+      link.append(art, copy, check);
+    } else {
+      link.append(copy, art);
+    }
+    return link;
+  }
+
+  function imagePptForm() {
+    const form = document.createElement("form");
+    form.className = "portal-image-ppt-form bg-white/95 dark:bg-dark-panel/95 rounded-[20px] shadow-soft border border-gray-100 dark:border-gray-700/50 overflow-hidden";
+    form.id = "portal-image-ppt-form";
+    form.setAttribute("aria-label", "生图转可编辑 PPT 创作表单");
+    form.innerHTML = `
+      <div class="image-ppt-lead">
+        <div>
+          <h2>生图转可编辑 PPT</h2>
+          <p>从整页视觉设计，到可单独编辑的文字、图片和图表。</p>
+        </div>
+        <img src="/local-ppt/studio/image-ppt-preview.webp" width="320" height="180" alt="工业产品风格样稿">
+      </div>
+      <div class="portal-image-ppt-fields">
+        <div class="portal-image-ppt-prompts">
+          <label class="portal-image-ppt-input"><span class="sr-only">主题</span>
+            <input name="topic" maxlength="140" placeholder="输入想制作的 PPT 主题" autocomplete="off">
+          </label>
+          <label class="portal-image-ppt-input"><span class="sr-only">创作要求</span>
+            <textarea name="requirements" rows="4" maxlength="1800" placeholder="创作要求（选填）：风格偏好、目标受众、重点内容等…"></textarea>
+          </label>
+        </div>
+        <div class="portal-image-ppt-upload">
+          <label for="portal-image-ppt-files" class="portal-image-ppt-upload-label">
+            <span class="sr-only">上传文件</span>
+            <span class="portal-image-ppt-upload-icon" aria-hidden="true"></span>
+            <strong aria-hidden="true">点击上传，或拖动文件到这里</strong>
+            <span id="portal-image-ppt-file-types">支持 PDF、DOCX、PPTX、TXT、Markdown，单个文件最多 20 MB</span>
+          </label>
+          <input id="portal-image-ppt-files" class="portal-image-ppt-file" type="file" multiple accept=".txt,.md,.pdf,.docx,.pptx"
+            aria-label="上传文件" aria-describedby="portal-image-ppt-file-types">
+        </div>
+        <ul class="portal-image-ppt-file-list" aria-label="已选文件" hidden></ul>
+        <fieldset class="image-ppt-style-picker">
+          <legend>视觉风格</legend>
+          <div class="image-ppt-style-grid" aria-busy="true"></div>
+          <p class="image-ppt-style-summary" aria-live="polite"></p>
+        </fieldset>
+        <div class="image-ppt-parameters">
+          <label>目标受众
+            <input name="audience" maxlength="100" placeholder="例如：生产负责人、采购团队">
+          </label>
+          <fieldset class="image-ppt-density">
+            <legend>内容深度</legend>
+            <label><input type="radio" name="depth" value="简洁">精简</label>
+            <label><input type="radio" name="depth" value="智能生成" checked>标准</label>
+            <label><input type="radio" name="depth" value="详细">详细</label>
+          </fieldset>
+        </div>
+        <p class="portal-image-ppt-feedback" role="status"></p>
+      </div>
+      <div class="portal-image-ppt-actions bg-gray-50/50 dark:bg-gray-800/40 border-t border-gray-100 dark:border-gray-700/50">
+        <label>页数 <input aria-label="页数" name="pages" type="number" min="1" max="50" value="5" required></label>
+        <button type="submit" class="theme-gradient text-white font-bold text-[14px] px-7 py-3 rounded-xl flex items-center justify-center gap-2 shadow-md hover:shadow-lg transition-all hover:scale-[1.02] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100 disabled:shadow-none shrink-0" disabled>开始创作</button>
+      </div>`;
+    const filesInput = form.querySelector("input[type=file]");
+    const list = form.querySelector("ul");
+    const feedback = form.querySelector("[role=status]");
+    const submit = form.querySelector("button[type=submit]");
+    const drop = form.querySelector(".portal-image-ppt-upload");
+    const files = [];
+    const uploaded = new WeakMap();
+    let submission;
+    let submitting = false;
+    let styles = [];
+
+    const styleGrid = form.querySelector(".image-ppt-style-grid");
+    const styleSummary = form.querySelector(".image-ppt-style-summary");
+    fetch("/local-ppt/image-styles").then(response => {
+      if (!response.ok) throw new Error();
+      return response.json();
+    }).then(data => {
+      styles = data.styles;
+      styleGrid.replaceChildren(...styles.map(style => {
+        const option = document.createElement("label");
+        option.className = "image-ppt-style";
+        option.dataset.style = style.id;
+        option.title = style.description;
+        for (const name of ["background", "foreground", "accent"]) {
+          option.style.setProperty("--style-" + name, style[name]);
+        }
+        const input = document.createElement("input");
+        input.type = "radio";
+        input.name = "visual_style";
+        input.value = style.id;
+        input.checked = style.id === "auto";
+        const sample = document.createElement("span");
+        sample.className = "image-ppt-style-sample";
+        sample.setAttribute("aria-hidden", "true");
+        sample.append(...Array.from({length:3}, () => document.createElement("i")));
+        const label = document.createElement("strong");
+        label.textContent = style.name;
+        option.append(input, sample, label);
+        return option;
+      }));
+      styleSummary.textContent = styles[0].description;
+    }).catch(() => {
+      styleSummary.textContent = "风格列表暂不可用，可继续按主题自动设计。";
+    }).finally(() => styleGrid.setAttribute("aria-busy", "false"));
+
+    styleGrid.addEventListener("change", () => {
+      const choice = styles.find(style => style.id === form.elements.visual_style.value);
+      if (choice) styleSummary.textContent = choice.description;
+    });
+
+    function updateSubmit() {
+      submit.disabled = submitting || !(
+        form.elements.topic.value.trim() || form.elements.requirements.value.trim() || files.length
+      );
+    }
+
+    function report(message, error = false) {
+      feedback.textContent = message;
+      feedback.classList.toggle("is-error", error);
+    }
+
+    function showFiles() {
+      list.replaceChildren(...files.map((file, index) => {
+        const row = document.createElement("li");
+        const name = document.createElement("span");
+        name.textContent = file.name;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "移除";
+        remove.setAttribute("aria-label", "移除 " + file.name);
+        remove.onclick = () => { files.splice(index, 1); showFiles(); };
+        row.append(name, remove);
+        return row;
+      }));
+      list.hidden = files.length === 0;
+      updateSubmit();
+    }
+
+    function addFiles(selected) {
+      let message = "";
+      for (const file of selected) {
+        if (files.length >= 8) { message = "最多选择 8 个文件。"; break; }
+        if (!/\.(txt|md|pdf|docx|pptx)$/i.test(file.name) || file.size > 20 * 1024 * 1024) {
+          message = "请上传支持的文件格式，单个文件最多 20 MB。";
+          continue;
+        }
+        if (!files.some(item => item.name === file.name && item.size === file.size && item.lastModified === file.lastModified)) {
+          files.push(file);
+        }
+      }
+      showFiles();
+      report(message, Boolean(message));
+    }
+
+    filesInput.addEventListener("change", () => {
+      addFiles(filesInput.files);
+      filesInput.value = "";
+    });
+    form.addEventListener("input", updateSubmit);
+    drop.addEventListener("dragover", event => event.preventDefault());
+    drop.addEventListener("drop", event => {
+      event.preventDefault();
+      if (!submitting) addFiles(event.dataTransfer.files);
+    });
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      const topic = form.elements.topic.value.trim();
+      const requirements = form.elements.requirements.value.trim();
+      if (!topic && !requirements && !files.length) {
+        report("请填写主题、创作要求或上传文件。", true);
+        form.elements.topic.focus();
+        return;
+      }
+      const title = topic || requirements.split(/[。！？\r\n]/)[0].trim().slice(0, 140) ||
+        files[0]?.name.replace(/\.[^.]+$/, "").slice(0, 140) || "生图 PPT";
+      submitting = true;
+      updateSubmit();
+      filesInput.disabled = true;
+      list.inert = true;
+      try {
+        const documents = [];
+        async function portalRequest(url, body) {
+          const response = await fetch(url, {method:"POST", ...body});
+          const result = await response.json();
+          if (!response.ok || !result.success) throw new Error(result.rspDesc || "创作未启动，请重试。");
+          return result;
+        }
+        for (const file of files) {
+          report("正在上传 " + file.name);
+          if (!uploaded.has(file)) {
+            const body = new FormData();
+            body.append("file", file);
+            const result = await portalRequest("/api/admin/file/upload", {body});
+            uploaded.set(file, result.rows[0]);
+          }
+          documents.push(uploaded.get(file));
+        }
+        report("正在准备大纲");
+        const creationContent = {
+          creationType:"1", outlineWorkflowStage:"outline-generating", listData:documents,
+          themeForMarkdownConfig:{
+            theme:title, themeInfo:requirements, settingPages:`${form.elements.pages.valueAsNumber}页`,
+            settingAudience:form.elements.audience.value.trim(), contentDepth:form.elements.depth.value,
+            visualStyle:form.elements.visual_style?.value || "auto", netSwitch:false,
+          },
+        };
+        const body = {
+          creationName:title, creationType:"1", generationMode:"image", creationContent:JSON.stringify(creationContent),
+        };
+        const signature = JSON.stringify(body);
+        if (submission?.signature !== signature) {
+          const response = await portalRequest("/api/train/ppt/save", {
+            headers:{"Content-Type":"application/json"}, body:signature,
+          });
+          submission = {id:response.data, signature};
+        }
+        // A full navigation remounts the portal's outline workflow with the saved draft.
+        location.replace("/tdh-portal/?" + new URLSearchParams({imageDraft:submission.id})
+          + "#/pptGenSyllabus?" + new URLSearchParams({pptId:submission.id, mode:"image"}));
+      } catch (error) {
+        report(error.message || "创作未启动，请重试。", true);
+      } finally {
+        submitting = false;
+        updateSubmit();
+        filesInput.disabled = false;
+        list.inert = false;
+      }
+    });
+    return form;
+  }
+
+  function syncImagePptMode(modes) {
+    const params = new URLSearchParams(location.hash.split("?")[1]);
+    const active = params.get("mode") === "image" && !params.has("pptId");
+    modes.parentElement.classList.toggle("portal-image-ppt-active", active);
+    const card = modes.querySelector(".portal-image-ppt-mode");
+    card.setAttribute("aria-expanded", String(active));
+    card.classList.toggle("is-selected", active);
+    modes.querySelector(".mode-card.is-selected:not(.portal-image-ppt-mode)")?.setAttribute("aria-pressed", String(!active));
+    if (active && !modes.parentElement.querySelector(".portal-image-ppt-form")) {
+      modes.after(imagePptForm());
+    }
+  }
+
+  function addImagePptCards() {
+    if (location.hash.startsWith("#/pptGenSyllabus")) {
+      const modes = document.querySelector(".mode-card-grid");
+      const reference = modes?.querySelector(".mode-card:not(.portal-image-ppt-mode)");
+      if (reference && !modes.querySelector(".portal-image-ppt-mode")) {
+        modes.classList.add("portal-image-ppt-mode-grid");
+        const card = imagePptCard("mode", "整页生图\n文字素材可编辑", reference);
+        card.setAttribute("aria-controls", "portal-image-ppt-form");
+        card.addEventListener("click", event => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          history.replaceState(history.state, "", card.href);
+          syncImagePptMode(modes);
+          modes.parentElement.querySelector('input[name="topic"]').focus({preventScroll:true});
+        });
+        modes.append(card);
+        const restoreOtherMode = event => {
+          if (!event.target.closest(".mode-card:not(.portal-image-ppt-mode)")) return;
+          const [route, query] = location.hash.split("?");
+          const params = new URLSearchParams(query);
+          if (!params.has("mode")) return;
+          params.delete("mode");
+          history.replaceState(history.state, "", route + "?" + params);
+          syncImagePptMode(modes);
+        };
+        modes.addEventListener("click", restoreOtherMode, true);
+        modes.addEventListener("keydown", event => {
+          if (event.key === "Enter" || event.key === " ") restoreOtherMode(event);
+        }, true);
+      }
+      if (modes?.querySelector(".portal-image-ppt-mode")) syncImagePptMode(modes);
+    }
+    if (location.hash.startsWith("#/workspaceperson")) {
+      const section = [...document.querySelectorAll(".workspace-root .main-container > section")].find(
+        item => item.firstElementChild?.textContent.trim() === "热门推荐");
+      const firstCard = section?.querySelector(".hot-item");
+      const grid = firstCard?.parentElement;
+      if (grid && !grid.querySelector(".portal-image-ppt-hot")) {
+        section.classList.add("portal-image-ppt-recommendations");
+        grid.classList.add("portal-image-ppt-grid");
+        grid.insertBefore(imagePptCard("hot", "整页设计与素材分层"), grid.children[2] || null);
+      }
+    }
+  }
+
+  const imagePptStyles = document.createElement("link");
+  imagePptStyles.rel = "stylesheet";
+  imagePptStyles.href = "/local-ppt/studio/portal-image-ppt.css";
+  document.head.append(imagePptStyles);
+  new MutationObserver(addImagePptCards).observe(document.body, {childList:true, subtree:true});
+  window.addEventListener("hashchange", addImagePptCards);
+  addImagePptCards();
+
   const templateKey=id=>"gorden-template:"+id;
   let templates=null;
   async function chooseGordenTemplate(id,trigger) {
@@ -170,7 +510,9 @@
   }
   function offerTemplate(){
     if(!location.hash.includes("/pptGenSyllabus"))return;
-    const project=new URLSearchParams(location.hash.split("?")[1]).get("pptId");
+    const params=new URLSearchParams(location.hash.split("?")[1]);
+    if(params.get("mode")==="image")return;
+    const project=params.get("pptId");
     if(!project || document.getElementById("gorden-template-choice"))return;
     const generate=[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="生成 PPT" && b.getClientRects().length);
     if(!generate)return;
@@ -263,6 +605,11 @@
         stage.replaceChildren(...fragments);
       } else if(r.finalImage){
         const img=new Image();img.alt=r.title||"本页定稿";img.src=r.finalImage;
+        stage.style.height="auto";
+        img.style.cssText="display:block;width:100%;height:auto";stage.replaceChildren(img);
+      } else if(r.designImage){
+        const img=new Image();img.alt=r.title||"本页设计稿";img.src=r.designImage;
+        stage.style.height="auto";
         img.style.cssText="display:block;width:100%;height:auto";stage.replaceChildren(img);
       } else if(r.html){
         const frame=document.createElement("iframe"), narrow=r.ratio==="4:3";
@@ -312,6 +659,14 @@
     source.addEventListener("artwork",event=>{
       const d=JSON.parse(event.data);
       panel.status.textContent="第 "+d.position+" 页 · Aipais "+(d.role==="background"?"背景图":"配图")+(d.status==="ready"?"已就绪":"生成中");
+    });
+    source.addEventListener("image_stage",event=>{
+      const d=JSON.parse(event.data);
+      if(!pinned && !rows.get(active)?.designImage && !rows.get(active)?.finalImage) active=d.position;
+      const preview = d.stage==="design" && d.asset_id ? {designImage:"/local-ppt/asset/"+d.asset_id} : {};
+      save(d.position, {title:d.title,...preview});
+      const label=d.stage==="design" ? "整页视觉设计" : "提取独立素材";
+      panel.status.textContent="第 "+d.position+" 页 · "+label+(d.status==="ready"?"已就绪":"处理中")+" · "+done+"/"+job.total+" 页";
     });
     source.addEventListener("interrupted",()=>{panel.status.textContent="正在重新连接";});
     for(const status of ["completed","partial","failed","cancelled"])source.addEventListener(status,event=>{

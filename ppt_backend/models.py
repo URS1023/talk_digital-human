@@ -19,6 +19,7 @@ Layout = Literal["cover", "agenda", "section", "content", "summary"]
 Visual = Literal["list", "cards", "steps", "split", "timeline", "focus"]
 Ratio = Literal["16:9", "4:3"]
 AuthorSkill = Literal["auto", "gorden-ppt-skill", "ppt-master", "pengyuyan-ppt-skill", "cyber-ppt", "landppt", "presentations"]
+ImageStyle = Literal["auto", "industrial", "consulting", "editorial", "cinematic", "technology", "education"]
 
 
 def new_id() -> str:
@@ -119,8 +120,57 @@ class NativeCopy(Model):
     texts: dict[str,str] = Field(default_factory=dict,max_length=100)
 
 
+class CanvasBox(Model):
+    """Bounds in a normalized 1000 by 1000 coordinate system."""
+    x: int = Field(ge=0, le=999)
+    y: int = Field(ge=0, le=999)
+    w: int = Field(ge=8, le=1000)
+    h: int = Field(ge=4, le=1000)
+
+    @model_validator(mode="after")
+    def inside_canvas(self):
+        if self.x + self.w > 1000 or self.y + self.h > 1000:
+            raise ValueError("Element exceeds the slide bounds")
+        return self
+
+
+class CanvasText(CanvasBox):
+    field: Literal["title", "subtitle", "text"] = "text"
+    text: str = Field("", max_length=240)
+    size: int = Field(ge=11, le=62)
+    color: Color
+    bold: bool = False
+
+
+class CanvasRule(CanvasBox):
+    w: int = Field(ge=1, le=1000)
+    h: int = Field(ge=1, le=1000)
+    color: Color
+
+
+class CanvasPhoto(CanvasBox):
+    subject: str = Field(min_length=3, max_length=180)
+    asset_id: Identifier | None = None
+
+
+class ImageCanvas(Model):
+    background: Color
+    direction: str = Field(min_length=6, max_length=300)
+    texts: list[CanvasText] = Field(min_length=1, max_length=24)
+    photos: list[CanvasPhoto] = Field(min_length=1, max_length=4)
+    rules: list[CanvasRule] = Field(default_factory=list, max_length=10)
+    exhibit: CanvasBox | None = None
+
+    @model_validator(mode="after")
+    def title_slot(self):
+        if sum(t.field == "title" for t in self.texts) != 1 or sum(t.field == "subtitle" for t in self.texts) > 1:
+            raise ValueError("Use one title and at most one subtitle")
+        return self
+
+
 class Slide(OutlinePage):
     native_copy: NativeCopy | None = None
+    image_canvas: ImageCanvas | None = None
     design: PageDesign | None = None
     subtitle: str = Field("", max_length=420)
     visual: Visual = "list"
@@ -167,6 +217,8 @@ class ProjectInput(Model):
     illustration: Literal["none", "few", "many"] = "none"
     ratio: Ratio = "16:9"
     template_id: str = Field("auto", pattern=r"^[a-z0-9-]{1,40}$")
+    generation_mode: Literal["classic", "image"] = "classic"
+    visual_style: ImageStyle = "auto"
 
 
 class ArtDirection(Model):
@@ -204,6 +256,7 @@ class ProjectUpdate(Model):
     requirements: Annotated[str, Field(max_length=1800)] | None = None
     web_research: bool | None = None
     author_skill: AuthorSkill | None = None
+    visual_style: ImageStyle | None = None
     source_text: Annotated[str, Field(max_length=20000)] | None = None
     source_ids: Annotated[list[Identifier], Field(max_length=8)] | None = None
     illustration_ids: Annotated[list[Identifier], Field(max_length=20)] | None = None

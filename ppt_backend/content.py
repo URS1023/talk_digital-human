@@ -75,7 +75,11 @@ def validate_assets(store: Store, db: sqlite3.Connection, workspace: str, conten
                 chunk["locator"] for chunk in assets[ref.asset_id]["data"]["chunks"]
             }:
                 raise Problem(422, "invalid_source_reference", "Reference must point to a selected document location")
-    image_ids = set(content.illustration_ids) | {image.asset_id for p in content.slides for image in (p.image,p.background_image) if image}
+    image_ids = set(content.illustration_ids) | {
+        image.asset_id for p in content.slides
+        for image in (p.image, p.background_image, *(p.image_canvas.photos if p.image_canvas else []))
+        if image and image.asset_id
+    }
     for image_id in image_ids:
         if store.asset(db, workspace, image_id)["kind"] != "image":
             raise Problem(422, "incompatible_asset", "Slide media must reference an uploaded image")

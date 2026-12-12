@@ -41,9 +41,12 @@ function select(id, values, value, attributes = "") {
   return `<select id="${id}" ${attributes}>${options(values, value)}</select>`;
 }
 
-function stepPage(title, detail, content) {
-  return `<section class="page"><div class="page-inner">
-    <div class="page-heading"><h1 tabindex="-1" data-stage-heading>${title}</h1><p class="muted">${detail}</p></div>
+function stepPage(title, detail, content, {kind = "", artwork = false} = {}) {
+  return `<section class="page ${kind}"><div class="page-inner">
+    <div class="page-heading${artwork ? " with-art" : ""}">
+      <div><h1 tabindex="-1" data-stage-heading>${title}</h1><p class="muted">${detail}</p></div>
+      ${artwork ? '<img src="./image-ppt-preview.webp" width="320" height="180" alt="生图转可编辑 PPT 样稿，速冻蓝莓视觉分选工作站">' : ""}
+    </div>
     <div id="job-status" class="work-status" aria-live="polite"></div>${content}</div></section>`;
 }
 
@@ -64,7 +67,8 @@ export function assetList(state) {
 export function setupView(state) {
   const data = state.setup;
   const form = `<form id="setup-form" class="setup">
-    <div class="panel pad stack">
+    <section class="panel pad stack" aria-labelledby="topic-settings-title">
+      <h2 id="topic-settings-title">创作设置</h2>
       ${field("主题名称", "topic", input("topic", data.topic || data.title, 140, 'required placeholder="例如：如何开一次高效的项目周会"'))}
       ${field("创作要求", "requirements", textarea("requirements", data.requirements, 3, 1800,
         'placeholder="例如：针对项目经理，附一张可执行清单"'))}
@@ -75,7 +79,7 @@ export function setupView(state) {
         ${field("内容深度", "depth", select("depth", {concise:"精简", standard:"标准", detailed:"详细"}, data.depth))}
         ${field("页面比例", "ratio", select("ratio", {"16:9":"16:9 宽屏", "4:3":"4:3 标准"}, data.ratio))}
       </div>
-    </div>
+    </section>
     <section class="panel pad stack" aria-labelledby="sources-title">
       <h2 id="sources-title">参考资料</h2>
       <div class="upload-frame">
@@ -91,14 +95,18 @@ export function setupView(state) {
       <button class="button primary" type="submit">${state.project?.outline.length ? "重新生成大纲" : "生成大纲"}</button>
     </div>
   </form>`;
-  return stepPage("创作演示文稿", "输入主题，上传资料或粘贴文字，然后生成可编辑的大纲。", form);
+  return state.imageMode
+    ? stepPage("生图转可编辑 PPT", "输入主题或上传资料，确认大纲后逐页生成设计并提取图片。", form,
+      {kind:"setup-page", artwork:true})
+    : stepPage("创作演示文稿", "输入主题、上传资料或粘贴文字，然后生成可编辑的大纲。", form, {kind:"setup-page"});
 }
 
 function pageList(pages, selectedId, thumbnail = false) {
   return pages.map((page, index) => `<button type="button" class="page-select" data-action="select-page"
     data-id="${escape(page.id)}" aria-current="${page.id === selectedId}" aria-label="第 ${index + 1} 页 ${escape(page.title)}${page.hidden ? "，已隐藏" : ""}">
     <span class="num" aria-hidden="true">${index + 1}</span>${thumbnail
-      ? `<span class="thumb"><b>${escape(page.title)}</b><i></i><i></i><i></i></span>`
+      ? `<span class="thumb" ${page.image_canvas ? `data-slide-thumb="${escape(page.id)}"` : ""}>
+           <b>${escape(page.title)}</b><i></i><i></i><i></i></span>`
       : `<span class="line-title">${escape(page.title)}</span>`}</button>`).join("");
 }
 
@@ -154,8 +162,12 @@ export function outlineView(state) {
       </div>
     </div>
     <div class="bottom-actions">${button("go-setup", "返回主题")}${button("save", "保存大纲")}
-    ${button("go-templates","选择样板（可选）",{disabled:!pages.length})}
+    ${state.imageMode ? "" : button("go-templates","选择样板（可选）",{disabled:!pages.length})}
     ${button("get-quote", "生成 PPT", { variant: "primary", disabled: !pages.length })}</div>`);
+}
+
+export function generationView() {
+  return stepPage("逐页生成", "点击页码查看整页设计和组装后的页面。", "", {kind:"generation-page"});
 }
 
 function templateStyle(theme, ratio = "16:9") {
@@ -216,6 +228,9 @@ function slideMedia(slide, imageURL) {
 export function slidePreview(state, imageURL = "") {
   const slide = selectedPage(state);
   if (!slide) return '<p class="hint">添加幻灯片即可开始编辑。</p>';
+  if (slide.image_canvas) return imageURL
+    ? `<img class="presentation-image" src="${escape(imageURL)}" alt="${escape(slide.title)}">`
+    : '<p class="hint">载入页面预览中…</p>';
   const index = state.project.slides.indexOf(slide) + 1;
   const points = slide.bullets.map((value) => `<li>${escape(value)}</li>`).join("");
   const contents = slideMedia(slide, imageURL);
@@ -241,13 +256,36 @@ function mediaTools(slide) {
   </div>`;
 }
 
+function imageCanvasFields(slide) {
+  const bodyTexts = slide.image_canvas.texts
+    .map((item, index) => ({item, index})).filter(({item}) => item.field === "text");
+  return `
+    ${field("页面标题", "page-title", input("page-title", slide.title, 140, 'data-field="title" required'))}
+    ${slide.image_canvas.texts.some((item) => item.field === "subtitle")
+      ? field("副标题", "page-subtitle", input("page-subtitle", slide.subtitle, 420, 'data-field="subtitle"')) : ""}
+    <label class="field">画布底色<input type="color" data-field="canvas-background" value="${escape(slide.image_canvas.background)}"></label>
+    <details class="inspector-group" open><summary>页面文字</summary>
+      <div class="stack">
+      ${bodyTexts.map(({item, index}, number) =>
+        field("正文 " + (number + 1), "canvas-" + index,
+          textarea("canvas-" + index, item.text, 2, 240, `data-field="canvas-${index}"`))).join("")}
+      </div>
+    </details>
+    <details class="inspector-group"><summary>独立图片</summary><div class="stack">
+      ${slide.image_canvas.photos.map((photo, i) => `<label class="field">${escape(photo.subject)}<input
+        type="file" data-photo="${i}" accept="image/png,image/jpeg,image/webp"></label>`).join("")}
+    </div></details>
+    ${slide.table ? button("edit-table", "编辑表格") : ""}
+    ${slide.chart ? button("edit-chart", "编辑图表") : ""}`;
+}
+
 export function editorView(state) {
   const slide = selectedPage(state);
   const pages = state.project.slides;
   const theme = state.templates.find((item) => item.id === state.project.template_id);
   const tabs = [["content", "页面属性"], ["sources", "引用"], ["quality", "质检"]];
   const inspector = !slide ? '<p class="hint">请选择一页。</p>' : {
-    content: `${pageFields(slide, true)}${mediaTools(slide)}
+    content: `${slide.image_canvas ? imageCanvasFields(slide) : pageFields(slide, true) + mediaTools(slide)}
       <label class="check"><input type="checkbox" data-field="hidden" ${slide.hidden ? "checked" : ""}>导出时默认隐藏此页</label>`,
     sources: references(state, slide) || '<p class="hint">当前页没有引用资料。</p>',
     quality: `${button("run-checks", "检查幻灯片")}
@@ -263,8 +301,7 @@ export function editorView(state) {
     </aside>
     <div class="editor-main">
       <div class="editor-tools">
-        ${button("focus-title", "文字", { variant: "quiet", disabled: !slide })}
-        
+        ${button("focus-title", "编辑文字", { variant: "quiet", disabled: !slide })}
         ${slide ? pageActions(pages.indexOf(slide), pages.length) : ""}
       </div>
       <div id="job-status" aria-live="polite"></div>

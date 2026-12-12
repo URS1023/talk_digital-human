@@ -33,7 +33,7 @@ STUDIO_PATH = "/local-ppt/studio/"
 STUDIO_API = "/local-ppt/studio-api/"
 STUDIO_FILES = {
     "index.html", "studio.js", "studio.css", "api.js", "views.js", "avatar-studio.js",
-    "portal-entry.js", "portal-avatar.css",
+    "portal-entry.js", "portal-avatar.css", "portal-image-ppt.css", "image-ppt-preview.webp",
 }
 ASSET_PATH = f"{ENTRY_PATH}assets/"
 EXTERNAL_PREFIX = "/_har/"
@@ -239,6 +239,15 @@ class _Handler(BaseHTTPRequestHandler):
             self._studio_api("HEAD" if self.command == "HEAD" else method, path.removeprefix(STUDIO_API),
                              address.query, body)
             return
+        if method == "GET" and path in ("/local-ppt", "/local-ppt/", STUDIO_PATH.rstrip("/")):
+            target = STUDIO_PATH + ("?" + address.query if address.query else "")
+            if path in ("/local-ppt", "/local-ppt/") and not address.query:
+                target = ENTRY_PATH + "#/pptGenSyllabus?source=ppt&type=theme&mode=image"
+            self.send_response(302)
+            self.send_header("Location", target)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if method == "GET" and path.startswith(STUDIO_PATH):
             filename = path.removeprefix(STUDIO_PATH) or "index.html"
             if filename not in STUDIO_FILES:
@@ -246,7 +255,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             file = WORKSPACE / "ppt_backend" / "studio" / filename
             kind = mimetypes.guess_type(filename)[0] or "text/plain"
-            self._send_headers(200, kind + "; charset=utf-8", file.stat().st_size)
+            content_type = kind if kind.startswith("image/") else kind + "; charset=utf-8"
+            self._send_headers(200, content_type, file.stat().st_size)
             if self.command != "HEAD":
                 self.wfile.write(file.read_bytes())
             return

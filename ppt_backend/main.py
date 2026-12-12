@@ -230,6 +230,9 @@ def download_asset(asset_id: Identifier, store: Database, workspace: Workspace) 
 @router.post("/projects", status_code=201)
 def create_project(data: ProjectInput, store: Database, workspace: Workspace) -> Project:
     content = ProjectContent(**data.model_dump())
+    if content.generation_mode == "image":
+        content.template_id = "auto"
+        content.author_skill = "auto"
     with store.connection(write=True) as db:
         validate_assets(store, db, workspace, content)
         return store.create_project(db, workspace, content)
@@ -238,17 +241,22 @@ def create_project(data: ProjectInput, store: Database, workspace: Workspace) ->
 @router.get("/projects")
 def list_projects(
     store: Database, workspace: Workspace, trash: bool = False,
+    generation_mode: Literal["classic", "image"] | None = None,
     q: Annotated[str, Query(max_length=140)] = "",
     limit: Annotated[int, Query(ge=1, le=100)] = 30, offset: Annotated[int, Query(ge=0)] = 0,
 ) -> dict:
     deleted = "IS NOT NULL" if trash else "IS NULL"
     where = f"workspace=? AND deleted_at {deleted} AND instr(lower(json_extract(content,'$.title')),lower(?)) > 0"
+    parameters = (workspace, q)
+    if generation_mode:
+        where += " AND coalesce(json_extract(content,'$.generation_mode'),'classic')=?"
+        parameters += (generation_mode,)
     with store.connection() as db:
-        total = db.execute(f"SELECT count(*) FROM projects WHERE {where}", (workspace, q)).fetchone()[0]
+        total = db.execute(f"SELECT count(*) FROM projects WHERE {where}", parameters).fetchone()[0]
         rows = db.execute(
             f"""SELECT id,revision,created_at,updated_at,deleted_at,json_extract(content,'$.title') AS title,
                 json_array_length(content,'$.slides') AS slide_count FROM projects WHERE {where}
-                ORDER BY updated_at DESC,id LIMIT ? OFFSET ?""", (workspace, q, limit, offset),
+            ORDER BY updated_at DESC,id LIMIT ? OFFSET ?""", (*parameters, limit, offset),
         )
         return {"items": [dict(row) for row in rows], "total": total, "limit": limit, "offset": offset}
 

@@ -23,11 +23,15 @@ from ppt_backend.models import Chart, ImagePlacement, Layout, Model, OutlinePage
 from ppt_backend.deck_skills import AUTHOR_GUIDANCE, CONSULTING_OUTLINE, CONSULTING_SLIDE, CONSULTING_STYLES
 from ppt_backend.opencode_go import GO_FALLBACK, GO_MODEL, GO_PROVIDER, collect_output, generate_go
 from ppt_backend.storage import Problem
+from ppt_backend.image_styles import style_direction
 from ppt_backend import gorden
 from ppt_backend.models import ArtDirection, NativeCopy
 
 
 def author_guidance(project):
+    if project.generation_mode == "image":
+        return ("Develop a story for a custom art-directed deck. Each visual should serve a specific point, such as a "
+                "photo of the mechanism, a set of samples, or one piece of evidence with a useful comparison. ")
     if project.template_id in gorden.catalog():
         return ("Use GordenPPTSkill Mode A. Design for the selected native PowerPoint layout and preserve existing "
                 "hierarchy. Give concrete evidence suitable for short labelled areas; keep the fuller analysis in notes. ")
@@ -224,12 +228,15 @@ def model_outline(project: ProjectContent, sources: list[dict], on_text=None) ->
         "depth": project.depth,
         "language": project.language,
         "pages": project.page_count,
+        "visual_style": style_direction(project.visual_style).model_dump()
+        if project.generation_mode == "image" and project.visual_style != "auto" else None,
         "sources": [{"number": i, **{k: source[k] for k in ("title", "url", "date") if k in source},
                      "excerpt": source["text"][:620]} for i, source in enumerate(selected, 1)],
     }
     instructions = (
         "You are a presentation strategist. Return pages and art_direction. Specify a deck-wide palette with "
-        "light background, strongly contrasting dark foreground and one accent suited to the subject, plus a visual rationale. "
+        "a readable background/foreground pair and a distinctive accent suited to the subject. Use the supplied visual_style "
+        "palette and design direction when present, including page-specific visual subjects that serve this style. "
         + author_guidance(project) + CONSULTING_OUTLINE +
         "Write exactly the requested number of pages in the requested language. First page layout cover, "
         "last page summary (one-page deck: cover). Use informative, distinct titles. Each other page "
@@ -261,7 +268,7 @@ def model_outline(project: ProjectContent, sources: list[dict], on_text=None) ->
                               f"Count and return exactly {project.page_count} pages.", brief, tokens,on_text)
         if len(response.pages) != project.page_count:
             raise Problem(502, "model_page_count", f"AI 返回 {len(response.pages)} 页，所选页数为 {project.page_count} 页。")
-    project.art_direction=response.art_direction
+    project.art_direction = (style_direction(project.visual_style) if brief["visual_style"] else response.art_direction)
     pages = []
     for index, item in enumerate(response.pages):
         refs, web = [], []
