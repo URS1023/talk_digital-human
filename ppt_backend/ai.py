@@ -25,7 +25,7 @@ from ppt_backend.opencode_go import GO_FALLBACK, GO_MODEL, GO_PROVIDER, collect_
 from ppt_backend.storage import Problem
 from ppt_backend.image_styles import style_direction
 from ppt_backend import gorden
-from ppt_backend.models import ArtDirection, NativeCopy
+from ppt_backend.models import ArtDirection, Composition, NativeCopy
 
 
 def author_guidance(project):
@@ -54,6 +54,14 @@ class OutlineItem(Model):
 class OutlineResponse(Model):
     pages: list[OutlineItem]
     art_direction: ArtDirection | None = None
+
+
+class StoryboardItem(OutlineItem):
+    composition: Composition
+
+
+class Storyboard(OutlineResponse):
+    pages: list[StoryboardItem]
 
 
 class OutlineDetailResponse(Model):
@@ -255,15 +263,25 @@ def model_outline(project: ProjectContent, sources: list[dict], on_text=None) ->
         "For each page provide title, layout, bullets, source_numbers. Make each outline point concise, "
         "usually 2 or 3 points of one short sentence. Save detailed writing for the later slide stage."
     )
+    schema = OutlineResponse
+    if project.generation_mode == "image":
+        schema = Storyboard
+        instructions += (
+            " Art-direct the whole deck. Select composition for each page before slide authors work in parallel. "
+            "Use hero for the cover, sequence for evolution or processes, comparison for alternatives, matrix "
+            "for dimensions, exhibit for sourced charts or tables, panorama for environments, feature for a "
+            "single mechanism with a photo, ledger for action plans. Alternate visual scale and avoid repetitions. "
+            "Keep Chinese page titles under 27 characters, with clean, meaningful phrase boundaries."
+        )
     tokens = min(16000, max(4800, 260 * project.page_count + 1700))
     try:
-        response = model_json(OutlineResponse, instructions, brief, tokens,on_text)
+        response = model_json(schema, instructions, brief, tokens,on_text)
     except Problem as error:
         if error.payload["code"] not in {"model_invalid_output", "model_truncated"}:
             raise
         response = None
     if response is None or len(response.pages) != project.page_count:
-        response = model_json(OutlineResponse, instructions +
+        response = model_json(schema, instructions +
                               " Use exactly two short points per page and close the complete JSON object. "
                               f"Count and return exactly {project.page_count} pages.", brief, tokens,on_text)
         if len(response.pages) != project.page_count:
@@ -286,6 +304,7 @@ def model_outline(project: ProjectContent, sources: list[dict], on_text=None) ->
         elif project.page_count <= 8 and layout == "section":
             layout = "content"
         pages.append(OutlinePage(title=item.title, layout=layout, bullets=item.bullets,
+                                 composition=getattr(item, "composition", None),
                                  references=refs, web_references=web))
     return pages
 

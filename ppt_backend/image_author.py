@@ -141,6 +141,8 @@ def _save(store, job, asset_id, filename, raw, stage):
 
 def artwork(store, job, slide, ratio, position):
     canvas = slide.image_canvas
+    if not canvas.photos:
+        return
     workspace = job["workspace"]
     plan = canvas.model_dump(exclude_none=True)
     for text, model in zip(plan["texts"], canvas.texts, strict=True):
@@ -159,6 +161,12 @@ def artwork(store, job, slide, ratio, position):
     def update(stage, status, asset_id=None):
         with store.connection(write=True) as db:
             store.guard(store.job(db, workspace, job["id"]), job)
+            if canvas.browser_layout:
+                # The live iframe is already showing the actual composition. A
+                # temporary image from the art service must not replace it.
+                store.event(db, job["id"], "artwork", {"position": position, "role": "illustration",
+                                                        "status": status, "model": MODEL})
+                return
             store.event(db, job["id"], "image_stage", {"position": position, "page_id": slide.id, "title": slide.title,
                                                        "stage": stage, "status": status, "asset_id": asset_id})
 
@@ -175,6 +183,16 @@ def artwork(store, job, slide, ratio, position):
         _save(store, job, asset, f"{slide.title}-{stage}", raw, stage)
         return raw, asset
 
+    if canvas.browser_layout and len(canvas.photos) == 1 and slide.composition != "hero":
+        photo = canvas.photos[0]
+        aspect = (16 / 9 if ratio == "16:9" else 4 / 3) * photo.w / photo.h
+        _, photo.asset_id = obtain(
+            "photo", f"One editorial photograph or illustration: {photo.subject}. {canvas.direction}. "
+            f"Compose for a central {aspect:.2f}:1 crop. Keep the main subject completely inside that crop. "
+            "No typography, labels, frames, watermarks or presentation mockup.",
+        )
+        update("photo", "ready", photo.asset_id)
+        return
     design, draft_id = obtain(
         "design", f"Render one flat, polished {ratio} PowerPoint slide, directly facing the viewer. "
         "Treat the following JSON as its complete creative brief and reproduce the exact layout, colors, "

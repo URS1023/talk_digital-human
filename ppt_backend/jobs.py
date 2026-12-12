@@ -13,7 +13,9 @@ from pathlib import Path
 from pydantic_core import from_json
 
 from ppt_backend.ai import LAST_MODEL, detail_outline_page, enrich_slide, model_settings, review_slide
-from ppt_backend import aipais, gorden, image_author
+from ppt_backend import aipais, gorden, html_author, image_author
+from ppt_backend.browser_layout import BrowserUnavailable
+from ppt_backend.storyboard import storyboard
 from ppt_backend.deck_skills import AUTHOR_SKILLS, SKILL_STYLES
 from ppt_backend.avatar_video import AvatarStudio
 from ppt_backend.content import create_outline, document_sources, slide_from_outline, project_theme
@@ -121,7 +123,7 @@ class Worker:
                     status = "cancelled" if cancelled else "failed"
                     self.store.finish(db, current, status, result, None if cancelled else err.payload, 0)
 
-    def _draft_stream(self, job, position, page, phase, theme=None, ratio=None, native_preview=None):
+    def _draft_stream(self, job, position, page, phase, theme=None, ratio=None, native_preview=None, direction=None):
         text = ""
         last = 0.0
         previous = None
@@ -140,12 +142,20 @@ class Worker:
                 return
             fields = {key: value for key, value in partial.items() if key in
                       {"subtitle", "bullets", "notes", "visual_plan", "decision", "transition", "design", "table", "chart", "visual", "findings", "revision", "pages","texts","canvas"}}
+            if direction:
+                fields.update({key: partial[key] for key in ("eyebrow", "blocks", "region_map", "takeaway", "photo_side",
+                                                             "photo_subject", "photo_share") if key in partial})
             if not fields or fields == previous:
                 return
             last = now
             previous = fields
             snapshot = {}
-            if native_preview and isinstance(fields.get("texts"),dict):
+            if direction:
+                try:
+                    snapshot = {"html": html_author.draft_html(page, direction, ratio, fields), "ratio": ratio}
+                except (ValueError, TypeError):
+                    return  # An incomplete token may still be arriving from the stream.
+            elif native_preview and isinstance(fields.get("texts"),dict):
                 snapshot={"html":native_preview(fields["texts"]),"ratio":"16:9"}
             elif theme:
                 delta = fields.get("revision",fields) if phase=="review" else fields
@@ -354,8 +364,6 @@ class Worker:
 
     def _generate(self, job: sqlite3.Row, content: ProjectContent, options: dict) -> None:
         image_mode = content.generation_mode == "image"
-        if image_mode and not aipais.enabled():
-            raise Problem(503, "image_configuration", "请先配置 AIPAIS 生图密钥。")
         if image_mode and not any(model_settings()):
             raise Problem(503, "model_configuration", "请先配置大纲与页面设计模型。")
         workspace = job["workspace"]
@@ -388,9 +396,11 @@ class Worker:
         if style_skill := SKILL_STYLES.get(theme.id):
             result["style_skill"] = style_skill
         uses_model = any(model_settings())
-        result["engine"] = "image_author" if image_mode else "configured_model" if uses_model else "outline_copy"
+        result["engine"] = "html_author" if image_mode else "configured_model" if uses_model else "outline_copy"
         if image_mode:
             result["image_model"] = image_author.MODEL
+            directions = storyboard(content, theme, charts, pages=source_pages)
+            photo_map = dict(zip((key for key, d in directions.items() if d.with_photo), images))
         elif uses_model:
             result["model"] = model_settings()[1]
             result["skill"] = gorden.NAME if content.author_skill in {"auto",gorden.SKILL} else AUTHOR_SKILLS[content.author_skill][0]
@@ -446,6 +456,28 @@ class Worker:
                 self.store.guard(self.store.job(db, workspace, job["id"]), job)
             try:
                 if image_mode:
+                    def display(slide, phase):
+                        html = editable_html(slide, theme, content.ratio, position)
+                        with self.store.connection(write=True) as db:
+                            self.store.guard(self.store.job(db, workspace, job["id"]), job)
+                            self.store.event(db, job["id"], "draft", {
+                                "position": position, "page_id": slide.id, "title": slide.title, "phase": phase,
+                                "html": html, "ratio": content.ratio, "model": LAST_MODEL.get(),
+                                "fields": {"notes": slide.notes, "subtitle": slide.subtitle},
+                            })
+
+                    direction = directions[page.id]
+                    stream = self._draft_stream(job, position, page, "design", ratio=content.ratio,
+                                                direction=direction)
+                    try:
+                        return html_author.author(self.store, job, content, page, position, theme, direction,
+                                                  sources, charts.get(page.id), instructions, stream, display,
+                                                  photo_map.get(page.id))
+                    except BrowserUnavailable as exc:
+                        if content.illustration == "none":
+                            raise Problem(503, "browser_unavailable", "无图排版需要可用的 Chromium 浏览器。") from exc
+                        LOG.warning("Browser unavailable, using the previous image layout for page %s", position)
+
                     def validate_layout(slide):
                         correct_canvas_contrast(slide)
                         issues = checks([slide], theme, content.ratio)
@@ -456,7 +488,8 @@ class Worker:
                     slide = image_author.plan_page(content, page, position, charts.get(page.id), instructions,
                                                    self._draft_stream(job, position, page, "design"), validate_layout)
                     image_author.artwork(self.store, job, slide, content.ratio, position)
-                    return {"slide": slide.model_dump(), "model": LAST_MODEL.get()}
+                    return {"slide": slide.model_dump(), "model": LAST_MODEL.get(),
+                            "layout_review": {"layout": "legacy", "browser": "unavailable"}}
                 slide = slide_from_outline(page, previous.get(page.id))
                 if not any((slide.image, slide.table, slide.chart)):
                     if page.id in charts:
@@ -516,6 +549,9 @@ class Worker:
         final_slides = [by_id[page_id] for page_id in ordering if page_id in by_id]
         if completed:
             result["quality"] = checks(final_slides, theme, content.ratio)
+        if image_mode:
+            result["layout_reviews"] = {key: unit["layout_review"] for key, unit in units.items()
+                                        if "layout_review" in unit}
         with self.store.connection(write=True) as db:
             current = self.store.job(db, workspace, job["id"])
             self.store.guard(current, job)

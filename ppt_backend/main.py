@@ -267,6 +267,18 @@ def get_project(project_id: Identifier, store: Database, workspace: Workspace) -
         return store.project(db, workspace, project_id)
 
 
+def _browser_texts(content: ProjectContent):
+    """Key each editable run by its source field and measured wrapping inputs."""
+    for slide in content.slides:
+        canvas = slide.image_canvas
+        if not canvas or not canvas.browser_layout:
+            continue
+        for index, item in enumerate(canvas.texts):
+            value = item.text if item.field == "text" else getattr(slide, item.field)
+            key = (slide.id, index, item.field, value, content.ratio, item.w, item.h, item.size, item.bold)
+            yield key, item
+
+
 @router.patch("/projects/{project_id}")
 def edit_project(project_id: Identifier, update: ProjectUpdate, store: Database, workspace: Workspace) -> Project:
     with store.connection(write=True) as db:
@@ -275,6 +287,11 @@ def edit_project(project_id: Identifier, update: ProjectUpdate, store: Database,
         original = project.model_dump(include=set(ProjectContent.model_fields))
         edits = update.model_dump(exclude={"revision"}, exclude_unset=True)
         content = _project_content(original | edits)
+        if "slides" in edits or content.ratio != project.ratio:
+            # Only the server's measured offsets are valid, even when a client submits a full slide.
+            measurements = {key: item.line_breaks for key, item in _browser_texts(project)}
+            for key, item in _browser_texts(content):
+                item.line_breaks = measurements.get(key)
         if original == content.model_dump():
             return project
         validate_assets(store, db, workspace, content)

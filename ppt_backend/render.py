@@ -19,16 +19,20 @@ from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE, XL_DATA_LABEL_POSITION, XL_TICK_MARK
 from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Pt
 
 from ppt_backend import pdf_lock
 from ppt_backend.deck_skills import CYBER_STYLE, GORDEN_STYLE, MASTER_STYLE, PENGYUYAN_STYLE, SKILL_STYLES
-from ppt_backend.models import Chart, Ratio, Slide, Table, Template
+from ppt_backend.models import CanvasText, Chart, Ratio, Slide, Table, Template
 from ppt_backend.storage import Problem
 
 FONT = pymupdf.Font("cjk")
+# Two CSS pixels cover rounding when converting measured DOM rectangles to
+# normalized slide coordinates, then to PDF or PowerPoint points.
+CANVAS_TOLERANCE = 1.5
 MIME_TYPES = {
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "pdf": "application/pdf", "png": "application/zip", "notes": "text/plain; charset=utf-8",
@@ -64,6 +68,35 @@ class Text:
 class Panel:
     box: Box
     color: str
+    shape: str = "rect"
+
+    @property
+    def radius(self) -> float:
+        return min(9, min(self.box.width, self.box.height) * .16)
+
+    @property
+    def arrow_depth(self) -> float:
+        return min(self.box.width * .3, self.box.height * .5)
+
+    def polygon(self) -> list[tuple[float, float]]:
+        """Use the same vertices in CSS and PDF as the editable PowerPoint shapes."""
+        if self.shape == "triangle":
+            return [(.5, 0), (1, 1), (0, 1)]
+        inset = self.arrow_depth / self.box.width
+        if self.shape == "chevron":
+            return [(0, 0), (1 - inset, 0), (1, .5), (1 - inset, 1), (0, 1), (inset, .5)]
+        return [(0, .25), (1 - inset, .25), (1 - inset, 0), (1, .5),
+                (1 - inset, 1), (1 - inset, .75), (0, .75)]
+
+    def css(self, scale: float) -> str:
+        if self.shape == "rect":
+            return ""
+        if self.shape == "round":
+            return f";border-radius:{self.radius * scale:.2f}px"
+        if self.shape == "ellipse":
+            return ";border-radius:50%"
+        points = ", ".join(f"{x * 100:.3f}% {y * 100:.3f}%" for x, y in self.polygon())
+        return f";clip-path:polygon({points})"
 
 
 def _wrap(text: str, width: float, size: float, *, balance: bool = False) -> list[str]:
@@ -114,6 +147,24 @@ def _text(box: Box, value: str, preferred: float, color: str, bold: bool = False
     return Text(box, lines, size, color, bold)
 
 
+def _canvas_text(box: Box, value: str, item: CanvasText) -> Text:
+    """Keep browser line breaks for export, without inserting them into editable copy."""
+    size = item.size
+    if item.line_breaks is not None:
+        offsets = [i for i in sorted(set(item.line_breaks))
+                   if 0 < i < len(value) and value[i - 1] not in "\r\n" and value[i] not in "\r\n"]
+        cuts = [0, *offsets, len(value)]
+        lines = [line for start, end in zip(cuts, cuts[1:]) for line in value[start:end].splitlines()]
+    else:
+        # Edits invalidate the original offsets. Leave irreducible overflow visible to QA.
+        minimum = min(size, 24 if item.field == "title" else 16)
+        lines = _wrap(value, box.width * .98, size)
+        while size > minimum and len(lines) * size * 1.27 > box.height + CANVAS_TOLERANCE:
+            size -= 1
+            lines = _wrap(value, box.width * .98, size)
+    return Text(box, lines, size, item.color, item.bold)
+
+
 def _tint(color: str, background: str, amount: float) -> str:
     channels = [round(f * amount + b * (1 - amount)) for f, b in zip(_hex(color), _hex(background))]
     return "#" + "".join(f"{channel:02x}" for channel in channels)
@@ -160,10 +211,12 @@ def _layout(slide: Slide, theme: Template, width: float, index: int) -> tuple[li
             if not value:
                 continue
             field = f"canvas-{i}" if item.field == "text" else item.field
-            text = _text(canvas_box(item, width), value, item.size, item.color, item.bold)
+            box = canvas_box(item, width)
+            text = (_canvas_text(box, value, item) if canvas.browser_layout
+                    else _text(box, value, item.size, item.color, item.bold))
             texts.append(replace(text, field=field, value=value))
         media = canvas_box(canvas.exhibit, width) if canvas.exhibit else None
-        panels = [Panel(canvas_box(rule, width), rule.color) for rule in canvas.rules]
+        panels = [Panel(canvas_box(rule, width), rule.color, rule.shape) for rule in canvas.rules]
         return texts, media, panels
     """Use the same editorial layout for browser, PDF, and editable PowerPoint."""
     if slide.design:
@@ -353,37 +406,112 @@ def formula_placement(model, width):
     return _image_box(Box(32,150,width-64,55), raw), raw
 
 
+@dataclass(frozen=True)
+class TableGrid:
+    rows: list[list[Text]]
+    fills: list[str]
+    border: str
+    inset: float
+    overflow: bool
+
+
+def _measured_table(slide: Slide, box: Box, theme: Template) -> TableGrid | None:
+    """Fit a single type scale to the entire table before drawing any cells."""
+    if not slide.image_canvas or not slide.image_canvas.browser_layout or not slide.table:
+        return None
+    background = slide.image_canvas.background
+    table = slide.table
+    header = theme.accent
+    if _contrast(header, background) < 3:
+        header = _readable(theme.foreground, background)
+    header_ink = _readable("#FFFFFF", header)
+    if _contrast(header_ink, header) < 4.5:
+        header_ink = "#000000"
+    stripe = _tint(_brand(theme), "#FFFFFF", .08)
+    body_ink = _readable(theme.foreground, stripe)
+    border = _tint(body_ink, "#FFFFFF", .16)
+    fills = [header] + ["#FFFFFF" if i % 2 == 0 else stripe for i in range(len(table.rows))]
+    width = box.width / len(table.headers)
+    height = box.height / len(fills)
+    inset = min(14, max(6, width * .085))
+    inner_width = max(1, width - 2 * inset)
+    for size in (18, 17, 16):
+        rows = []
+        overflow = False
+        for r, values in enumerate([table.headers, *table.rows]):
+            row = []
+            for c, value in enumerate(values):
+                cell = Box(box.x + c * width, box.y + r * height, width, height)
+                lines = _wrap(value, inner_width * .94, size)
+                if (len(lines) * size * 1.27 + 6 > height + CANVAS_TOLERANCE
+                        or any(FONT.text_length(line, fontsize=size) > inner_width for line in lines)):
+                    overflow = True
+                row.append(Text(cell, lines, size, header_ink if r == 0 else body_ink,
+                                bold=r == 0, field=f"cell-{r}-{c}", value=value))
+            rows.append(row)
+        if not overflow:
+            break
+    return TableGrid(rows, fills, border, inset, overflow)
+
+
+def _html_table_rows(grid: TableGrid, scale: float) -> str:
+    rows = []
+    for fill, row in zip(grid.fills, grid.rows, strict=True):
+        cells = []
+        for item in row:
+            style = (f"background:{fill};color:{item.color};border:1px solid {grid.border};"
+                     f"padding:{3 * scale:.2f}px {grid.inset * scale:.2f}px;vertical-align:middle;"
+                     f"font-size:{item.size * scale:.2f}px;font-weight:{700 if item.bold else 400};"
+                     "line-height:1.27;white-space:pre-wrap;text-align:left")
+            cells.append(f'<td data-slide-text="{item.field}" data-node="{item.field}" data-kind="text"'
+                         f' style="{style}">{escape(item.value)}</td>')
+        rows.append(f'<tr style="height:{row[0].box.height * scale:.2f}px">{"".join(cells)}</tr>')
+    return "".join(rows)
+
+
 def editable_html(slide: Slide, theme: Template, ratio: Ratio, index: int, image_url: str = "", *, playback=False) -> str:
     """Render the editable elements consumed by the saved portal's iframe editor."""
     width, height = _size(ratio)
     with pdf_lock:
         texts, media, panels = _layout(slide, theme, width, index)
+        grid = _measured_table(slide, media, theme) if media and slide.table else None
         if media and slide.chart:
             chart_texts, chart_panels = _chart_plot(media, slide.chart, theme)
             texts.extend(chart_texts)
             panels.extend(chart_panels)
     scale = 4 / 3
+    browser_layout = slide.image_canvas and slide.image_canvas.browser_layout
+    body = '<body id="slide">' if browser_layout else '<body>'
+    wrapping = ('body>[data-slide-text]{white-space:pre-wrap;font-family:"Microsoft YaHei",sans-serif}'
+                'body>h1,body>[data-slide-text="subtitle"]{text-wrap:balance}'
+                if browser_layout
+                else 'body>h1{text-wrap:balance}body>p{text-wrap:pretty}')
+
+    def node(key, kind):
+        return f' data-node="{key}" data-kind="{kind}"' if browser_layout else ""
 
     def geometry(b):
         return ";".join(f"{k}:{v * scale:.2f}px" for k, v in
                         zip(("left", "top", "width", "height"), (b.x, b.y, b.width, b.height)))
 
     layers = [
-        f'<div aria-hidden="true" style="{geometry(panel.box)};background:{panel.color}"></div>'
-        for panel in panels
+        f'<div aria-hidden="true"{node(f"panel-{i}", "panel")}'
+        f' style="{geometry(panel.box)};background:{panel.color}{panel.css(scale)}"></div>'
+        for i, panel in enumerate(panels)
     ]
     if slide.background_image:
         alt=escape(slide.background_image.alt_text,quote=True)
         opacity=.96 if slide.layout=="cover" and slide.design else .37
         layers.insert(0,f'<img alt="{alt}" src="/local-ppt/asset/{slide.background_image.asset_id}" style="inset:0;width:100%;height:100%;object-fit:cover;opacity:{opacity}">')
     if slide.image_canvas:
-        for photo in slide.image_canvas.photos:
+        for i, photo in enumerate(slide.image_canvas.photos):
             if photo.asset_id:
                 alt = escape(photo.subject, quote=True)
-                layers.append(f'<img alt="{alt}" src="/local-ppt/asset/{photo.asset_id}"'
+                layers.append(f'<img{node(f"photo-{i}", "photo")} alt="{alt}" src="/local-ppt/asset/{photo.asset_id}"'
                               f' style="{geometry(canvas_box(photo, width))};object-fit:cover">')
-    for item in texts:
+    for i, item in enumerate(texts):
         attr = f' data-slide-text="{item.field}"' if item.field else ""
+        attr += node(item.field or f"chart-{i}", "text")
         tag = "h1" if item.field == "title" else "p"
         weight = 700 if item.bold else 400
         box = (f"{geometry(item.box)};color:{item.color};font-size:{item.size * scale:.2f}px;"
@@ -397,15 +525,19 @@ def editable_html(slide: Slide, theme: Template, ratio: Ratio, index: int, image
         layers.append(f'<img src="{escape(image_url, quote=True)}" style="{geometry(media)};object-fit:{size_mode}"'
                       f' alt="{escape(slide.image.alt_text, quote=True)}">')
     if media and slide.table:
-        rows = [slide.table.headers, *slide.table.rows]
-        cells = []
-        for i,row in enumerate(rows):
-            color = "#FFFFFF" if i==0 else _slide_ink(theme)
-            bg = _brand(theme) if i==0 else _tint(_brand(theme),_paper(theme),.07 if i%2 else .02)
-            cells.append("<tr>"+"".join(
-                f'<td data-slide-text="cell-{i}-{j}" style="background:{bg};color:{color}">{escape(value)}</td>'
-                for j, value in enumerate(row))+"</tr>")
-        layers.append(f'<table style="{geometry(media)}"><tbody>{"".join(cells)}</tbody></table>')
+        if grid:
+            body_rows = _html_table_rows(grid, scale)
+        else:
+            rows = [slide.table.headers, *slide.table.rows]
+            cells = []
+            for i,row in enumerate(rows):
+                color = "#FFFFFF" if i==0 else _slide_ink(theme)
+                bg = _brand(theme) if i==0 else _tint(_brand(theme),_paper(theme),.07 if i%2 else .02)
+                cells.append("<tr>"+"".join(
+                    f'<td data-slide-text="cell-{i}-{j}" style="background:{bg};color:{color}">{escape(value)}</td>'
+                    for j, value in enumerate(row))+"</tr>")
+            body_rows = "".join(cells)
+        layers.append(f'<table style="{geometry(media)}"><tbody>{body_rows}</tbody></table>')
     if slide.design and slide.design.formula:
         b,raw = formula_placement(slide,width)
         uri = base64.b64encode(raw).decode()
@@ -421,9 +553,9 @@ def editable_html(slide: Slide, theme: Template, ratio: Ratio, index: int, image
             f'body{{position:relative;overflow:hidden;background:{page_background(slide, theme)};font-family:'
             f'"{escape(theme.font, quote=True)}","Microsoft YaHei",sans-serif}}'
             f'body>div,body>h1,body>p,body>img{{position:absolute;margin:0;overflow-wrap:anywhere}}'
-            f'body>h1{{text-wrap:balance}}body>p{{text-wrap:pretty}}'
+            f'{wrapping}'
             f'html{{overflow:hidden}}table{{position:absolute;table-layout:fixed;border-collapse:collapse;font-size:16px}}td{{padding:3px;overflow-wrap:anywhere}}{motion}'
-            f'</style></head><body>{"".join(layers)}</body></html>')
+            f'</style></head>{body}{"".join(layers)}</body></html>')
 
 
 def _size(ratio: Ratio) -> tuple[float, float]:
@@ -616,9 +748,48 @@ def _ppt_chart(slide, box: Box, chart: Chart, theme: Template) -> None:
         point.format.fill.fore_color.rgb = RGBColor(*_hex(color))
 
 
-def _ppt_table(slide, box: Box, table: Table, theme: Template) -> None:
+def _ppt_grid(target, grid: TableGrid, font: str) -> None:
+    target.first_row = target.horz_banding = False
+    for r, row in enumerate(grid.rows):
+        for c, item in enumerate(row):
+            cell = target.cell(r, c)
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            cell.margin_left = cell.margin_right = Pt(grid.inset)
+            cell.margin_top = cell.margin_bottom = Pt(3)
+            # Native PowerPoint tables inherit borders from the document theme.
+            properties = cell._tc.get_or_add_tcPr()
+            for side in ("lnL", "lnR", "lnT", "lnB"):
+                edge = OxmlElement(f"a:{side}")
+                edge.set("w", str(Pt(.6)))
+                solid = OxmlElement("a:solidFill")
+                rgb = OxmlElement("a:srgbClr")
+                rgb.set("val", grid.border[1:].upper())
+                solid.append(rgb)
+                edge.append(solid)
+                properties.append(edge)
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = RGBColor(*_hex(grid.fills[r]))
+            cell.text = "\n".join(item.lines)
+            cell.text_frame.word_wrap = False
+            for paragraph in cell.text_frame.paragraphs:
+                paragraph.alignment = PP_ALIGN.LEFT
+                paragraph.line_spacing = Pt(item.size * 1.27)
+                paragraph.space_before = paragraph.space_after = Pt(0)
+                paragraph.font.name = font
+                paragraph.font.size = Pt(item.size)
+                paragraph.font.bold = item.bold
+                paragraph.font.color.rgb = RGBColor(*_hex(item.color))
+                east_asian = OxmlElement("a:ea")
+                east_asian.set("typeface", font)
+                paragraph.font._element.append(east_asian)
+
+
+def _ppt_table(slide, box: Box, table: Table, theme: Template, *, grid: TableGrid | None = None) -> None:
     target = slide.shapes.add_table(len(table.rows) + 1, len(table.headers),
                                     Pt(box.x), Pt(box.y), Pt(box.width), Pt(box.height)).table
+    if grid:
+        _ppt_grid(target, grid, theme.font)
+        return
     for idx, values in enumerate([table.headers, *table.rows]):
         for col, value in enumerate(values):
             cell = target.cell(idx, col)
@@ -645,6 +816,33 @@ def background_plate(raw,width,height,paper,opacity):
         return out.getvalue()
 
 
+PANEL_SHAPES = {
+    "rect": MSO_SHAPE.RECTANGLE,
+    "round": MSO_SHAPE.ROUNDED_RECTANGLE,
+    "ellipse": MSO_SHAPE.OVAL,
+    "arrow": MSO_SHAPE.RIGHT_ARROW,
+    "chevron": MSO_SHAPE.CHEVRON,
+    "triangle": MSO_SHAPE.ISOSCELES_TRIANGLE,
+}
+
+
+def _ppt_panel(slide, panel: Panel) -> None:
+    box = panel.box
+    shape = slide.shapes.add_shape(PANEL_SHAPES[panel.shape], Pt(box.x), Pt(box.y),
+                                   Pt(box.width), Pt(box.height))
+    short_side = min(box.width, box.height)
+    if panel.shape == "round":
+        shape.adjustments[0] = panel.radius / short_side
+    elif panel.shape in {"arrow", "chevron"}:
+        shape.adjustments[1 if panel.shape == "arrow" else 0] = panel.arrow_depth / short_side
+    shape.fill.solid()
+    shape.fill.fore_color.rgb = RGBColor(*_hex(panel.color))
+    shape.line.fill.background()
+    style = shape._element.find(qn("p:style"))
+    if style is not None:
+        shape._element.remove(style)
+
+
 def _pptx(slides: list[Slide], theme: Template, ratio: Ratio, images: dict[str, bytes],
           title: str, include_notes: bool) -> bytes:
     deck = Presentation()
@@ -661,14 +859,7 @@ def _pptx(slides: list[Slide], theme: Template, ratio: Ratio, images: dict[str, 
             bg._element.nvPicPr.cNvPr.set("descr",model.background_image.alt_text)
         texts, media, panels = _layout(model, theme, width, index)
         for panel in panels:
-            b = panel.box
-            shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Pt(b.x), Pt(b.y), Pt(b.width), Pt(b.height))
-            shape.fill.solid()
-            shape.fill.fore_color.rgb = RGBColor(*_hex(panel.color))
-            shape.line.fill.background()
-            style = shape._element.find(qn("p:style"))
-            if style is not None:
-                shape._element.remove(style)
+            _ppt_panel(slide, panel)
         for box, raw, subject in canvas_photos(model, width, images):
             picture = slide.shapes.add_picture(io.BytesIO(raw), Pt(box.x), Pt(box.y), Pt(box.width), Pt(box.height))
             picture._element.nvPicPr.cNvPr.set("descr", subject)
@@ -680,7 +871,8 @@ def _pptx(slides: list[Slide], theme: Template, ratio: Ratio, images: dict[str, 
         if media and model.image:
             _picture_pptx(slide, media, images[model.image.asset_id], model)
         elif media and model.table:
-            _ppt_table(slide, media, model.table, theme)
+            grid = _measured_table(model, media, theme)
+            _ppt_table(slide, media, model.table, theme, grid=grid)
         elif media and model.chart:
             _ppt_chart(slide, media, model.chart, theme)
         if model.design:
@@ -700,6 +892,20 @@ def _pptx(slides: list[Slide], theme: Template, ratio: Ratio, images: dict[str, 
     return output.getvalue()
 
 
+def _pdf_panel(page: pymupdf.Page, panel: Panel) -> None:
+    box, color = panel.box, _pdf_color(panel.color)
+    if panel.shape == "rect":
+        page.draw_rect(box.rect, color=None, fill=color)
+    elif panel.shape == "round":
+        radius = panel.radius / min(box.width, box.height)
+        page.draw_rect(box.rect, color=None, fill=color, radius=radius)
+    elif panel.shape == "ellipse":
+        page.draw_oval(box.rect, color=None, fill=color)
+    else:
+        points = [(box.x + x * box.width, box.y + y * box.height) for x, y in panel.polygon()]
+        page.draw_polyline(points, color=None, fill=color, closePath=True)
+
+
 def _pdf_text(page: pymupdf.Page, item: Text) -> None:
     writer = pymupdf.TextWriter(page.rect)
     for index, line in enumerate(item.lines):
@@ -710,7 +916,17 @@ def _pdf_text(page: pymupdf.Page, item: Text) -> None:
         page.insert_link({"kind": pymupdf.LINK_URI, "from": item.box.rect, "uri": item.link})
 
 
-def _pdf_table(page: pymupdf.Page, box: Box, table: Table, theme: Template) -> None:
+def _pdf_table(page: pymupdf.Page, box: Box, table: Table, theme: Template, *, grid: TableGrid | None = None) -> None:
+    if grid:
+        for fill, row in zip(grid.fills, grid.rows, strict=True):
+            for item in row:
+                cell = item.box
+                page.draw_rect(cell.rect, color=_pdf_color(grid.border), fill=_pdf_color(fill), width=.6)
+                text_height = len(item.lines) * 1.27 * item.size
+                content = Box(cell.x + grid.inset, cell.y + max(3, (cell.height - text_height) / 2),
+                              cell.width - 2 * grid.inset, text_height)
+                _pdf_text(page, replace(item, box=content))
+        return
     column_width = box.width / len(table.headers)
     row_height = box.height / (len(table.rows) + 1)
     for row, values in enumerate([table.headers, *table.rows]):
@@ -744,7 +960,7 @@ def _pdf(slides: list[Slide], theme: Template, ratio: Ratio, images: dict[str, b
                 page.insert_image(page.rect,stream=raw)
             texts, media, panels = _layout(model, theme, width, index)
             for panel in panels:
-                page.draw_rect(panel.box.rect, color=None, fill=_pdf_color(panel.color))
+                _pdf_panel(page, panel)
             for box, raw, _ in canvas_photos(model, width, images):
                 page.insert_image(box.rect, stream=raw)
             for text in texts:
@@ -752,7 +968,8 @@ def _pdf(slides: list[Slide], theme: Template, ratio: Ratio, images: dict[str, b
             if media and model.image:
                 _picture_pdf(page, media, images[model.image.asset_id], model)
             elif media and model.table:
-                _pdf_table(page, media, model.table, theme)
+                grid = _measured_table(model, media, theme)
+                _pdf_table(page, media, model.table, theme, grid=grid)
             elif media and model.chart:
                 _pdf_chart(page, media, model.chart, theme)
             if model.design and model.design.formula:
@@ -801,7 +1018,10 @@ def checks(slides: list[Slide], theme: Template, ratio: Ratio) -> list[dict]:
                 frames = [*([media] if media else []), *(text.box for text in texts), *(p.box for p in panels)]
                 if slide.image_canvas:
                     frames.extend(canvas_box(photo, width) for photo in slide.image_canvas.photos)
-                    if media and slide.table:
+                    grid = _measured_table(slide, media, theme) if media and slide.table else None
+                    if grid and grid.overflow:
+                        record("table_text_overflow", "error", "表格无法以 16 磅完整显示，请加宽表格或精简单元格。")
+                    elif media and slide.table and not grid:
                         for row in [slide.table.headers, *slide.table.rows]:
                             for value in row:
                                 cell = Box(0, 0, media.width / len(row) - 10,
@@ -824,10 +1044,15 @@ def checks(slides: list[Slide], theme: Template, ratio: Ratio) -> list[dict]:
                 text_regions = []
                 for text in visible:
                     frame = text.box
-                    region = pymupdf.Rect(frame.x, frame.y,
-                                          frame.x + min(frame.width, max(FONT.text_length(line, fontsize=text.size)
-                                                                         for line in text.lines)),
-                                          frame.y + len(text.lines) * text.size * 1.27)
+                    line_width = max(FONT.text_length(line, fontsize=text.size) for line in text.lines)
+                    block_height = len(text.lines) * text.size * 1.27
+                    if slide.image_canvas and slide.image_canvas.browser_layout and (
+                        block_height > frame.height + CANVAS_TOLERANCE
+                        or line_width > frame.width + CANVAS_TOLERANCE
+                    ):
+                        record("text_overflow", "error", f"文本框 {text.field} 空间不足，请缩短文案或扩大区域。")
+                    region = pymupdf.Rect(frame.x, frame.y, frame.x + min(frame.width, line_width),
+                                          frame.y + block_height)
                     text_regions.append(region)
                 if any(region.intersects(other) for i, region in enumerate(text_regions)
                        for other in text_regions[i + 1:]):

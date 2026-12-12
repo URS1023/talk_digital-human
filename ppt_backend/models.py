@@ -20,6 +20,7 @@ Visual = Literal["list", "cards", "steps", "split", "timeline", "focus"]
 Ratio = Literal["16:9", "4:3"]
 AuthorSkill = Literal["auto", "gorden-ppt-skill", "ppt-master", "pengyuyan-ppt-skill", "cyber-ppt", "landppt", "presentations"]
 ImageStyle = Literal["auto", "industrial", "consulting", "editorial", "cinematic", "technology", "education"]
+Composition = Literal["hero", "panorama", "sequence", "comparison", "matrix", "ledger", "feature", "exhibit"]
 
 
 def new_id() -> str:
@@ -64,6 +65,7 @@ class OutlinePage(Model):
     visual_plan: str = Field("", max_length=240)
     decision: str = Field("", max_length=240)
     transition: str = Field("", max_length=160)
+    composition: Composition | None = None
 
 
 class ImagePlacement(Model):
@@ -140,12 +142,14 @@ class CanvasText(CanvasBox):
     size: int = Field(ge=11, le=62)
     color: Color
     bold: bool = False
+    line_breaks: list[Annotated[int, Field(ge=1, le=420)]] | None = Field(None, max_length=100)
 
 
 class CanvasRule(CanvasBox):
     w: int = Field(ge=1, le=1000)
     h: int = Field(ge=1, le=1000)
     color: Color
+    shape: Literal["rect", "round", "ellipse", "arrow", "chevron", "triangle"] = "rect"
 
 
 class CanvasPhoto(CanvasBox):
@@ -154,15 +158,18 @@ class CanvasPhoto(CanvasBox):
 
 
 class ImageCanvas(Model):
+    browser_layout: bool = False
     background: Color
     direction: str = Field(min_length=6, max_length=300)
     texts: list[CanvasText] = Field(min_length=1, max_length=24)
-    photos: list[CanvasPhoto] = Field(min_length=1, max_length=4)
-    rules: list[CanvasRule] = Field(default_factory=list, max_length=10)
+    photos: list[CanvasPhoto] = Field(max_length=4)
+    rules: list[CanvasRule] = Field(default_factory=list, max_length=48)
     exhibit: CanvasBox | None = None
 
     @model_validator(mode="after")
     def title_slot(self):
+        if not self.photos and not self.browser_layout:
+            raise ValueError("A legacy design proof requires a photograph")
         if sum(t.field == "title" for t in self.texts) != 1 or sum(t.field == "subtitle" for t in self.texts) > 1:
             raise ValueError("Use one title and at most one subtitle")
         return self
