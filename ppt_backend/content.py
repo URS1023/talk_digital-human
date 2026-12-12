@@ -18,6 +18,7 @@ from pptx import Presentation
 from ppt_backend import pdf_lock
 from ppt_backend.ai import model_outline, model_settings
 from ppt_backend.deck_skills import NATIVE_PRESETS
+from ppt_backend.image_styles import resolve_style, style_direction, style_font
 from ppt_backend.models import OutlinePage, ProjectContent, Slide, SourceReference, Template
 from ppt_backend.storage import Problem, Store
 
@@ -51,6 +52,10 @@ def template_for(db: sqlite3.Connection, workspace: str, template_id: str) -> Te
 
 def project_theme(db,workspace,content):
     base=template_for(db,workspace,content.template_id)
+    if content.uses_storyboard() and not content.full_page_image:
+        style = resolve_style(content)
+        return base.model_copy(update={**style_direction(style).model_dump(exclude={"rationale"}),
+                                       "font": style_font(style)})
     if content.template_id=="auto" and content.art_direction:
         return base.model_copy(update=content.art_direction.model_dump(exclude={"rationale"}))
     return base
@@ -77,7 +82,7 @@ def validate_assets(store: Store, db: sqlite3.Connection, workspace: str, conten
                 raise Problem(422, "invalid_source_reference", "Reference must point to a selected document location")
     image_ids = set(content.illustration_ids) | {
         image.asset_id for p in content.slides
-        for image in (p.image, p.background_image, *(p.image_canvas.photos if p.image_canvas else []))
+        for image in (p.image, p.background_image, p.full_page, *(p.image_canvas.photos if p.image_canvas else []))
         if image and image.asset_id
     }
     for image_id in image_ids:

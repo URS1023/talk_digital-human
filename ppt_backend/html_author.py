@@ -18,6 +18,8 @@ from ppt_backend.storyboard import Block, PageDraft, write_page
 
 def draft_html(page, direction, ratio, partial):
     """Paint partial, validated text into the same HTML grid as the finished page."""
+    from ppt_backend.diagram_layouts import attach_exhibit_preview
+
     blocks = []
     for block in partial.get("blocks") or []:
         if isinstance(block, dict) and block.get("heading"):
@@ -27,7 +29,9 @@ def draft_html(page, direction, ratio, partial):
     story = PageDraft(**fields, blocks=blocks)
     if not direction.with_photo:
         story.photo_subject = ""
-    return Layout(page, story, direction, ratio).html()
+    layout = Layout(page, story, direction, ratio)
+    attach_exhibit_preview(layout, partial)
+    return layout.html()
 
 
 def _check(slide, theme, ratio):
@@ -41,12 +45,19 @@ def fit(page, story, direction, ratio, theme):
     """Reflow whole regions first. Never shrink the body below 16pt to fit."""
     if not story.blocks and not story.chart and not story.table and direction.layout != "hero":
         raise Problem(422, "empty_body", "需要补充本页的具体论据。")
-    options = [(direction, False), (direction, True)]
-    if direction.layout in {"sequence", "comparison", "matrix"}:
-        options.append((replace(direction, layout="ledger"), True))
-    for choice, compact in options:
+    options = [(direction, False, story), (direction, True, story)]
+    if story.table or story.chart:
+        # A native table with long entries can need the entire page. Retain
+        # the observations in speaker notes, leaving the data and takeaway visible.
+        insights = "\n".join(f"{b.heading}：{b.body} {b.example}".rstrip() for b in story.blocks)
+        detailed = "\n\n".join(filter(None, [story.notes, insights]))
+        if story.blocks and len(detailed) <= 4000:
+            options.append((direction, True, story.model_copy(update={"blocks": [], "notes": detailed})))
+    elif direction.layout in {"sequence", "comparison", "matrix"}:
+        options.append((replace(direction, layout="ledger"), True, story))
+    for choice, compact, candidate in options:
         try:
-            slide = Layout(page, story, choice, ratio, compact=compact).compile()
+            slide = Layout(page, candidate, choice, ratio, compact=compact).compile()
             _check(slide, theme, ratio)
             return slide, compact
         except Problem as error:

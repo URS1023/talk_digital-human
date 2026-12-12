@@ -6,8 +6,10 @@ from html import escape
 from math import ceil
 
 from ppt_backend.browser_layout import measure_page
+from ppt_backend.diagram_layouts import render_diagram
+from ppt_backend.hero_layouts import EditorialPages
 from ppt_backend.models import CanvasBox, CanvasPhoto, CanvasRule, CanvasText, ImageCanvas, PageDesign, Slide
-from ppt_backend.render import _readable, _tint
+from ppt_backend.render import _tint
 from ppt_backend.storyboard import Direction, PageDraft
 from ppt_backend.storage import Problem
 
@@ -104,174 +106,32 @@ class Layout:
     def panel(self, color, style, shape="rect"):
         extra = {
             "round": "border-radius:12px", "ellipse": "border-radius:50%",
+            "triangle": "clip-path:polygon(50% 0,100% 100%,0 100%)",
             "arrow": "clip-path:polygon(0 25%,70% 25%,70% 0,100% 50%,70% 100%,70% 75%,0 75%)",
             "chevron": "clip-path:polygon(0 0,80% 0,100% 50%,80% 100%,0 100%,20% 50%)",
         }.get(shape, "")
         return self.node("panel", f"background:{color};{style};{extra}", dict(color=color, shape=shape))
 
     def slab(self, color, content, style, shape="rect"):
-        back = self.panel(color, "position:absolute;inset:0", shape)
-        return _wrap(back + content, "position:relative;" + style)
+        back = self.panel(color, "position:absolute;inset:0;z-index:-1", shape)
+        return _wrap(back + content, "position:relative;isolation:isolate;" + style)
 
     def picture(self):
         color = _tint(self.direction.accent, self.direction.paper, .32)
         return self.node("photo", f"position:relative;background:{color};min-height:0;overflow:hidden",
                          dict(subject=self.story.photo_subject))
 
-    def heading(self, hero=False):
-        d = self.direction
-        mark = self.panel(d.accent, "width:44px;height:6px;flex:none")
-        label = self.text(self.story.eyebrow, 16, d.accent, bold=True, css="flex:1")
-        kicker = _wrap(mark + label, "display:flex;align-items:center;gap:14px")
-        size = (37 if self.compact else 43) if hero else (27 if self.compact else d.headline)
-        if self.width < 1100 or len(self.page.title) > 34:
-            size = max(24, size - 5)
-        if hero and self.story.photo_subject:
-            # Budget two balanced lines at the chosen photo/text split.
-            width = self.width * (100 - self.story.photo_share) / 100 - (78 if self.compact else 118)
-            units = sum(.58 if char.isascii() else 1 for char in self.page.title)
-            size = max(27, min(size, int(width * 1.43 / max(units, 1))))
-        title = self.text(self.page.title, size, d.ink, bold=True, field="title", css="text-wrap:balance")
-        sub = self.text(self.story.subtitle, self.body + (2 if hero else 0), d.secondary, field="subtitle",
-                        css="text-wrap:balance")
-        return _wrap(kicker + title + sub, f"display:grid;gap:{self.gap if hero else 9}px")
-
-    def conclusion(self):
-        if not self.story.takeaway:
-            return ""
-        d = self.direction
-        ink = _readable("#FFFFFF", d.strong)
-        marker = self.panel(d.accent, "position:absolute;left:0;top:0;bottom:0;width:8px")
-        content = self.text(self.story.takeaway, self.body, ink, bold=True)
-        return self.slab(d.strong, marker + content, "padding:17px 25px 17px 30px")
-
-    def hero(self):
-        share = min(self.story.photo_share, 48) if self.compact else self.story.photo_share
-        text = self.heading(True)
-        for block in self.story.blocks:
-            text += self.text(block.heading + "　" + block.body, self.body, self.direction.secondary)
-        text += self.panel(self.direction.accent, "height:4px;width:94px")
-        text += self.text(self.story.takeaway, self.body, self.direction.accent, bold=True)
-        content = _wrap(text, f"padding:{36 if self.compact else 56}px;display:flex;flex-direction:column;"
-                              f"justify-content:center;gap:{self.gap+5}px")
-        photo = self.picture() if self.story.photo_subject else ""
-        if photo:
-            accent = self.panel(self.direction.accent, "width:100%;height:7px")
-            photo = _wrap(photo + accent, "display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0")
-        left = self.story.photo_side == "left"
-        tracks = f"{share}% 1fr" if left else f"1fr {share}%"
-        return _wrap(photo + content if left else content + photo,
-                     f"display:grid;height:100%;grid-template-columns:{tracks if photo else '1fr'}")
-
-    def rows(self, blocks):
-        d = self.direction
-        items = []
-        # Reserve a full line for short Chinese labels beside photography. Longer
-        # labels share the same bounded column, with balanced lines as needed.
-        max_units = max(sum(.6 if c.isascii() else 1 for c in block.heading) for block in blocks)
-        label_width = ceil(min(max_units, 7) * (self.body + 1) * 4/3 + 44)
-        track = f"clamp(26%,{label_width}px,34%)"
-        for block in blocks:
-            shade = d.strong if block.emphasis else d.surface
-            ink = _readable(d.ink, shade)
-            label = self.text(block.heading, self.body + 1, ink, bold=True, css="text-wrap:balance")
-            detail = self.text(block.body + ("　" + block.example if block.example else ""), self.body, d.ink,
-                               css="text-wrap:balance")
-            marker = self.panel(d.accent, "position:absolute;left:0;top:15%;bottom:15%;width:5px")
-            head = self.slab(shade, marker + label, "display:flex;align-items:center;padding:10px 14px 10px 20px", d.radius)
-            items.append(_wrap(head + _wrap(detail, "align-self:center"),
-                               f"display:grid;grid-template-columns:{track} 1fr;gap:{self.gap}px"))
-        return _wrap("".join(items), f"display:grid;grid-auto-rows:1fr;gap:{8 if self.compact else 13}px")
-
-    def cards(self, blocks):
-        d = self.direction
-        flow = self.kind == "sequence"
-        columns = len(blocks) if flow or self.kind == "comparison" else (3 if len(blocks) in (3,5,6) else 2)
-        if len(blocks) == 1:
-            columns = 1
-        items = []
-        gap = (34 if self.compact else 44) if flow else self.gap
-        pad = 16 if self.compact else 24
-        for i, block in enumerate(blocks):
-            color = d.strong if block.emphasis else d.surface
-            ink = _readable(d.ink, color)
-            accent = _readable(d.accent, color)
-            heading = self.text(block.heading, self.body + 4, ink, bold=True, css="text-wrap:balance")
-            detail = self.text(block.body, self.body, ink, css="text-wrap:balance")
-            if flow:
-                marker = self.text(f"{i+1:02d}", 23, accent, bold=True)
-                if i + 1 < len(blocks):
-                    marker += self.panel(d.accent, f"position:absolute;right:-{gap-4}px;top:44%;width:{gap-8}px;height:22px", "arrow")
-            elif self.kind == "comparison":
-                marker = self.panel(d.accent, "height:6px;width:62px")
-            else:
-                marker = self.panel(d.accent, "position:absolute;left:0;top:12%;height:76%;width:6px")
-            extra = ""
-            if block.example:
-                rule = self.panel(_tint(ink, color, .28), "width:100%;height:2px;flex:none")
-                extra = rule + self.text(block.example, 16, accent, bold=True)
-            content = marker + heading + detail + extra
-            style = (f"padding:{pad}px;display:flex;flex-direction:column;justify-content:center;"
-                     f"gap:{10 if self.compact else 16}px")
-            if self.areas:
-                style += f";grid-area:{'ABCDEF'[i]}"
-            elif self.kind == "matrix" and len(blocks) == 5 and i == 0:
-                style += ";grid-row:span 2"
-            items.append(self.slab(color, content, style, d.radius))
-        if self.areas:
-            if "P" in self.areas:
-                items.append(_wrap(self.picture(), "display:grid;grid-area:P;min-height:0"))
-            return _wrap("".join(items), f"display:grid;grid-template-areas:{self.areas};"
-                         f"grid-template-columns:repeat({len(self.story.region_map[0])},minmax(0,1fr));"
-                         f"grid-template-rows:repeat({len(self.story.region_map)},1fr);gap:{self.gap}px")
-        return _wrap("".join(items), f"display:grid;grid-template-columns:repeat({columns},minmax(0,1fr));"
-                                     f"grid-auto-rows:1fr;gap:{gap}px")
-
-    def body_region(self):
-        blocks = self.story.blocks
-        if self.kind == "exhibit":
-            exhibit = self.node("exhibit", "min-height:245px", {})
-            if not blocks:
-                return exhibit
-            notes = "".join(self.text(b.heading, self.body+2, self.direction.accent, bold=True) +
-                            self.text(b.body, self.body, self.direction.ink) for b in blocks)
-            rail = self.slab(self.direction.surface, notes, "display:flex;flex-direction:column;"
-                             f"justify-content:center;gap:14px;padding:20px", self.direction.radius)
-            return _wrap(exhibit + rail, f"display:grid;grid-template-columns:1fr 30%;gap:{self.gap}px")
-        if not blocks:
-            return ""
-        if self.areas:
-            return self.cards(blocks)
-        if self.kind == "feature":
-            photo = self.picture()
-            share = self.story.photo_share if not self.compact else min(34, self.story.photo_share)
-            text = self.rows(blocks)
-            left = self.story.photo_side == "left"
-            tracks = f"{share}% 1fr" if left else f"1fr {share}%"
-            return _wrap(photo + text if left else text + photo, f"display:grid;grid-template-columns:{tracks};gap:{self.gap}px")
-        if self.kind == "ledger":
-            return self.rows(blocks)
-        return self.cards(blocks)
-
     def html(self):
         self.nodes.clear()
-        if self.kind == "hero":
-            content = self.hero()
+        if self.kind in {"hero", "feature", "ledger", "panorama"}:
+            content = EditorialPages(self).compose()
         else:
-            content = self.heading()
-            tracks = "auto "
-            if self.kind == "panorama" and self.story.photo_subject and not self.areas:
-                content += self.picture()
-                tracks += "minmax(120px,1.4fr) "
-            content += self.body_region()
-            tracks += "1fr"
-            if self.story.takeaway:
-                content += self.conclusion()
-                tracks += " auto"
-            padding = "25px 36px" if self.compact else "36px 48px"
-            content = _wrap(content, f"display:grid;height:100%;grid-template-rows:{tracks};"
-                                     f"gap:{self.gap}px;padding:{padding}")
-        style = ("*{box-sizing:border-box;min-width:0}body{margin:0;font-family:'Microsoft YaHei',sans-serif;"
+            content = render_diagram(self)
+        font = getattr(self.direction, "font", "Microsoft YaHei")
+        if not font or not all(char.isalnum() or char in " -" for char in font):
+            font = "Microsoft YaHei"
+        style = ("*{box-sizing:border-box;min-width:0}body{margin:0;"
+                 f"font-family:'{font}','Microsoft YaHei',sans-serif;"
                  f"line-height:1.27;background:{self.direction.paper};width:{self.width}px;height:720px}}"
                  "[data-kind=text]{position:relative;flex-shrink:0}")
         return f'<!doctype html><meta charset="utf-8"><style>{style}</style><body id="slide">{content}</body>'
@@ -302,7 +162,7 @@ class Layout:
         canvas = ImageCanvas(background=self.direction.paper, browser_layout=True, texts=texts, photos=photos,
                              direction=f"HTML · {self.kind} · {self.direction.photography}", rules=rules, exhibit=exhibit)
         data = self.page.model_dump()
-        data.update(image_canvas=canvas, notes=self.story.notes, subtitle=self.story.subtitle, composition=self.kind,
+        data.update(image_canvas=canvas, full_page=None, notes=self.story.notes, subtitle=self.story.subtitle, composition=self.kind,
                     table=self.story.table, chart=self.story.chart, image=None, background_image=None, native_copy=None,
                     design=PageDesign(layout="exhibit", entrance="wipe" if self.kind == "sequence" else "fade"))
         return Slide.model_validate(data)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -22,10 +23,10 @@ from uuid import uuid4
 import httpx
 from ppt_backend.content import BUILTIN_TEMPLATES, is_simple_template
 from ppt_backend.deck_skills import AUTHOR_SKILLS, SKILL_STYLES
-from ppt_backend.image_styles import STYLES, style_catalog
+from ppt_backend.image_styles import STYLES, resolve_style, style_catalog, style_direction, style_font
 from ppt_backend.native_masters import NATIVE_PAGES
 from ppt_backend import gorden
-from ppt_backend.models import Slide, Template
+from ppt_backend.models import ProjectInput, Slide, Template
 from ppt_backend.render import editable_html, render
 from ppt_backend.storage import Problem
 
@@ -162,6 +163,8 @@ class PortalPPT:
         title = (data.get("creationName") or conf.get("theme") or cc.get("uploadedFileName") or "演示文稿")
         changes = {}
         if conf:
+            if not isinstance(conf.get("illustration", ""), str):
+                raise ValueError("请选择有效的配图数量。")
             if count := requested_pages(conf.get("settingPages")):
                 changes["page_count"] = count
             elif conf.get("settingPages") in {"智能决策", "Auto"}:
@@ -176,16 +179,25 @@ class PortalPPT:
             if "netSwitch" in conf or mode:
                 changes["web_research"] = conf.get("netSwitch", str(mode) == "1") is True
         if cc:
+            mode = str(data.get("creationType") or cc.get("creationType") or "")
+            if mode == "3" and isinstance(cc.get("resolveContent"), str):
+                changes["source_text"] = cc["resolveContent"][:20000]
             urls = [row.get("accessUrl") or row.get("fileUrl") for row in cc.get("listData", [])]
             if not urls and cc.get("parseJobId"):
                 changes["source_ids"] = self.get(cc["parseJobId"], "docs")
             elif urls:
                 changes["source_ids"] = [self.asset_id(url) for url in urls if url]
         if not key:
+            changes["author_skill"] = "auto"
+            changes["full_page_image"] = conf.get("visualStyle", "auto") == "auto"
+            if "fullPageImage" in conf:
+                if not isinstance(conf["fullPageImage"], bool):
+                    raise ValueError("请选择生成方式。")
+                changes["full_page_image"] = conf["fullPageImage"]
             image_mode = data.get("generationMode") == "image"
             if image_mode:
                 style = conf.get("visualStyle", "auto")
-                if style not in STYLES:
+                if not isinstance(style, str) or style not in STYLES:
                     raise ValueError("请选择有效的视觉风格。")
                 changes.update(generation_mode="image", visual_style=style)
             project = self.api("projects", dict(changes, title=title[:140], topic=title[:500]))
@@ -224,7 +236,9 @@ class PortalPPT:
             changes["topic"] = data["topic"][:500]
         if data.get("author_skill") in AUTHOR_SKILLS:
             changes["author_skill"] = data["author_skill"]
-        if meta.get("creationType") == "3" and not p.get("source_ids") and meta.get("fileUrl"):
+        if str(meta.get("creationType")) == "3" and isinstance(data.get("doc"), str):
+            changes["source_text"] = data["doc"][:20000]
+        if str(meta.get("creationType")) in {"3", "4"} and not p.get("source_ids") and meta.get("fileUrl"):
             changes["source_ids"] = [self.asset_id(meta["fileUrl"])]
         with self.lock:
             meta = self.get(key, "project")
@@ -406,9 +420,24 @@ class PortalPPT:
         p = self.api(f"projects/{key}")
         image_mode = p.get("generation_mode") == "image"
         meta["themeId"] = DEFAULT_THEME if image_mode else data.get("theme_id") or DEFAULT_THEME
-        template = BUILTIN_TEMPLATES[DEFAULT_THEME].model_dump() if image_mode else self.template(meta)
-        if meta["themeId"]==DEFAULT_THEME and p.get("art_direction"):
-            template.update({k:p["art_direction"][k] for k in ("background","foreground","accent")})
+        selected = meta["themeId"] == DEFAULT_THEME
+        full = selected and data.get("full_page_image", p.get("full_page_image", False)
+                                     and data.get("visual_style", "auto") == "auto")
+        if not isinstance(full, bool):
+            raise ValueError("请选择生成方式。")
+        style = data.get("visual_style", p.get("visual_style", "auto"))
+        density = data.get("illustration", p.get("illustration", "few"))
+        if not isinstance(style, str) or style not in STYLES or density not in ("none", "few", "many"):
+            raise ValueError("请选择有效的视觉风格和配图数量。")
+        if full:
+            template = BUILTIN_TEMPLATES[DEFAULT_THEME].model_dump()
+        elif selected:
+            template = BUILTIN_TEMPLATES[DEFAULT_THEME].model_dump()
+            setup = ProjectInput.model_validate({k: p[k] for k in ProjectInput.model_fields if k in p})
+            resolved = resolve_style(setup.model_copy(update={"visual_style": style}))
+            template.update(style_direction(resolved).model_dump(exclude={"rationale"}), font=style_font(resolved))
+        else:
+            template = self.template(meta)
         incoming = data["outline"]["pages"]
         setting = meta.get("content", {}).get("themeForMarkdownConfig", {}).get("settingPages")
         expected = requested_pages(setting)
@@ -428,9 +457,15 @@ class PortalPPT:
                     "decision": item.get("audience_move") or original.get("decision", ""),
                     "transition": item.get("page_rhythm") or original.get("transition", "")}
             pages.append(page)
-        p = self.patch(p, {"outline": pages, "template_id": meta["themeId"],
-                           "author_skill": "auto" if image_mode else gorden.SKILL, "page_count": len(pages)})
-        reuse_outline = meta.get("generated_outline") == data["outline"] and meta.get("template") == template
+        p = self.patch(p, {"outline": pages, "template_id": meta["themeId"], "visual_style": style,
+                           "full_page_image": full,
+                           "illustration": density, "author_skill": "auto" if selected else gorden.SKILL,
+                           "page_count": len(pages)})
+        # Reuse an accepted job on refresh, never after changing a source, visual preference or brief.
+        inputs = {k: p.get(k) for k in (*ProjectInput.model_fields, "research_sources", "outline")}
+        design = hashlib.sha256(json.dumps(inputs, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+        reuse_outline = (meta.get("generated_outline") == data["outline"] and meta.get("template") == template
+                         and meta.get("generated_design") == design)
         remaining = []
         if meta.get("job") and reuse_outline:
             job = self.api("jobs/" + meta["job"])
@@ -445,7 +480,7 @@ class PortalPPT:
                 "revision": p["revision"], "replace": bool(p["slides"]), "page_ids": remaining,
             })
             job = self.api(f"projects/{key}/generation-jobs", {"quote_id": quote["id"]})
-            meta.update(job=job["id"], template=template, generated_outline=data["outline"])
+            meta.update(job=job["id"], template=template, generated_outline=data["outline"], generated_design=design)
             self.put(key, "project", meta)
         return ok({"task_id": job["id"], "ppt_id": key, "topic": p["topic"], "page_count": len(pages),
                    "execution_status": "started", "billing_info": {"enabled": True, "amount": len(pages),
@@ -518,7 +553,7 @@ class PortalPPT:
             theme = meta.get("template")
             if theme is None:
                 theme = (BUILTIN_TEMPLATES[DEFAULT_THEME].model_dump()
-                         if s.get("image_canvas") else self.template(meta))
+                         if s.get("image_canvas") or s.get("full_page") else self.template(meta))
             html = editable_html(Slide.model_validate(s), Template.model_validate(theme), p["ratio"], i + 1, image_url,playback=True)
         return {f"页面列表${i}": {"title": s["title"], "page_type": LAYOUT[s["layout"]], "page_number": i+1,
                 "total_pages": len(p["slides"]), "html_content": html, "image": self.urls(p,s)[1],
@@ -593,6 +628,17 @@ class PortalPPT:
     def dispatch(self, method, path, data, body, content_type):
         if method == "GET" and path == LOCAL + "image-styles":
             return {"styles": style_catalog()}
+        if method == "GET" and (match := re.fullmatch(LOCAL + r"styles/([a-z]+)/(cover|content)\.jpg", path)):
+            if match[1] != "auto":
+                raise ValueError("该风格不存在。")
+            preview = Path(__file__).parent / "ppt_backend" / "style_previews" / f"{match[1]}-{match[2]}.jpg"
+            return "image/jpeg", preview.read_bytes()
+        if method == "GET" and (match := re.fullmatch(LOCAL + rf"projects/({ID})/design", path)):
+            project = self.api(f"projects/{match[1]}")
+            state = {k: project[k] for k in ("template_id", "visual_style", "illustration", "generation_mode",
+                                             "full_page_image")}
+            state["template_name"] = gorden.catalog().get(state["template_id"], {}).get("name", "自主设计")
+            return state
         if method=="GET" and (match:=re.fullmatch(LOCAL+rf"themes/({THEME_ID})/native/(\d{{1,3}})/(chart|table|image|none)\.png",path)):
             return self.api(f"templates/{match[1]}/native/{match[2]}/{match[3]}.png",binary=True)
         if method=="GET" and path==LOCAL+"gorden-library":
@@ -606,8 +652,10 @@ class PortalPPT:
             if not saved.get("pages"):
                 raise ValueError("请先生成并确认大纲。")
             selected=data.get("template_id") or self.api(f"projects/{project_id}")["template_id"]
-            if selected!=DEFAULT_THEME and selected not in gorden.catalog():raise ValueError("样板不存在。")
-            return self.generate({"ppt_id":project_id,"outline":saved,"theme_id":selected})
+            if not isinstance(selected, str) or selected != DEFAULT_THEME and selected not in gorden.catalog():
+                raise ValueError("样板不存在。")
+            preferences = {key: data[key] for key in ("visual_style", "illustration", "full_page_image") if key in data}
+            return self.generate({"ppt_id":project_id,"outline":saved,"theme_id":selected, **preferences})
         if method == "GET" and (match := re.fullmatch(LOCAL + rf"live/jobs/({ID})/slides/({ID})\.png", path)):
             return self.api(f"jobs/{match[1]}/slides/{match[2]}/preview", binary=True)
         if method == "GET" and (match := re.fullmatch(LOCAL + rf"live/jobs/({ID})", path)):

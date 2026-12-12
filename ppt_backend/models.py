@@ -19,7 +19,8 @@ Layout = Literal["cover", "agenda", "section", "content", "summary"]
 Visual = Literal["list", "cards", "steps", "split", "timeline", "focus"]
 Ratio = Literal["16:9", "4:3"]
 AuthorSkill = Literal["auto", "gorden-ppt-skill", "ppt-master", "pengyuyan-ppt-skill", "cyber-ppt", "landppt", "presentations"]
-ImageStyle = Literal["auto", "industrial", "consulting", "editorial", "cinematic", "technology", "education"]
+ImageStyle = Literal["auto", "industrial", "consulting", "editorial", "cinematic", "technology", "education",
+                     "executive", "heritage", "fresh"]
 Composition = Literal["hero", "panorama", "sequence", "comparison", "matrix", "ledger", "feature", "exhibit"]
 
 
@@ -178,6 +179,7 @@ class ImageCanvas(Model):
 class Slide(OutlinePage):
     native_copy: NativeCopy | None = None
     image_canvas: ImageCanvas | None = None
+    full_page: ImagePlacement | None = None
     design: PageDesign | None = None
     subtitle: str = Field("", max_length=420)
     visual: Visual = "list"
@@ -189,6 +191,9 @@ class Slide(OutlinePage):
 
     @model_validator(mode="after")
     def validate_media(self) -> Slide:
+        if self.full_page and any((self.image, self.background_image, self.table, self.chart, self.image_canvas,
+                                   self.native_copy, self.design and self.design.formula)):
+            raise ValueError("A full-page image cannot be combined with other slide media")
         if sum(value is not None for value in (self.image, self.table, self.chart)) > 1:
             raise ValueError("A slide supports one image, table, or chart")
         return self
@@ -225,7 +230,13 @@ class ProjectInput(Model):
     ratio: Ratio = "16:9"
     template_id: str = Field("auto", pattern=r"^[a-z0-9-]{1,40}$")
     generation_mode: Literal["classic", "image"] = "classic"
+    full_page_image: bool = False
     visual_style: ImageStyle = "auto"
+
+    def uses_storyboard(self) -> bool:
+        """An explicit native template always keeps its own PowerPoint masters."""
+        return self.template_id == "auto" and (self.full_page_image or self.generation_mode == "image"
+                                               or self.author_skill == "auto")
 
 
 class ArtDirection(Model):
@@ -258,6 +269,7 @@ class Project(ProjectContent):
 
 class ProjectUpdate(Model):
     revision: int = Field(ge=1)
+    full_page_image: bool | None = None
     title: Title | None = None
     topic: Annotated[str, Field(max_length=500)] | None = None
     requirements: Annotated[str, Field(max_length=1800)] | None = None

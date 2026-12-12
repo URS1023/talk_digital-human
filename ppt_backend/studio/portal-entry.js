@@ -138,11 +138,11 @@
     const link = document.createElement("a");
     link.href = imagePptStart;
     link.className = mode ? "mode-card portal-image-ppt-mode" : "portal-image-ppt-card portal-image-ppt-hot";
-    link.setAttribute("aria-label", "生图转可编辑 PPT");
+    link.setAttribute("aria-label", "AI 生图 PPT");
     const copy = document.createElement("div");
     copy.className = mode ? "mode-card-copy" : "portal-image-ppt-copy";
     const title = document.createElement(mode ? "h3" : "strong");
-    title.textContent = "生图转可编辑 PPT";
+    title.textContent = "AI 生图 PPT";
     const subtitle = document.createElement(mode ? "p" : "span");
     subtitle.textContent = description;
     copy.append(title, subtitle);
@@ -150,7 +150,7 @@
     art.className = "portal-image-ppt-art";
     art.setAttribute("aria-hidden", "true");
     const image = new Image();
-    image.src = "/local-ppt/studio/image-ppt-preview.webp";
+    image.src = "/local-ppt/styles/auto/cover.jpg";
     image.alt = "";
     image.width = 320;
     image.height = 180;
@@ -177,18 +177,119 @@
     return link;
   }
 
+  const illustrationLabels = { none: "无图", few: "少图", many: "多图" };
+
+  async function readDesignList(path, key) {
+    const response = await fetch("/local-ppt/" + path);
+    if (!response.ok) throw new Error("暂时无法读取设计资源");
+    const list = (await response.json())[key];
+    if (!Array.isArray(list) || !list.length) throw new Error("暂无可用设计资源");
+    return list;
+  }
+
+  function illustrationPicker(value = "few") {
+    if (!Object.hasOwn(illustrationLabels, value)) value = "few";
+    const field = document.createElement("fieldset");
+    field.className = "image-ppt-density image-ppt-illustrations";
+    field.innerHTML = "<legend>配图数量</legend>";
+    for (const [id, name] of Object.entries(illustrationLabels)) {
+      const label = document.createElement("label");
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "illustration";
+      radio.value = id;
+      radio.checked = id === value;
+      label.append(radio, name);
+      field.append(label);
+    }
+    return field;
+  }
+
+  function showDialog(dialog, trigger) {
+    document.body.append(dialog);
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (trigger.isConnected) trigger.focus({preventScroll:true});
+    }, {once:true});
+    dialog.addEventListener("click", event => {
+      if (event.target !== dialog) return;
+      const {top, left, bottom, right} = dialog.getBoundingClientRect();
+      if (event.clientX < left || event.clientX > right ||
+          event.clientY < top || event.clientY > bottom) dialog.close();
+    });
+    dialog.querySelector(".ppt-design-close").onclick = () => dialog.close();
+    dialog.showModal();
+  }
+
+  function generationPicker(fullPage, illustrations) {
+    const picker = document.createElement("fieldset");
+    picker.className = "ppt-generation-picker";
+    picker.innerHTML = `
+      <legend>生成方式</legend>
+      <div class="ppt-generation-options">
+        <label><input type="radio" name="generation" value="full" aria-label="整页生图">
+          <span><strong>整页生图</strong>
+            <small>GPT Image 直接绘制含文字的完整页面。文字随整页图片保存，无法单独编辑。</small>
+          </span>
+        </label>
+        <label><input type="radio" name="generation" value="layers" aria-label="分层可编辑">
+          <span><strong>分层可编辑</strong>
+            <small>文字、配图和图表分层排版，导出后可分别修改。配图数量仅用于此方式。</small>
+          </span>
+        </label>
+      </div>
+      <div class="ppt-generation-samples">
+        <span>整页效果</span>
+        <button type="button" data-sample="cover"><img src="/local-ppt/styles/auto/cover.jpg" alt="">查看封面</button>
+        <button type="button" data-sample="content"><img src="/local-ppt/styles/auto/content.jpg" alt="">查看内页</button>
+      </div>`;
+    const [full, layers] = picker.querySelectorAll("input");
+    const samples = picker.querySelector(".ppt-generation-samples");
+    function sync() {
+      illustrations.disabled = illustrations.hidden = full.checked;
+      samples.hidden = !full.checked;
+    }
+    (fullPage ? full : layers).checked = true;
+    picker.addEventListener("change", sync);
+    sync();
+    for (const trigger of samples.querySelectorAll("button")) {
+      trigger.onclick = () => {
+        const dialog = document.createElement("dialog");
+        dialog.className = "ppt-design-dialog ppt-design-zoom";
+        dialog.setAttribute("aria-label", "整页生图预览");
+        dialog.innerHTML = `
+          <header><h2>整页生图预览</h2>
+            <div class="ppt-design-switch"><button type="button">封面</button><button type="button">内页</button></div>
+            <button type="button" class="ppt-design-close" aria-label="关闭预览">×</button>
+          </header><img alt="">`;
+        const image = dialog.querySelector("img");
+        const tabs = dialog.querySelectorAll(".ppt-design-switch button");
+        function render(page) {
+          image.alt = page === "cover" ? "潮汐夜车封面" : "潮汐夜车内页";
+          image.src = "/local-ppt/styles/auto/" + page + ".jpg";
+          tabs.forEach((button, i) => button.setAttribute("aria-pressed", String(i === (page === "cover" ? 0 : 1))));
+        }
+        tabs[0].onclick = () => render("cover");
+        tabs[1].onclick = () => render("content");
+        render(trigger.dataset.sample);
+        showDialog(dialog, trigger);
+      };
+    }
+    return picker;
+  }
+
   function imagePptForm() {
     const form = document.createElement("form");
     form.className = "portal-image-ppt-form bg-white/95 dark:bg-dark-panel/95 rounded-[20px] shadow-soft border border-gray-100 dark:border-gray-700/50 overflow-hidden";
     form.id = "portal-image-ppt-form";
-    form.setAttribute("aria-label", "生图转可编辑 PPT 创作表单");
+    form.setAttribute("aria-label", "AI 生图 PPT 创作表单");
     form.innerHTML = `
       <div class="image-ppt-lead">
         <div>
-          <h2>生图转可编辑 PPT</h2>
-          <p>从整页视觉设计，到可单独编辑的文字、图片和图表。</p>
+          <h2>AI 生图 PPT</h2>
+          <p>写下主题和创作要求，AI 将逐页设计文字、画面和版式。</p>
         </div>
-        <img src="/local-ppt/studio/image-ppt-preview.webp" width="320" height="180" alt="工业产品风格样稿">
+        <img src="/local-ppt/styles/auto/cover.jpg" width="320" height="180" alt="潮汐夜车封面样稿">
       </div>
       <div class="portal-image-ppt-fields">
         <div class="portal-image-ppt-prompts">
@@ -210,11 +311,6 @@
             aria-label="上传文件" aria-describedby="portal-image-ppt-file-types">
         </div>
         <ul class="portal-image-ppt-file-list" aria-label="已选文件" hidden></ul>
-        <fieldset class="image-ppt-style-picker">
-          <legend>视觉风格</legend>
-          <div class="image-ppt-style-grid" aria-busy="true"></div>
-          <p class="image-ppt-style-summary" aria-live="polite"></p>
-        </fieldset>
         <div class="image-ppt-parameters">
           <label>目标受众
             <input name="audience" maxlength="100" placeholder="例如：生产负责人、采购团队">
@@ -241,46 +337,10 @@
     const uploaded = new WeakMap();
     let submission;
     let submitting = false;
-    let styles = [];
-
-    const styleGrid = form.querySelector(".image-ppt-style-grid");
-    const styleSummary = form.querySelector(".image-ppt-style-summary");
-    fetch("/local-ppt/image-styles").then(response => {
-      if (!response.ok) throw new Error();
-      return response.json();
-    }).then(data => {
-      styles = data.styles;
-      styleGrid.replaceChildren(...styles.map(style => {
-        const option = document.createElement("label");
-        option.className = "image-ppt-style";
-        option.dataset.style = style.id;
-        option.title = style.description;
-        for (const name of ["background", "foreground", "accent"]) {
-          option.style.setProperty("--style-" + name, style[name]);
-        }
-        const input = document.createElement("input");
-        input.type = "radio";
-        input.name = "visual_style";
-        input.value = style.id;
-        input.checked = style.id === "auto";
-        const sample = document.createElement("span");
-        sample.className = "image-ppt-style-sample";
-        sample.setAttribute("aria-hidden", "true");
-        sample.append(...Array.from({length:3}, () => document.createElement("i")));
-        const label = document.createElement("strong");
-        label.textContent = style.name;
-        option.append(input, sample, label);
-        return option;
-      }));
-      styleSummary.textContent = styles[0].description;
-    }).catch(() => {
-      styleSummary.textContent = "风格列表暂不可用，可继续按主题自动设计。";
-    }).finally(() => styleGrid.setAttribute("aria-busy", "false"));
-
-    styleGrid.addEventListener("change", () => {
-      const choice = styles.find(style => style.id === form.elements.visual_style.value);
-      if (choice) styleSummary.textContent = choice.description;
-    });
+    const params = form.querySelector(".image-ppt-parameters");
+    const illustrations = illustrationPicker();
+    params.before(generationPicker(true, illustrations));
+    params.append(illustrations);
 
     function updateSubmit() {
       submit.disabled = submitting || !(
@@ -377,7 +437,8 @@
           themeForMarkdownConfig:{
             theme:title, themeInfo:requirements, settingPages:`${form.elements.pages.valueAsNumber}页`,
             settingAudience:form.elements.audience.value.trim(), contentDepth:form.elements.depth.value,
-            visualStyle:form.elements.visual_style?.value || "auto", netSwitch:false,
+            visualStyle:"auto", netSwitch:false, fullPageImage:form.elements.generation.value === "full",
+            ...(!illustrations.disabled ? {illustration:illustrationLabels[form.elements.illustration.value]} : {}),
           },
         };
         const body = {
@@ -424,7 +485,7 @@
       const reference = modes?.querySelector(".mode-card:not(.portal-image-ppt-mode)");
       if (reference && !modes.querySelector(".portal-image-ppt-mode")) {
         modes.classList.add("portal-image-ppt-mode-grid");
-        const card = imagePptCard("mode", "整页生图\n文字素材可编辑", reference);
+        const card = imagePptCard("mode", "一键生成整页\n支持分层编辑", reference);
         card.setAttribute("aria-controls", "portal-image-ppt-form");
         card.addEventListener("click", event => {
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -458,7 +519,7 @@
       if (grid && !grid.querySelector(".portal-image-ppt-hot")) {
         section.classList.add("portal-image-ppt-recommendations");
         grid.classList.add("portal-image-ppt-grid");
-        grid.insertBefore(imagePptCard("hot", "整页设计与素材分层"), grid.children[2] || null);
+        grid.insertBefore(imagePptCard("hot", "整页生图或分层编辑"), grid.children[2] || null);
       }
     }
   }
@@ -471,65 +532,199 @@
   window.addEventListener("hashchange", addImagePptCards);
   addImagePptCards();
 
-  const templateKey=id=>"gorden-template:"+id;
-  let templates=null;
-  async function chooseGordenTemplate(id,trigger) {
-    if(!templates){
-      const response=await fetch("/local-ppt/gorden-library");
-      if(!response.ok) throw new Error("未能读取 Gorden 样板库");
-      templates=(await response.json()).items;
-    }
-    const dlg=document.createElement("dialog");
-    dlg.setAttribute("aria-label","Gorden 原生样板");
-    dlg.style.cssText="width:min(990px,94vw);max-height:84vh;padding:22px;border:1px solid #d6dbe3;border-radius:14px;color:#1b2d45;background:#fff";
-    const head=document.createElement("h2");head.textContent="Gorden 原生样板";head.style.fontSize="22px";
-    const toolbar=document.createElement("div");toolbar.style.cssText="display:flex;gap:16px;align-items:center;margin:12px 0";
-    const original=document.createElement("button");original.textContent="使用原创模式";
-    const label=document.createElement("label"),all=document.createElement("input");all.type="checkbox";label.append(all," 显示简约类");
-    const close=document.createElement("button");close.textContent="关闭";close.onclick=()=>dlg.close();
-    const grid=document.createElement("div");grid.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:12px";
-    const pick=(key,name)=>{sessionStorage.setItem(templateKey(id),key);sessionStorage.setItem(templateKey(id)+":name",name);trigger.textContent=name;dlg.close();};
-    original.onclick=()=>pick("auto","选择样板（可选）");
-    function fill(){
-      grid.replaceChildren();
-      for(const t of templates.filter(x=>all.checked||!x.simple)){
-        const item=document.createElement("article");item.style.cssText="border:1px solid #ced6e0;border-radius:8px;padding:8px;display:grid;align-content:start;gap:6px";
-        const card=document.createElement("button");card.type="button";card.style.cssText="text-align:left;background:#fff;border:0;padding:0;color:inherit;cursor:pointer";
-        card.setAttribute("aria-label","选择"+t.name);
-        card.setAttribute("aria-pressed",String(t.id===sessionStorage.getItem(templateKey(id))));
-        const img=new Image();img.loading="lazy";img.alt=t.name+"原稿预览";img.src=t.preview;img.style.cssText="width:100%;display:block;aspect-ratio:16/9;object-fit:contain";
-        const title=document.createElement("strong"),sub=document.createElement("small");title.textContent=t.name;sub.textContent=" · "+t.pages+" 页";
-        card.append(img,title,sub);card.title=t.description;card.onclick=()=>pick(t.id,t.name);
-        const sample=document.createElement("a");sample.href=t.sample;sample.download=t.name+".pptx";sample.textContent="下载原始 PPTX";
-        sample.setAttribute("aria-label","下载"+t.name+"原始 PPTX");sample.style.cssText="color:#365889;font-size:13px;justify-self:start";
-        item.append(card,sample);grid.append(item);
+  const designKey = id => "ppt-design:" + id;
+  const designRequests = new Map();
+  function projectDesign(id) {
+    const local = sessionStorage.getItem(designKey(id));
+    if (local) {
+      try {
+        const state = JSON.parse(local);
+        if (state?.template_id) return Promise.resolve(state);
+      } catch {
+        sessionStorage.removeItem(designKey(id));
       }
     }
-    all.onchange=fill;toolbar.append(original,label,close);dlg.append(head,toolbar,grid);fill();document.body.append(dlg);
-    dlg.addEventListener("close",()=>{dlg.remove();trigger.focus();},{once:true});dlg.showModal();
+    if (!designRequests.has(id)) {
+      const request = fetch("/local-ppt/projects/" + encodeURIComponent(id) + "/design", {cache:"no-store"})
+        .then(response => {
+          if (!response.ok) throw new Error();
+          return response.json();
+        })
+        .catch(() => {
+          designRequests.delete(id);
+          return {template_id:"auto", visual_style:"auto"};
+        });
+      designRequests.set(id, request);
+    }
+    return designRequests.get(id);
   }
-  function offerTemplate(){
-    if(!location.hash.includes("/pptGenSyllabus"))return;
-    const params=new URLSearchParams(location.hash.split("?")[1]);
-    if(params.get("mode")==="image")return;
-    const project=params.get("pptId");
-    if(!project || document.getElementById("gorden-template-choice"))return;
-    const generate=[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="生成 PPT" && b.getClientRects().length);
-    if(!generate)return;
-    const pick=document.createElement("button");pick.type="button";pick.id="gorden-template-choice";
-    pick.textContent=sessionStorage.getItem(templateKey(project)+":name") || "选择样板（可选）";
-    pick.style.cssText="background:#fff;color:#394766;border:1px solid #ced6e0;border-radius:8px;padding:8px 14px";
-    pick.onclick=()=>chooseGordenTemplate(project,pick).catch(err=>{pick.textContent=err.message;});
+
+  function designLabel(trigger, state) {
+    trigger.textContent = state.template_id && state.template_id !== "auto"
+      ? "样板 · " + (state.template_name || "Gorden")
+      : "生成方式 · " + (state.full_page_image ? "整页生图" : "分层可编辑");
+    trigger.title = trigger.textContent;
+  }
+
+  let templates;
+  function nativeGallery(selectedId, choose) {
+    const section = document.createElement("section");
+    section.className = "ppt-native-gallery";
+    section.innerHTML = `
+      <label><input type="checkbox">显示简约类</label>
+      <div class="ppt-native-grid" aria-busy="true">正在读取样板…</div>`;
+    const grid = section.querySelector(".ppt-native-grid");
+    const all = section.querySelector("input");
+    function fill() {
+      grid.replaceChildren(...templates.filter(item => all.checked || !item.simple).map(item => {
+        const entry = document.createElement("article");
+        const card = document.createElement("button");
+        card.type = "button";
+        card.setAttribute("aria-label", "选择" + item.name);
+        card.setAttribute("aria-pressed", String(item.id === selectedId));
+        card.title = item.description;
+        const img = new Image(400, 225);
+        img.loading = "lazy";
+        img.alt = item.name + "原稿预览";
+        img.src = item.preview;
+        const title = document.createElement("strong");
+        title.textContent = item.name;
+        card.append(img, title);
+        card.onclick = () => choose(item);
+        const sample = document.createElement("a");
+        sample.href = item.sample;
+        sample.download = item.name + ".pptx";
+        sample.textContent = "下载原始 PPTX";
+        sample.setAttribute("aria-label", "下载" + item.name + "原始 PPTX");
+        const info = document.createElement("div");
+        info.append(item.pages + " 页", sample);
+        entry.append(card, info);
+        return entry;
+      }));
+    }
+    async function load() {
+      try {
+        templates ||= await readDesignList("gorden-library", "items");
+        all.checked = Boolean(templates.find(item => item.id === selectedId)?.simple);
+        all.onchange = fill;
+        fill();
+      } catch {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.textContent = "重新载入";
+        retry.onclick = load;
+        grid.replaceChildren("未能读取 Gorden 样板库", retry);
+      } finally {
+        grid.setAttribute("aria-busy", "false");
+      }
+    }
+    void load();
+    return section;
+  }
+
+  async function chooseDesign(id, trigger, imageMode) {
+    trigger.disabled = true;
+    const current = await projectDesign(id);
+    trigger.disabled = false;
+    if (!trigger.isConnected || trigger.dataset.project !== id) return;
+    const dialog = document.createElement("dialog");
+    dialog.className = "ppt-design-dialog";
+    dialog.setAttribute("aria-label", "生成方式与样板");
+    dialog.innerHTML = `
+      <header>
+        <h2>生成设置</h2>
+        <div class="ppt-design-switch" role="group" aria-label="设计类型">
+          <button type="button" aria-pressed="true">生成方式</button>
+          <button type="button" aria-pressed="false">Gorden 原生样板</button>
+        </div>
+        <button type="button" class="ppt-design-close" aria-label="关闭设计选择">×</button>
+      </header>
+      <form class="ppt-design-settings">
+        <div class="ppt-design-catalog"></div>
+        <footer><button type="submit" class="ppt-design-apply">确认选择</button></footer>
+      </form>`;
+    function apply(choice) {
+      sessionStorage.setItem(designKey(id), JSON.stringify(choice));
+      designLabel(trigger, choice);
+      dialog.close();
+    }
+    const settings = dialog.querySelector("form");
+    const illustrations = illustrationPicker(current.illustration);
+    settings.querySelector(".ppt-design-catalog").append(generationPicker(current.full_page_image ?? imageMode, illustrations));
+    settings.querySelector("footer").prepend(illustrations);
+    settings.onsubmit = event => {
+      event.preventDefault();
+      const full = settings.elements.generation.value === "full";
+      apply({template_id:"auto", full_page_image:full, illustration:settings.elements.illustration.value});
+    };
+    const mode = dialog.querySelector("header .ppt-design-switch");
+    mode.hidden = imageMode;
+    const [dynamic, native] = mode.querySelectorAll("button");
+    let library;
+    function setLibrary(active) {
+      if (active && !library) {
+        library = nativeGallery(current.template_id, item => apply({
+          template_id:item.id, template_name:item.name, full_page_image:false, illustration:current.illustration,
+        }));
+        dialog.append(library);
+      }
+      dynamic.setAttribute("aria-pressed", String(!active));
+      native.setAttribute("aria-pressed", String(active));
+      settings.hidden = active;
+      if (library) library.hidden = !active;
+    }
+    dynamic.onclick = () => setLibrary(false);
+    native.onclick = () => setLibrary(true);
+    setLibrary(Boolean(!imageMode && current.template_id && current.template_id !== "auto"));
+    showDialog(dialog, trigger);
+  }
+
+  function offerTemplate() {
+    const {phase, project} = workContext();
+    if (phase !== "outline" || !project) return;
+    const existing = document.getElementById("gorden-template-choice");
+    if (existing?.dataset.project === project) return;
+    const generate = [...document.querySelectorAll("button")].find(
+      button => button.textContent.trim() === "生成 PPT" && button.getClientRects().length);
+    if (!generate) return;
+    existing?.remove();
+    const imageMode = new URLSearchParams(location.hash.split("?")[1]).get("mode") === "image";
+    const pick = document.createElement("button");
+    pick.type = "button";
+    pick.id = "gorden-template-choice";
+    pick.dataset.project = project;
+    pick.setAttribute("aria-haspopup", "dialog");
+    pick.onclick = () => chooseDesign(project, pick, imageMode);
+    pick.textContent = "生成方式";
     generate.before(pick);
+    void projectDesign(project).then(state => {
+      if (!pick.isConnected || pick.textContent !== "生成方式") return;
+      designLabel(pick, {full_page_image:imageMode, ...state});
+    });
   }
-  new MutationObserver(offerTemplate).observe(document.body,{childList:true,subtree:true});
+  new MutationObserver(offerTemplate).observe(document.body, {childList:true, subtree:true});
+  window.addEventListener("hashchange", offerTemplate);
   window.startGordenOriginal = async project => {
+    const params = new URLSearchParams(location.hash.split("?")[1]);
+    const explicit = sessionStorage.getItem(designKey(project));
+    const options = {};
+    if (explicit || workContext().phase === "outline") {
+      const state = await projectDesign(project);
+      options.template_id = state.template_id || "auto";
+      options.full_page_image = options.template_id === "auto" &&
+        (state.full_page_image ?? (params.get("mode") === "image"));
+      if (options.template_id === "auto") options.visual_style = "auto";
+      if (!options.full_page_image && explicit && state.illustration) options.illustration = state.illustration;
+    }
     const response=await fetch("/local-ppt/projects/"+encodeURIComponent(project)+"/original",{
       method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({template_id:sessionStorage.getItem(templateKey(project))||undefined})
+      body:JSON.stringify(options)
     });
     const data=await response.json();
     if (!response.ok || !data.data?.task_id) throw new Error(data.rspDesc||data.message||"原创生成未启动");
+    // On retry, use the committed project design instead of replaying a stale form selection.
+    sessionStorage.removeItem(designKey(project));
+    designRequests.delete(project);
     const editor=new URL(location.pathname,location.origin);
     editor.searchParams.set("original",data.data.task_id);
     editor.hash="/pptGenView?id="+encodeURIComponent(project);

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import re
 import base64
 from functools import lru_cache
@@ -204,6 +205,9 @@ def _brand(theme: Template) -> str:
 
 
 def _layout(slide: Slide, theme: Template, width: float, index: int) -> tuple[list[Text], Box | None, list[Panel]]:
+    if slide.full_page:
+        # The image already contains the entire design, including type and diagrams.
+        return [], None, []
     if canvas := slide.image_canvas:
         texts = []
         for i, item in enumerate(canvas.texts):
@@ -481,8 +485,12 @@ def editable_html(slide: Slide, theme: Template, ratio: Ratio, index: int, image
             panels.extend(chart_panels)
     scale = 4 / 3
     browser_layout = slide.image_canvas and slide.image_canvas.browser_layout
-    body = '<body id="slide">' if browser_layout else '<body>'
-    wrapping = ('body>[data-slide-text]{white-space:pre-wrap;font-family:"Microsoft YaHei",sans-serif}'
+    measured_fields = {
+        f"canvas-{index}" if obj.field == "text" else obj.field
+        for index, obj in enumerate(slide.image_canvas.texts) if obj.line_breaks
+    } if browser_layout else set()
+    body = '<body id="slide">' if browser_layout or slide.full_page else '<body>'
+    wrapping = ('body>[data-slide-text]{white-space:pre-wrap}'
                 'body>h1,body>[data-slide-text="subtitle"]{text-wrap:balance}'
                 if browser_layout
                 else 'body>h1{text-wrap:balance}body>p{text-wrap:pretty}')
@@ -499,6 +507,10 @@ def editable_html(slide: Slide, theme: Template, ratio: Ratio, index: int, image
         f' style="{geometry(panel.box)};background:{panel.color}{panel.css(scale)}"></div>'
         for i, panel in enumerate(panels)
     ]
+    if slide.full_page:
+        alt = escape(slide.full_page.alt_text, quote=True)
+        layers.append(f'<img src="/local-ppt/asset/{slide.full_page.asset_id}" alt="{alt}" '
+                      'style="inset:0;width:100%;height:100%;object-fit:fill;display:block">')
     if slide.background_image:
         alt=escape(slide.background_image.alt_text,quote=True)
         opacity=.96 if slide.layout=="cover" and slide.design else .37
@@ -517,6 +529,10 @@ def editable_html(slide: Slide, theme: Template, ratio: Ratio, index: int, image
         box = (f"{geometry(item.box)};color:{item.color};font-size:{item.size * scale:.2f}px;"
                f"font-weight:{weight};line-height:1.27")
         value = escape(item.value)
+        if (item.field in measured_fields and len(item.lines) > 1 and "\n" not in item.value
+                and "".join(item.lines) == item.value):
+            # Match the measured line breaks without embedding newlines in the editable text.
+            value = "<br>".join(escape(part) for part in item.lines)
         if item.link:
             value = f'<a href="{escape(item.link, quote=True)}" target="_blank" rel="noopener noreferrer" style="color:inherit">{value}</a>'
         layers.append(f'<{tag}{attr} style="{box}">{value}</{tag}>')
@@ -543,11 +559,16 @@ def editable_html(slide: Slide, theme: Template, ratio: Ratio, index: int, image
         uri = base64.b64encode(raw).decode()
         layers.append(f'<img alt="{escape(slide.design.formula, quote=True)}" src="data:image/png;base64,{uri}" style="{geometry(b)}">')
     motion = ""
-    if playback and slide.design:
-        start = {"push":"transform:translateX(4%)","fade":"opacity:0","wipe":"clip-path:inset(0 100% 0 0)"}[slide.design.transition]
-        entrance = {"appear":"visibility:hidden","fade":"opacity:0","wipe":"clip-path:inset(0 100% 0 0)"}[slide.design.entrance]
-        motion = ("@media(prefers-reduced-motion:no-preference){@keyframes turn{from{"+start+"}}@keyframes enter{from{"+entrance+
-                  "}}body{animation:turn .4s both}"+ "".join(f"body>[data-slide-text]:nth-of-type({i}){{animation:enter .24s {min(i,12)*.08:.2f}s backwards}}" for i in range(1,32))+"}")
+    if playback and (slide.design or slide.full_page):
+        effect = slide.design.transition if slide.design else "fade"
+        start = {"push":"transform:translateX(4%)","fade":"opacity:0","wipe":"clip-path:inset(0 100% 0 0)"}[effect]
+        motion = "@media(prefers-reduced-motion:no-preference){@keyframes turn{from{"+start+"}}body{animation:turn .4s both}"
+        if not slide.full_page:
+            entrance = {"appear":"visibility:hidden","fade":"opacity:0","wipe":"clip-path:inset(0 100% 0 0)"}[slide.design.entrance]
+            motion += "@keyframes enter{from{"+entrance+"}}" + "".join(
+                f"body>[data-slide-text]:nth-of-type({i}){{animation:enter .24s {min(i,12)*.08:.2f}s backwards}}"
+                for i in range(1,32))
+        motion += "}"
     return (f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>'
             f'html,body{{margin:0;width:{width * scale:.0f}px;height:{height * scale:.0f}px}}'
             f'body{{position:relative;overflow:hidden;background:{page_background(slide, theme)};font-family:'
@@ -560,6 +581,16 @@ def editable_html(slide: Slide, theme: Template, ratio: Ratio, index: int, image
 
 def _size(ratio: Ratio) -> tuple[float, float]:
     return (960 if ratio == "16:9" else 720), 540
+
+
+def _page_image(raw: bytes, *, png=False) -> bytes:
+    """Keep the full raster and original JPEG/PNG bytes whenever the target accepts them."""
+    if raw.startswith(b"\x89PNG\r\n\x1a\n") or (not png and raw.startswith(b"\xff\xd8")):
+        return raw
+    with Image.open(io.BytesIO(raw)) as image:
+        output = io.BytesIO()
+        image.convert("RGBA" if "A" in image.getbands() else "RGB").save(output, format="PNG")
+        return output.getvalue()
 
 
 def canvas_box(item, width):
@@ -665,32 +696,110 @@ def _picture_pdf(page, box: Box, raw: bytes, model: Slide) -> None:
 
 def _chart_header(box: Box, chart: Chart, theme: Template) -> tuple[Box, list[Text]]:
     ink = _slide_ink(theme)
-    labels = [replace(_text(Box(box.x, box.y, box.width, 31), chart.title, 23, ink, True), value=chart.title)]
+    head_h = min(55, max(26, box.height * .19))
+    title = _text(Box(box.x, box.y, box.width, head_h), chart.title, 21, ink, True)
+    top = len(title.lines) * title.size * 1.27 + 10
+    labels = [replace(title, value=chart.title)]
+    bottom = 0
     if chart.source:
-        footer = Box(box.x, box.y + box.height - 22, box.width, 22)
-        provenance = chart.source
-        labels.append(replace(_text(footer, provenance, 13, ink), value=provenance))
-    return Box(box.x, box.y + 38, box.width, box.height - 65), labels
+        footer = _text(Box(box.x, 0, box.width, min(36, box.height * .15)), chart.source, 13, ink)
+        height = len(footer.lines) * footer.size * 1.27
+        bottom = height + 8
+        labels.append(replace(footer, box=Box(box.x, box.y+box.height-height, box.width, height), value=chart.source))
+    return Box(box.x, box.y + top, box.width, box.height - top - bottom), labels
 
 
 def _value_scale(chart: Chart) -> tuple[float, float]:
     low = min(0, *chart.values)
     high = max(0, *chart.values)
-    if chart.unit == "%" and 0 <= low <= high <= 100:
+    if chart.unit in {"%", "％"} and 0 <= low <= high <= 100:
         high = 100
     return low, high if high > low else low + 1
 
 
+def _chart_caption(value: float, unit: str) -> str:
+    return f"{int(value) if value.is_integer() else value}{unit}"
+
+
+def _use_columns(chart: Chart, plot: Box) -> bool:
+    """Keep long labels and signed series on horizontal axes."""
+    n = len(chart.values)
+    if (not 3 <= n <= 5 or min(chart.values) < 0 or plot.height < 138
+            or any(FONT.text_length(c, fontsize=1) > 6 for c in chart.categories)):
+        return False
+    period = r"(?:\d{4}年?|[一二三四五六七八九十\d]+(?:年|月份?|季度|周|日|月度)|(?:\d{4}[-年 /]?)?Q[1-4]|[0-9]{4}[-./][0-9]{1,2})"
+    is_period = all(re.fullmatch(period, cat, re.I) for cat in chart.categories)
+    if not is_period and chart.unit not in {"%", "％"} and not re.search("比例|占比|份额|百分比", chart.title):
+        return False
+    words = chart.categories + [_chart_caption(v, chart.unit) for v in chart.values]
+    return all("\n" not in s and len(s) <= 10 and FONT.text_length(s, fontsize=17) + 12 <= plot.width / n
+               for s in words)
+
+
+def _series_colors(chart: Chart, theme: Template, vertical: bool) -> list[str]:
+    """One palette shared by the browser, PDF and native PowerPoint series."""
+    paper, ink = _paper(theme), _slide_ink(theme)
+    primary = theme.accent
+    if _contrast(primary, paper) < 2.2:
+        primary = _tint(primary, "#000000", .82)
+    # Use the ink scale for supporting columns, reserving the accent for
+    # the largest observation. Mixing amber into navy produces muddy browns.
+    support = [_tint(ink, paper, strength) for strength in (.94, .72, .54, .81)]
+    top = max(chart.values)
+    colors = []
+    for i, value in enumerate(chart.values):
+        if value == top:
+            color = primary
+        elif vertical:
+            color = support[i % len(support)]
+        else:
+            color = _tint(primary, paper, .66)
+        colors.append(color)
+    return colors
+
+
+def _column_plot(plot: Box, chart: Chart, theme: Template) -> tuple[list[Text], list[Panel]]:
+    ink, paper = _slide_ink(theme), _paper(theme)
+    _, ceiling = _value_scale(chart)
+    colors = _series_colors(chart, theme, True)
+    slot = plot.width / len(chart.values)
+    baseline = plot.y + plot.height - 32
+    usable = plot.height - 67
+    marks = [Panel(Box(plot.x, baseline, plot.width, 1.1), _tint(ink, paper, .29))]
+    labels = []
+    for i, (category, value) in enumerate(zip(chart.categories, chart.values, strict=True)):
+        center = plot.x + (i + .5) * slot
+        width = min(84, slot * .56)
+        height = usable * value / ceiling
+        if value:
+            marks.append(Panel(Box(center-width/2, baseline-height, width, height), colors[i]))
+        for words, y, size, bold in (
+            (_chart_caption(value, chart.unit), baseline-height-29, 17, True),
+            (category, baseline+7, 16, False),
+        ):
+            left = center - FONT.text_length(words, fontsize=size) / 2
+            bounds = Box(left, y, center + slot/2 - left - 1, 24)
+            labels.append(replace(_text(bounds, words, size, ink, bold), value=words))
+    return labels, marks
+
+
 def _chart_plot(box: Box, chart: Chart, theme: Template) -> tuple[list[Text], list[Panel]]:
     plot, labels = _chart_header(box, chart, theme)
+    if _use_columns(chart, plot):
+        columns, marks = _column_plot(plot, chart, theme)
+        return labels + columns, marks
     ink, brand, paper = _slide_ink(theme), _brand(theme), _paper(theme)
     low, high = _value_scale(chart)
-    label_w = plot.width * .24
-    track_w = plot.width - label_w - 53
+    captions = [_chart_caption(v, chart.unit) for v in chart.values]
+    label_w = min(plot.width * .39, max(plot.width * .21,
+                  max(FONT.text_length(c, fontsize=17) for c in chart.categories) * 1.1 + 8))
+    value_w = min(plot.width * .30, max(52, max(FONT.text_length(c, fontsize=17) for c in captions) * 1.13))
+    track_w = plot.width - label_w - value_w - 9
     x = plot.x + label_w
     zero = x - low / (high - low) * track_w
     row_h = plot.height / len(chart.values)
     highlight = max(range(len(chart.values)), key=chart.values.__getitem__)
+    colors = _series_colors(chart, theme, False)
     marks = []
     for row, (label, value) in enumerate(zip(chart.categories, chart.values, strict=True)):
         y = plot.y + row * row_h
@@ -699,38 +808,43 @@ def _chart_plot(box: Box, chart: Chart, theme: Template) -> tuple[list[Text], li
         end = zero + value / (high - low) * track_w
         marks.append(Panel(Box(x, mid - bar_h / 2, track_w, bar_h), _tint(brand, paper, .09)))
         if value:
-            color = brand if row == highlight else _tint(brand, paper, .53)
-            marks.append(Panel(Box(min(end, zero), mid - bar_h / 2, abs(end - zero), bar_h), color))
-        for bounds, words, size in (
-            (Box(plot.x, mid - 12, label_w - 8, row_h - 1), label, 17),
-            (Box(plot.x + plot.width - 48, mid - 12, 48, row_h - 1), f"{value:g}{chart.unit}", 17),
+            marks.append(Panel(Box(min(end, zero), mid - bar_h / 2, abs(end - zero), bar_h), colors[row]))
+        for bounds, words in (
+            (Box(plot.x, y, label_w - 8, row_h - 2), label),
+            (Box(plot.x + plot.width - value_w, y, value_w, row_h - 2), captions[row]),
         ):
-            labels.append(replace(_text(bounds, words, size, ink, row == highlight), value=words))
+            text = _text(bounds, words, 17, ink, row == highlight)
+            h = len(text.lines) * text.size * 1.27
+            labels.append(replace(text, box=replace(bounds, y=mid-h/2, height=h), value=words))
     return labels, marks
 
 
 def _ppt_chart(slide, box: Box, chart: Chart, theme: Template) -> None:
     plot, headers = _chart_header(box, chart, theme)
-    ink, brand = _slide_ink(theme), _brand(theme)
+    ink = _slide_ink(theme)
     for header in headers:
         _add_text(slide, header, theme.font)
     data = CategoryChartData()
     data.categories = chart.categories
     data.add_series(chart.title, chart.values)
-    native = slide.shapes.add_chart(XL_CHART_TYPE.BAR_CLUSTERED, Pt(plot.x), Pt(plot.y), Pt(plot.width),
+    vertical = _use_columns(chart, plot)
+    kind = XL_CHART_TYPE.COLUMN_CLUSTERED if vertical else XL_CHART_TYPE.BAR_CLUSTERED
+    native = slide.shapes.add_chart(kind, Pt(plot.x), Pt(plot.y), Pt(plot.width),
                                     Pt(plot.height), data).chart
     groups = native.plots[0]
     native.has_title = False
     native.has_legend = False
-    groups.gap_width = 92
+    groups.gap_width = 78 if vertical else 92
     groups.has_data_labels = True
+    groups.data_labels.show_value = True
     groups.data_labels.position = XL_DATA_LABEL_POSITION.OUTSIDE_END
-    groups.data_labels.number_format = '0.##"' + chart.unit + '"' if chart.unit else '0.##'
+    pattern = "0" if all(v.is_integer() for v in chart.values) else "0.##########"
+    groups.data_labels.number_format = pattern + ('"' + chart.unit.replace('"', '""') + '"' if chart.unit else '')
     groups.data_labels.number_format_is_linked = False
     groups.data_labels.font.name = theme.font
     groups.data_labels.font.size = Pt(15)
     groups.data_labels.font.color.rgb = RGBColor(*_hex(ink))
-    native.category_axis.reverse_order = True
+    native.category_axis.reverse_order = not vertical
     native.category_axis.major_tick_mark = XL_TICK_MARK.NONE
     native.category_axis.minor_tick_mark = XL_TICK_MARK.NONE
     native.category_axis.tick_labels.font.name = theme.font
@@ -741,11 +855,10 @@ def _ppt_chart(slide, box: Box, chart: Chart, theme: Template) -> None:
     low, high = _value_scale(chart)
     native.value_axis.minimum_scale = low - (.10 * (high - low) if low < 0 else 0)
     native.value_axis.maximum_scale = high + .16 * (high - low)
-    highlight = max(range(len(chart.values)), key=chart.values.__getitem__)
+    colors = _series_colors(chart, theme, vertical)
     for i, point in enumerate(groups.series[0].points):
         point.format.fill.solid()
-        color = brand if i == highlight else _tint(brand, _paper(theme), .53)
-        point.format.fill.fore_color.rgb = RGBColor(*_hex(color))
+        point.format.fill.fore_color.rgb = RGBColor(*_hex(colors[i]))
 
 
 def _ppt_grid(target, grid: TableGrid, font: str) -> None:
@@ -853,6 +966,12 @@ def _pptx(slides: list[Slide], theme: Template, ratio: Ratio, images: dict[str, 
         slide = deck.slides.add_slide(deck.slide_layouts[6])
         slide.background.fill.solid()
         slide.background.fill.fore_color.rgb = RGBColor(*_hex(page_background(model, theme)))
+        if model.full_page:
+            raw = _page_image(images[model.full_page.asset_id])
+            picture = slide.shapes.add_picture(io.BytesIO(raw), 0, 0, Pt(width), Pt(height))
+            picture._element.nvPicPr.cNvPr.set("descr", model.full_page.alt_text)
+            if model.hidden:
+                slide._element.set("show", "0")
         if model.background_image:
             raw=background_plate(images[model.background_image.asset_id],width,height,_paper(theme),.96 if model.layout=="cover" and model.design else .37)
             bg=slide.shapes.add_picture(io.BytesIO(raw),0,0,Pt(width),Pt(height))
@@ -875,7 +994,13 @@ def _pptx(slides: list[Slide], theme: Template, ratio: Ratio, images: dict[str, 
             _ppt_table(slide, media, model.table, theme, grid=grid)
         elif media and model.chart:
             _ppt_chart(slide, media, model.chart, theme)
-        if model.design:
+        if model.full_page:
+            # A flattened page has a native slide transition but no individual text animations.
+            effect = model.design.transition if model.design else "fade"
+            transition = OxmlElement("p:transition")
+            transition.append(OxmlElement(f"p:{effect}"))
+            slide._element.insert_element_before(transition, "p:extLst")
+        elif model.design:
             from ppt_backend.powerpoint_motion import add_motion
             if media:
                 animation_targets.append(slide.shapes[-1].shape_id)
@@ -906,12 +1031,27 @@ def _pdf_panel(page: pymupdf.Page, panel: Panel) -> None:
         page.draw_polyline(points, color=None, fill=color, closePath=True)
 
 
-def _pdf_text(page: pymupdf.Page, item: Text) -> None:
+@lru_cache(maxsize=4)
+def _pdf_font(name: str, bold: bool):
+    """Prefer the same CJK face used by Chromium and PowerPoint, with a portable fallback."""
+    filename = {"SimSun": "simsun.ttc", "Microsoft YaHei": "msyhbd.ttc" if bold else "msyh.ttc"}.get(name)
+    if filename:
+        path = Path(os.environ.get("SystemRoot", "C:/Windows")) / "Fonts" / filename
+        if path.is_file():
+            try:
+                return pymupdf.Font(fontfile=str(path))
+            except (RuntimeError, ValueError):
+                pass
+    return FONT
+
+
+def _pdf_text(page: pymupdf.Page, item: Text, family="") -> None:
     writer = pymupdf.TextWriter(page.rect)
+    font = _pdf_font(family, item.bold) if family else FONT
     for index, line in enumerate(item.lines):
         writer.append((item.box.x, item.box.y + (index * 1.27 + 1.03) * item.size),
-                      line, font=FONT, fontsize=item.size)
-    writer.write_text(page, color=_pdf_color(item.color), render_mode=2 if item.bold else 0)
+                      line, font=font, fontsize=item.size)
+    writer.write_text(page, color=_pdf_color(item.color), render_mode=2 if item.bold and not font.is_bold else 0)
     if item.link:
         page.insert_link({"kind": pymupdf.LINK_URI, "from": item.box.rect, "uri": item.link})
 
@@ -925,7 +1065,7 @@ def _pdf_table(page: pymupdf.Page, box: Box, table: Table, theme: Template, *, g
                 text_height = len(item.lines) * 1.27 * item.size
                 content = Box(cell.x + grid.inset, cell.y + max(3, (cell.height - text_height) / 2),
                               cell.width - 2 * grid.inset, text_height)
-                _pdf_text(page, replace(item, box=content))
+                _pdf_text(page, replace(item, box=content), theme.font)
         return
     column_width = box.width / len(table.headers)
     row_height = box.height / (len(table.rows) + 1)
@@ -954,6 +1094,10 @@ def _pdf(slides: list[Slide], theme: Template, ratio: Ratio, images: dict[str, b
         doc.set_metadata({"title": title})
         for index, model in enumerate(slides, first_page_number):
             page = doc.new_page(width=width, height=height)
+            if model.full_page:
+                raw = _page_image(images[model.full_page.asset_id])
+                page.insert_image(page.rect, stream=raw, keep_proportion=False)
+                continue
             page.draw_rect(page.rect, color=None, fill=_pdf_color(page_background(model, theme)))
             if model.background_image:
                 raw=background_plate(images[model.background_image.asset_id],width,height,_paper(theme),.96 if model.layout=="cover" and model.design else .37)
@@ -964,7 +1108,7 @@ def _pdf(slides: list[Slide], theme: Template, ratio: Ratio, images: dict[str, b
             for box, raw, _ in canvas_photos(model, width, images):
                 page.insert_image(box.rect, stream=raw)
             for text in texts:
-                _pdf_text(page, text)
+                _pdf_text(page, text, theme.font if model.image_canvas and model.image_canvas.browser_layout else "")
             if media and model.image:
                 _picture_pdf(page, media, images[model.image.asset_id], model)
             elif media and model.table:
@@ -984,6 +1128,8 @@ def render(slides: list[Slide], theme: Template, ratio: Ratio, images: dict[str,
     """Use the same document data and geometry for all export formats."""
     if format == "notes":
         return ("\n\n".join(f"{index}. {slide.title}\n{slide.notes}" for index, slide in enumerate(slides, 1))).encode()
+    if format == "preview" and slides and slides[0].full_page:
+        return _page_image(images[slides[0].full_page.asset_id], png=True)
     with pdf_lock:
         if format == "pptx":
             return _pptx(slides, theme, ratio, images, title, include_notes)
@@ -997,7 +1143,10 @@ def render(slides: list[Slide], theme: Template, ratio: Ratio, images: dict[str,
         output = io.BytesIO()
         with pymupdf.open(stream=pdf, filetype="pdf") as doc, ZipFile(output, "w", ZIP_DEFLATED) as package:
             for index, page in enumerate(doc, 1):
-                package.writestr(f"slide-{index:02d}.png", page.get_pixmap(matrix=pymupdf.Matrix(1.5, 1.5)).tobytes("png"))
+                art = slides[index-1].full_page
+                pixels = (_page_image(images[art.asset_id], png=True) if art else
+                          page.get_pixmap(matrix=pymupdf.Matrix(1.5, 1.5)).tobytes("png"))
+                package.writestr(f"slide-{index:02d}.png", pixels)
         return output.getvalue()
 
 
@@ -1007,6 +1156,8 @@ def checks(slides: list[Slide], theme: Template, ratio: Ratio) -> list[dict]:
     issues = []
     titles = set()
     for index, slide in enumerate(slides, 1):
+        if slide.hidden or slide.full_page:
+            continue
         def record(code: str, severity: str, message: str) -> None:
             issues.append({"slide_id": slide.id, "page": index, "code": code, "severity": severity, "message": message})
 
@@ -1044,7 +1195,12 @@ def checks(slides: list[Slide], theme: Template, ratio: Ratio) -> list[dict]:
                 text_regions = []
                 for text in visible:
                     frame = text.box
-                    line_width = max(FONT.text_length(line, fontsize=text.size) for line in text.lines)
+                    # Chromium may hang a trailing full-width space outside its line box.
+                    # It has no ink and must not trigger an unnecessary page regeneration.
+                    face = (_pdf_font(theme.font, text.bold)
+                            if slide.image_canvas and slide.image_canvas.browser_layout else FONT)
+                    line_width = max((face.text_length(line.rstrip(), fontsize=text.size)
+                                      for line in text.lines), default=0)
                     block_height = len(text.lines) * text.size * 1.27
                     if slide.image_canvas and slide.image_canvas.browser_layout and (
                         block_height > frame.height + CANVAS_TOLERANCE

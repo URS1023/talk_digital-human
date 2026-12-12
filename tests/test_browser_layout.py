@@ -48,6 +48,12 @@ def test_concurrent_layout_preserves_wrapping_and_blocks_page_scripts():
     assert results[1]["png"] is None
 
 
+def test_line_boundaries_survive_br_and_inline_elements():
+    result = measure('<div data-node="title" data-kind="text">工业<b>制造</b><br>智能分选</div>')
+    assert result["boxes"]["title"]["lines"] == ["工业制造", "智能分选"]
+    assert not result["issues"]
+
+
 def test_detects_clipping_scroll_and_text_collisions_with_independent_issues():
     result = measure("""
         <div data-node="outer" data-kind="text" style="left:950px">出界</div>

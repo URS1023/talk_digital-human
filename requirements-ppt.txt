@@ -9,3 +9,4 @@ PyMuPDF>=1.24,<2
 Pillow>=11,<13
 matplotlib>=3.8,<4
 playwright>=1.48,<2
+jieba>=0.42.1,<1

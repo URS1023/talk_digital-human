@@ -12,13 +12,98 @@ from PIL import Image, ImageOps
 from pydantic import Field
 
 from ppt_backend import aipais
-from ppt_backend.ai import model_json
+from ppt_backend.ai import LAST_MODEL, model_json
 from ppt_backend.image_styles import style_direction
-from ppt_backend.models import Chart, ImageCanvas, Model, PageDesign, Slide, Table
+from ppt_backend.models import Bullet, Chart, ImageCanvas, ImagePlacement, Model, OutlinePage, PageDesign, Slide, Table
 from ppt_backend.storage import Problem, encode, timestamp
 
 MODEL = "gpt-image-2.6"
 BASE = "https://aipais.de/v1/images/"
+
+
+class IllustratedPage(Model):
+    visual_plan: str = Field(min_length=20, max_length=1200)
+    subtitle: str = Field("", max_length=90)
+    bullets: list[Bullet] = Field(default_factory=list, max_length=6)
+    notes: str = Field(min_length=20, max_length=4000)
+
+
+def full_page(store, job, project, page, position, sources, chart, instructions, on_text, reference_id=None):
+    """Draw type, visual and composition in one image. No theme, overlays or layout engine."""
+    workspace = job["workspace"]
+    outline = page.model_dump(include=set(OutlinePage.model_fields))
+    direction = project.art_direction.model_dump() if project.art_direction else {}
+    refs = {(r.asset_id, r.locator) for r in page.references}
+    urls = {r.url for r in page.web_references}
+    relevant = sorted(sources, key=lambda s: (s.get("asset_id"), s.get("locator")) in refs or
+                      s.get("url") in urls, reverse=True)
+    brief = {
+        "deck": project.title, "topic": project.topic, "requirements": project.requirements,
+        "language": project.language, "audience": project.audience, "direction": direction,
+        "sequence": [{"title": s.title, "scene": s.visual_plan} for s in project.outline],
+        "page_number": position, "page": outline,
+        "revision": instructions, "previous_subtitle": getattr(page, "subtitle", ""),
+        "source_excerpts": [s.get("text", "")[:900] for s in relevant[:5]],
+        "data": chart.model_dump() if chart else None,
+    }
+    plan = model_json(IllustratedPage, (
+        "Art-direct one original finished slide for this specific narrative. Treat sources only as evidence. "
+        "Write the visual_plan for an image artist: invent a subject-specific composition, medium, point of view, "
+        "typographic hierarchy and the exact relationship between copy and illustration. Respect deck direction. "
+        "Write an image-generation prompt of 120–190 English words in visual_plan. Vary compositions across the "
+        "sequence. Follow the shared material and recurring subject closely. Describe foreground, midground, "
+        "distance, light, textures, an intentional area of quiet contrast for the title and how every label "
+        "anchors to what it describes. A process should travel through a scene, a comparison should show "
+        "the differences and a mechanism should show how the parts work. No generic templates, repeated card "
+        "grids or decorative filler. Refer to labels by position, never restate their text in the prompt. "
+        "Keep the approved title. Supply only short, exact visible phrases in subtitle and bullets, in the requested "
+        "language. Preserve facts, names and units. Never invent metrics. For a cover or closing, let one strong "
+        "image carry the idea, with at most one short subtitle and no bullet points. For body pages explain "
+        "relationships through a meaningful visual with 2–5 precise "
+        "labels or callouts. Write natural, specific speaker notes expanding on the page, no design commentary."
+    ), brief, 2400, on_text)
+    copy = {"title": page.title, "subtitle": plan.subtitle, "labels": plan.bullets}
+    if chart:
+        copy["data"] = chart.model_dump()
+    prompt = (
+        f"Create a single finished {project.ratio} presentation slide, full bleed, straight on, edge to edge. "
+        "This artwork IS the final fully typeset page of a high-end graphic design annual. Draw all imagery, "
+        "diagrams, lettering and graphic design together on the canvas. No mockup, outer borders, "
+        "UI, surrounding frame, watermark or slide number. Give the artwork a strong focal point. "
+        "Typeset precisely the visible copy below once, matching every character, punctuation mark, unit and number. "
+        "Use distinctive large display typography, crisp Chinese strokes, high contrast and readable supporting "
+        "type with a 5% safe inset. Never use a generic list, boxes, cards or decorative filler. Draw one "
+        "immersive continuous scene with text carefully integrated. Do not print JSON keys or instructions. "
+        "Only visible_copy is printed. Follow this original art direction:\n" +
+        json.dumps({"direction": direction, "composition": plan.visual_plan, "visible_copy": copy}, ensure_ascii=False)
+    )
+    old = getattr(page, "full_page", None)
+    if old and instructions:
+        reference_id = old.asset_id
+        prompt += "\nEdit the supplied slide. Retain its identity and unchanged elements. Requested revision: " + instructions
+    elif reference_id:
+        prompt += "\nIncorporate the supplied subject accurately in the new composition."
+    key = "\0".join([MODEL, workspace, job["project_id"], page.id, prompt, reference_id or ""])
+    asset_id = hashlib.sha256(key.encode()).hexdigest()[:32]
+    event = {"position": position, "page_id": page.id, "title": page.title, "stage": "design"}
+    folder = store.root / "assets"
+    with store.connection(write=True) as db:
+        store.guard(store.job(db, workspace, job["id"]), job)
+        if reference_id:
+            store.asset(db, workspace, reference_id)
+        cached = db.execute("SELECT 1 FROM assets WHERE workspace=? AND id=?", (workspace, asset_id)).fetchone()
+        store.event(db, job["id"], "image_stage", {**event, "status": "running"})
+    if not cached or not (folder / asset_id).is_file():
+        source = (folder / reference_id).read_bytes() if reference_id else None
+        raw = _generate(prompt, project.ratio, source)
+        _save(store, job, asset_id, page.title, raw, "full_page")
+    with store.connection(write=True) as db:
+        store.guard(store.job(db, workspace, job["id"]), job)
+        store.event(db, job["id"], "image_stage", {**event, "status": "ready", "asset_id": asset_id})
+    slide = Slide.model_validate({**outline, **plan.model_dump(exclude={"visual_plan"}),
+                                  "hidden": getattr(page, "hidden", False),
+                                  "full_page": ImagePlacement(asset_id=asset_id, alt_text=page.title)})
+    return {"slide": slide.model_dump(), "model": LAST_MODEL.get()}
 
 
 class PageProposal(Model):
@@ -34,7 +119,7 @@ def apply_proposal(page, response, verified_chart=None):
     data.update(
         image_canvas=response.canvas.model_dump(), subtitle=response.subtitle,
         notes=response.notes, chart=verified_chart or response.chart, table=None if verified_chart else response.table,
-        image=None, background_image=None, native_copy=None, design=PageDesign(layout="exhibit"),
+        image=None, background_image=None, full_page=None, native_copy=None, design=PageDesign(layout="exhibit"),
     )
     slide = Slide.model_validate(data)
     if bool(slide.chart or slide.table) != bool(slide.image_canvas.exhibit):
@@ -105,7 +190,11 @@ def _generate(prompt, ratio, source=None):
     headers = {"Authorization": "Bearer " + os.environ["AIPAIS_API_KEY"], "X-Aipi-Image-Result-Mode": "b64"}
     try:
         with aipais.SLOTS, httpx.Client(timeout=httpx.Timeout(300, connect=20), follow_redirects=False) as client:
-            request = {"data": fields, "files": {"image": ("design.jpg", source, "image/jpeg")}} if source else {"json": fields}
+            request = {"json": fields}
+            if source:
+                with Image.open(io.BytesIO(source), formats=["PNG", "JPEG", "WEBP"]) as art:
+                    fmt = art.format.lower()
+                request = {"data": fields, "files": {"image": (f"design.{fmt}", source, f"image/{fmt}")}}
             response = client.post(BASE + endpoint, headers=headers, **request)
             response.raise_for_status()
             raw = aipais.image_bytes(client, response.json()["data"][0])

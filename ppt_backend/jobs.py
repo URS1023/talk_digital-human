@@ -47,7 +47,7 @@ def images_for(store: Store, db: sqlite3.Connection, workspace: str, slides: lis
     """Load the local image bytes required by a revision."""
     images = {}
     for image_id in {image.asset_id for slide in slides for image in
-                     (slide.image, slide.background_image, *(slide.image_canvas.photos if slide.image_canvas else []))
+                     (slide.image, slide.background_image, slide.full_page, *(slide.image_canvas.photos if slide.image_canvas else []))
                      if image and image.asset_id}:
         store.asset(db, workspace, image_id)
         images[image_id] = (store.root / "assets" / image_id).read_bytes()
@@ -211,7 +211,7 @@ class Worker:
         result = {"engine": engine, "pages": len(outline), "research": research}
         if engine == "configured_model":
             result["model"] = LAST_MODEL.get() or model_settings()[1]
-            if content.generation_mode == "classic":
+            if not content.uses_storyboard():
                 result["skill"] = gorden.NAME if content.author_skill in {"auto",gorden.SKILL} else AUTHOR_SKILLS[content.author_skill][0]
         if options.get("detailed"):
             expanded = []
@@ -363,8 +363,10 @@ class Worker:
                 self.store.finish(db, current, "completed", result, None, 0)
 
     def _generate(self, job: sqlite3.Row, content: ProjectContent, options: dict) -> None:
-        image_mode = content.generation_mode == "image"
-        if image_mode and not any(model_settings()):
+        uses_model = any(model_settings())
+        image_mode = content.uses_storyboard() and uses_model
+        full = content.full_page_image and content.template_id == "auto"
+        if (content.generation_mode == "image" or full) and not uses_model:
             raise Problem(503, "model_configuration", "请先配置大纲与页面设计模型。")
         workspace = job["workspace"]
         with self.store.connection() as db:
@@ -395,11 +397,13 @@ class Worker:
         result["template"] = theme.name
         if style_skill := SKILL_STYLES.get(theme.id):
             result["style_skill"] = style_skill
-        uses_model = any(model_settings())
         result["engine"] = "html_author" if image_mode else "configured_model" if uses_model else "outline_copy"
-        if image_mode:
+        if full:
+            result.update(engine="full_page_image", image_model=image_author.MODEL, template=None)
+        elif image_mode:
             result["image_model"] = image_author.MODEL
             directions = storyboard(content, theme, charts, pages=source_pages)
+            result["visual_style"] = directions[pages[0].id].style
             photo_map = dict(zip((key for key, d in directions.items() if d.with_photo), images))
         elif uses_model:
             result["model"] = model_settings()[1]
@@ -455,6 +459,11 @@ class Worker:
             with self.store.connection() as db:
                 self.store.guard(self.store.job(db, workspace, job["id"]), job)
             try:
+                if full:
+                    return image_author.full_page(
+                        self.store, job, content, page, position, sources, charts.get(page.id), instructions,
+                        self._draft_stream(job, position, page, "design"), photo_map.get(page.id),
+                    )
                 if image_mode:
                     def display(slide, phase):
                         html = editable_html(slide, theme, content.ratio, position)
@@ -549,7 +558,7 @@ class Worker:
         final_slides = [by_id[page_id] for page_id in ordering if page_id in by_id]
         if completed:
             result["quality"] = checks(final_slides, theme, content.ratio)
-        if image_mode:
+        if image_mode and not full:
             result["layout_reviews"] = {key: unit["layout_review"] for key, unit in units.items()
                                         if "layout_review" in unit}
         with self.store.connection(write=True) as db:

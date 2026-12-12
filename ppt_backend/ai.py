@@ -23,13 +23,13 @@ from ppt_backend.models import Chart, ImagePlacement, Layout, Model, OutlinePage
 from ppt_backend.deck_skills import AUTHOR_GUIDANCE, CONSULTING_OUTLINE, CONSULTING_SLIDE, CONSULTING_STYLES
 from ppt_backend.opencode_go import GO_FALLBACK, GO_MODEL, GO_PROVIDER, collect_output, generate_go
 from ppt_backend.storage import Problem
-from ppt_backend.image_styles import style_direction
+from ppt_backend.image_styles import resolve_style, style_direction
 from ppt_backend import gorden
 from ppt_backend.models import ArtDirection, Composition, NativeCopy
 
 
 def author_guidance(project):
-    if project.generation_mode == "image":
+    if project.uses_storyboard():
         return ("Develop a story for a custom art-directed deck. Each visual should serve a specific point, such as a "
                 "photo of the mechanism, a set of samples, or one piece of evidence with a useful comparison. ")
     if project.template_id in gorden.catalog():
@@ -56,12 +56,29 @@ class OutlineResponse(Model):
     art_direction: ArtDirection | None = None
 
 
+class IllustratedOutlineItem(OutlineItem):
+    visual_plan: str = Field(min_length=8, max_length=240)
+
+
+class IllustratedOutline(OutlineResponse):
+    art_direction: ArtDirection
+    pages: list[IllustratedOutlineItem]
+
+
 class StoryboardItem(OutlineItem):
     composition: Composition
 
 
 class Storyboard(OutlineResponse):
     pages: list[StoryboardItem]
+
+
+def _unsupported_outcomes(response, brief):
+    """Catch claims of measured success when the brief only requested a validation plan."""
+    evidence = "\n".join([brief["topic"], brief["requirements"], *(s["excerpt"] for s in brief["sources"])])
+    outcomes = re.compile(r"超(?:出)?预期|创(?:历史)?新高|行业第一|销量翻番|大幅(?:增长|提升|下降)|遥遥领先|显著(?:提高|提升|下降|增长)")
+    return [page.title for page in response.pages
+            if any(term not in evidence for term in outcomes.findall(page.title))]
 
 
 class OutlineDetailResponse(Model):
@@ -236,8 +253,9 @@ def model_outline(project: ProjectContent, sources: list[dict], on_text=None) ->
         "depth": project.depth,
         "language": project.language,
         "pages": project.page_count,
-        "visual_style": style_direction(project.visual_style).model_dump()
-        if project.generation_mode == "image" and project.visual_style != "auto" else None,
+        "visual_style": (style_direction(resolve_style(project)).model_dump()
+                         if project.uses_storyboard() and not project.full_page_image else None),
+        "illustration": "full-page artwork" if project.full_page_image else project.illustration,
         "sources": [{"number": i, **{k: source[k] for k in ("title", "url", "date") if k in source},
                      "excerpt": source["text"][:620]} for i, source in enumerate(selected, 1)],
     }
@@ -245,7 +263,7 @@ def model_outline(project: ProjectContent, sources: list[dict], on_text=None) ->
         "You are a presentation strategist. Return pages and art_direction. Specify a deck-wide palette with "
         "a readable background/foreground pair and a distinctive accent suited to the subject. Use the supplied visual_style "
         "palette and design direction when present, including page-specific visual subjects that serve this style. "
-        + author_guidance(project) + CONSULTING_OUTLINE +
+        + author_guidance(project) + ("" if project.full_page_image else CONSULTING_OUTLINE) +
         "Write exactly the requested number of pages in the requested language. First page layout cover, "
         "last page summary (one-page deck: cover). Use informative, distinct titles. Each other page "
         "should advance the story with concrete, specific points: decisions, examples, actions, "
@@ -264,29 +282,57 @@ def model_outline(project: ProjectContent, sources: list[dict], on_text=None) ->
         "usually 2 or 3 points of one short sentence. Save detailed writing for the later slide stage."
     )
     schema = OutlineResponse
-    if project.generation_mode == "image":
+    if project.full_page_image:
+        schema = IllustratedOutline
+        instructions += (
+            " Design a completely original illustrated publication as a sequence of full-page compositions. "
+            "In art_direction.rationale, describe the unique medium, typographic voice, lighting, shared "
+            "visual motif and precise recurring subject features in under 150 characters. Derive this from "
+            "the brief. Vary each page with a visual idea specific to that content, such as a panorama, "
+            "detailed cutaway, annotated map, specimen study or magazine spread. In each visual_plan define "
+            "a concrete scene, scale and distinct viewpoint, what the viewer will learn from the picture, and "
+            "where text belongs within it. Tie each fact to a physical feature, route, object, or relationship. "
+            "Design a strong opening and a closing visual that answers it from a new perspective. "
+            "Preserve any supplied exact headlines, sequence and spelling. Keep other titles short."
+        )
+    elif project.uses_storyboard():
         schema = Storyboard
         instructions += (
             " Art-direct the whole deck. Select composition for each page before slide authors work in parallel. "
             "Use hero for the cover, sequence for evolution or processes, comparison for alternatives, matrix "
             "for dimensions, exhibit for sourced charts or tables, panorama for environments, feature for a "
             "single mechanism with a photo, ledger for action plans. Alternate visual scale and avoid repetitions. "
-            "Keep Chinese page titles under 27 characters, with clean, meaningful phrase boundaries."
+            "Give the cover a memorable, specific short subject (8–16 Chinese characters). Put the angle "
+            "in the subtitle, not a long two-part headline. For interior slides write compact claim titles "
+            "up to 22 Chinese characters. Avoid routine chapter titles, slashes, marketing slogans and "
+            "repeated sentence patterns. Choose the evidence first, then its visual form. Use the entire "
+            "source, retaining technical terms and units. Use a photo composition for a mechanism, object or "
+            "scene when illustration is enabled. For none, avoid panorama and feature. Use an exhibit for "
+            "dimensions that require a table. Never force charts for qualitative information. "
+            "Do not turn a proposed launch or a test plan into a claimed outcome, or a preference into "
+            "a forecast of repeat sales. Use the user's numeric series exactly once in an exhibit, with "
+            "an explicit source and a visible simulation label where applicable. Vary the title syntax."
         )
-    tokens = min(16000, max(4800, 260 * project.page_count + 1700))
+    tokens = min(16000, max(4800, (440 if project.full_page_image else 260) * project.page_count + 1700))
     try:
         response = model_json(schema, instructions, brief, tokens,on_text)
     except Problem as error:
         if error.payload["code"] not in {"model_invalid_output", "model_truncated"}:
             raise
         response = None
-    if response is None or len(response.pages) != project.page_count:
+    risky = _unsupported_outcomes(response, brief) if response and project.uses_storyboard() else []
+    if response is None or len(response.pages) != project.page_count or risky:
+        if risky:
+            instructions += (" Rewrite these unsupported claims as open questions or actions to verify: "
+                             + json.dumps(risky, ensure_ascii=False))
+        if hasattr(on_text, "restart"):
+            on_text.restart()
         response = model_json(schema, instructions +
                               " Use exactly two short points per page and close the complete JSON object. "
                               f"Count and return exactly {project.page_count} pages.", brief, tokens,on_text)
         if len(response.pages) != project.page_count:
             raise Problem(502, "model_page_count", f"AI 返回 {len(response.pages)} 页，所选页数为 {project.page_count} 页。")
-    project.art_direction = (style_direction(project.visual_style) if brief["visual_style"] else response.art_direction)
+    project.art_direction = (style_direction(resolve_style(project)) if brief["visual_style"] else response.art_direction)
     pages = []
     for index, item in enumerate(response.pages):
         refs, web = [], []
@@ -304,6 +350,7 @@ def model_outline(project: ProjectContent, sources: list[dict], on_text=None) ->
         elif project.page_count <= 8 and layout == "section":
             layout = "content"
         pages.append(OutlinePage(title=item.title, layout=layout, bullets=item.bullets,
+                                 visual_plan=getattr(item, "visual_plan", ""),
                                  composition=getattr(item, "composition", None),
                                  references=refs, web_references=web))
     return pages
@@ -435,7 +482,7 @@ def detail_outline_page(project: ProjectContent, plan: list[OutlinePage], index:
     refs = {(ref.asset_id, ref.locator) for ref in page.references}
     links = {ref.url for ref in page.web_references}
     evidence = [source for source in sources if (source.get("asset_id"), source.get("locator")) in refs
-                or source.get("url") in links]
+                or source.get("url") in links or not (source.get("url") or source.get("asset_id"))]
     brief = {
         "topic": project.topic or project.title, "language": project.language, "audience": project.audience,
         "requirements": project.requirements, "depth": project.depth, "position": index + 1,
@@ -443,13 +490,24 @@ def detail_outline_page(project: ProjectContent, plan: list[OutlinePage], index:
         "evidence": [{"source": s.get("title") or s.get("locator"), "url": s.get("url"),
                       "text": s["text"][:740]} for s in evidence[:6]],
     }
+    if project.full_page_image:
+        brief["art_direction"] = project.art_direction.model_dump() if project.art_direction else {}
+        brief["page"]["visual_plan"] = page.visual_plan
+        brief["other_compositions"] = [other.visual_plan for other in plan if page.id != other.id]
     result = model_json(
         OutlineDetailResponse,
-        author_guidance(project) +
+        author_guidance(project) + (
+            "Preserve and elaborate the planned artwork. Your visual_plan is a scene description for a full-page "
+            "illustrator. Be concrete about camera, material, lighting, object placement and lettering. "
+            "Do not turn the scene into a card layout, text boxes or a list. " if project.full_page_image else ""
+        ) +
         "Plan exactly one page in the requested language. Use its existing title and purpose within the story. "
         "Write 3–5 substantive outline points for content pages, giving mechanisms, contrasting options, "
         "specific examples or actions. Aim for 35–75 Chinese characters per point. Keep covers and dividers "
-        "shorter. Explain how sources support or limit the page. On a sourced claim use the original dates and "
+        "shorter. Write audience-ready statements in bullets and notes. Do not write slide directions, "
+        "本页, 这一页, 在下一页, 视觉上, or notes to the author. Put rendering decisions in visual_plan only. "
+        "Explain uncertainty in a natural way, and never imply access to records not supplied. "
+        "On a sourced claim use the original dates and "
         "definitions. Clearly label a hypothetical example or missing evidence. Provide a precise visual plan "
         "that names what a diagram, comparison, timeline, table or chart would show; use a numerical chart "
         "only when comparable figures are present. State what the audience can conclude or decide, and link "

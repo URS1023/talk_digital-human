@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import Field
 
 from ppt_backend.ai import model_json
+from ppt_backend.image_styles import HIGHLIGHTS, STYLES, resolve_style, style_font
 from ppt_backend.models import Chart, Composition, Model, OutlinePage, ProjectContent, Table, Template
 from ppt_backend.render import _contrast, _readable, _tint
 from ppt_backend.storage import Problem
@@ -96,6 +97,11 @@ class Direction:
     body: int
     photography: str
     with_photo: bool
+    style: str = "consulting"
+    page_number: int = 1
+    total_pages: int = 1
+    highlight: str = "#DBB167"
+    font: str = "Microsoft YaHei"
 
 
 # Type sizes are in PowerPoint points. Dark and light treatments share an accent.
@@ -106,14 +112,17 @@ _STYLES = {
     "cinematic": ("round", 38, 19, "高反差轮廓光、广告级产品摄影、深色空间"),
     "technology": ("round", 33, 18, "冷蓝环境光、精细结构和真实工业场景"),
     "education": ("round", 34, 19, "清晰亲切的课堂插画，明亮柔和、重点突出"),
-    "auto": ("round", 33, 18, "主题相关的纪实摄影，明确主体和清晰前后景"),
+    "executive": ("rect", 34, 18, "纪实摄影，城市航拍或产业现场，晨光、庄重、空间纵深，赤红与暖金点缀"),
+    "heritage": ("rect", 37, 19, "宣纸肌理，石青石绿矿物色，精细工笔与山水留白，朱砂点景，不加题字"),
+    "fresh": ("round", 35, 18, "自然侧逆光下的真实食品摄影，突出新鲜度和质感、微距细节与生长环境"),
 }
 
 
 def storyboard(project: ProjectContent, theme: Template, charts: dict, *, pages=None) -> dict[str, Direction]:
     """Direct the entire outline, including older drafts and manually added pages."""
     pages = pages if pages is not None else project.outline or project.slides
-    radius, headline, body, lighting = _STYLES[project.visual_style]
+    style = resolve_style(project)
+    radius, headline, body, lighting = _STYLES[style]
     dark, light = theme.foreground, theme.background
     if _contrast(light, "#FFFFFF") > _contrast(dark, "#FFFFFF"):
         light, dark = dark, light
@@ -143,20 +152,23 @@ def storyboard(project: ProjectContent, theme: Template, charts: dict, *, pages=
         elif layout in {"feature", "panorama"}:
             layout = "ledger" if previous[-1:] != ["ledger"] else "matrix"
         previous.append(layout)
-        night = layout in {"hero", "panorama"} or (
-            project.visual_style in {"technology", "cinematic"} and layout in {"sequence", "feature"})
+        night = ((layout in {"hero", "panorama"} and style not in {"education", "editorial", "heritage"})
+                 or (style in {"technology", "cinematic"} and layout in {"sequence", "feature", "matrix"})
+                 or (style == "industrial" and layout == "feature"))
         paper, ink = (dark, light) if night else (light, dark)
         accent = theme.accent
         if _contrast(accent, paper) < 4.6:
-            accent = _tint(accent, ink, .45)
+            accent = _tint(accent, ink, .55)
+        accent = _readable(accent, paper)
         result[page.id] = Direction(
             layout=layout, paper=paper, ink=ink, accent=accent,
             surface=_tint(ink, paper, .095 if night else .065),
-            strong=_tint(theme.accent, dark, .35), secondary=_readable(_tint(ink, paper, .8), paper),
+            strong=_tint(theme.accent, dark, .28 if night else .42),
+            secondary=_readable(_tint(ink, paper, .8), paper),
             radius=radius, headline=headline, body=body,
             with_photo=with_photo,
-            photography=lighting if project.visual_style != "auto" or not project.art_direction
-            else project.art_direction.rationale or lighting,
+            photography=lighting, style=style, highlight=HIGHLIGHTS[style], font=style_font(style),
+            page_number=index + 1, total_pages=len(pages),
         )
     return result
 
@@ -173,6 +185,7 @@ def write_page(project, page, position, direction, sources, verified_chart, inst
         "depth": project.depth, "requirements": project.requirements, "page_number": position,
         "story": [item.title for item in project.outline], "page": page.model_dump(include=set(OutlinePage.model_fields)),
         "composition": direction.layout, "photography": direction.photography, "with_photo": direction.with_photo,
+        "visual_style": STYLES[direction.style][:2],
         "evidence": evidence[:6], "verified_chart": verified_chart.model_dump() if verified_chart else None,
         "revision": instructions, "repair": correction,
     }
@@ -187,8 +200,11 @@ def write_page(project, page, position, direction, sources, verified_chart, inst
         "the specific topic in 4-10 Chinese characters, an insightful subtitle under 34 characters, and blocks. "
         "Do not repeat the title. No template instructions, invented metrics, unsupported numbers, source "
         "disclaimers, placeholders, page numbers or Markdown in the visible copy. Write concrete, technically "
-        "correct examples. Emphasize just one critical block. Each heading 3-9 Chinese characters, each body "
-        "24-45 Chinese characters, English aim for 12-18 words. "
+        "correct examples, using names of objects, specific actions and observable consequences. Use a short "
+        "noun phrase for each heading. Keep all headings grammatically parallel. For a manufacturing audience "
+        "name the product, equipment, failure mode or operational decision. Avoid repetitive sentence openings "
+        "and slogans such as 赋能, 闭环, 抓手, 重塑 and 破局. Emphasize just one critical block. "
+        "Each heading 3-7 Chinese characters, each body 24-42 Chinese characters, English aim for 12-18 words. "
         "hero: give a compelling subtitle, no blocks, concise takeaway. sequence: ONLY the actual stages in "
         "sequence, one block per stage; no extra block for conclusions or caveats. "
         "matrix: 4 facets. comparison: one block per alternative using the same evaluation criteria, "
@@ -198,7 +214,8 @@ def write_page(project, page, position, direction, sources, verified_chart, inst
         "feature, panorama or ledger: 3 substantive blocks. exhibit: use a table of 2-4 columns and 2-5 rows "
         "with short cells, or a numeric chart only with comparable supplied values. Provide 1-2 findings as "
         "blocks. When a verified chart is supplied leave both chart and table null. "
-        "Write a concrete concluding action under 38 Chinese characters for takeaway. "
+        "Do not repeat the title or subtitle in takeaway. Summarize a concrete decision or constraint in "
+        "under 30 Chinese characters. For hero, leave takeaway empty unless there is a useful date or scope. "
         "When with_photo is true supply a specific photo_subject, its framing side and photo_share "
         "as a percentage. For other compositions leave photo_subject empty. "
         "Set photo_action to keep unless the user explicitly asks to replace the photograph in revision. "
@@ -213,6 +230,11 @@ def write_page(project, page, position, direction, sources, verified_chart, inst
         "characters. Speak to the audience directly. Exclude slide instructions such as 本页、上一页、"
         "向管理层强调 and avoid discussing how the slides or sources were prepared. Respect the user's edits "
         "and use the supplied repair notes when present."
+        " The approved brief and the actual sources take precedence over unsupported outline statements. "
+        "A pilot, rollout, launch or repeat purchase objective is a plan. Never report results not supplied. "
+        "If an exhibit is requested and the brief provides a numeric series, return it as a native chart with "
+        "exact values, matching unit and category order, preserving simulation labels. Do not repeat the "
+        "chart on other pages unless specifically requested."
     )
     story = model_json(PageStory, prompt, brief, 3500, stream)
     if not direction.with_photo:
@@ -223,6 +245,11 @@ def write_page(project, page, position, direction, sources, verified_chart, inst
     if verified_chart:
         story.chart, story.table = verified_chart, None
     elif story.table and story.chart:
+        story.chart = None
+    elif (story.chart and direction.layout != "exhibit" and story.blocks and not instructions
+          and any(s.id != page.id and s.composition == "exhibit" for s in project.outline)):
+        # The chart has a designated slide. Parallel authors sometimes echo the
+        # same data series in a closing action plan or in the introductory page.
         story.chart = None
     _check_figures(story, [project.topic, project.requirements, project.source_text, instructions,
                            *evidence[:6]], verified_chart)

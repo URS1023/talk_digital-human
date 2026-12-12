@@ -88,33 +88,37 @@ async () => {
             line = '';
             ink = null;
         };
-        for (const char of node.textContent) {
-            const start = offset;
-            offset += char.length;
-            if (char === '\n') {
-                finishLine();
-                continue;
-            }
-            range.setStart(node.firstChild, start);
-            range.setEnd(node.firstChild, offset);
-            const glyph = range.getBoundingClientRect();
-            if (glyph.height && lineTop !== null && Math.abs(glyph.top - lineTop) > font * 0.55) {
-                finishLine();
-            }
-            line += char;
-            if (glyph.height) lineTop ??= glyph.top;
-            if (!char.trim() || !glyph.width) continue;
-            // Range includes font ascent/descent padding (e.g. a 42px CJK font
-            // can yield a 55px selection). Test the em box for visual collisions.
-            const padding = Math.max(0, (glyph.height - font) / 2);
-            const top = glyph.top + padding, bottom = glyph.bottom - padding;
-            if (!ink) {
-                ink = {id, left: glyph.left, top, right: glyph.right, bottom};
-            } else {
-                ink.left = Math.min(ink.left, glyph.left);
-                ink.top = Math.min(ink.top, top);
-                ink.right = Math.max(ink.right, glyph.right);
-                ink.bottom = Math.max(ink.bottom, bottom);
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        for (let part = walker.nextNode(); part; part = walker.nextNode()) {
+            offset = 0;
+            for (const char of part.data) {
+                const start = offset;
+                offset += char.length;
+                if (char === '\n') {
+                    finishLine();
+                    continue;
+                }
+                range.setStart(part, start);
+                range.setEnd(part, offset);
+                const glyph = range.getBoundingClientRect();
+                if (glyph.height && lineTop !== null && Math.abs(glyph.top - lineTop) > font * 0.55) {
+                    finishLine();
+                }
+                line += char;
+                if (glyph.height) lineTop ??= glyph.top;
+                if (!char.trim() || !glyph.width) continue;
+                // Range includes font ascent/descent padding (e.g. a 42px CJK font
+                // can yield a 55px selection). Test the em box for visual collisions.
+                const padding = Math.max(0, (glyph.height - font) / 2);
+                const top = glyph.top + padding, bottom = glyph.bottom - padding;
+                if (!ink) {
+                    ink = {id, left: glyph.left, top, right: glyph.right, bottom};
+                } else {
+                    ink.left = Math.min(ink.left, glyph.left);
+                    ink.top = Math.min(ink.top, top);
+                    ink.right = Math.max(ink.right, glyph.right);
+                    ink.bottom = Math.max(ink.bottom, bottom);
+                }
             }
         }
         finishLine();

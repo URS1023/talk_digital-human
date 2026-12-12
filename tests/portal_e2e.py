@@ -34,7 +34,7 @@ def build_visual_source(output, illustration):
 
 
 def run(base, executable, output, token_file, model=None, api_url=None, skill_theme=False, illustration=None,
-        no_template=False):
+        no_template=False, generation_mode=False):
     output.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as w:
         browser = w.chromium.launch(executable_path=executable)
@@ -86,9 +86,25 @@ def run(base, executable, output, token_file, model=None, api_url=None, skill_th
         field.press("Enter")
         expect(p.get_by_text("交付验收行动表", exact=True)).to_be_visible()
         if model: assert p.evaluate("window.__seenLive.outline")>0, "missing in-place outline"
+        if skill_theme or generation_mode:
+            p.get_by_role("button", name=re.compile("^生成方式")).click()
+            library = p.get_by_role("dialog", name="生成方式与样板")
+            layers = library.get_by_role("radio", name="分层可编辑")
+            expect(layers).to_be_checked()
+            library.get_by_role("radio", name="整页生图").check()
+            expect(library.get_by_text("配图数量", exact=True)).not_to_be_visible()
+            library.get_by_role("button", name="查看内页").click()
+            zoom = p.get_by_role("dialog", name="整页生图预览")
+            page = zoom.get_by_role("img")
+            expect(page).to_have_attribute("alt", "潮汐夜车内页")
+            expect(page).to_have_js_property("complete", True)
+            assert page.evaluate("image => image.naturalWidth") > 0
+            zoom.get_by_role("button", name="封面", exact=True).click()
+            expect(page).to_have_attribute("alt", "潮汐夜车封面")
+            zoom.get_by_role("button", name="关闭预览").click()
+            layers.check()
         if skill_theme:
-            p.get_by_role("button",name="选择样板（可选）").click()
-            library = p.get_by_role("dialog",name="Gorden 原生样板")
+            library.get_by_role("button", name="Gorden 原生样板").click()
             cards = library.get_by_role("button",name=re.compile("^选择"))
             expect(cards).to_have_count(19)
             library.get_by_label("显示简约类").check()
@@ -98,13 +114,20 @@ def run(base, executable, output, token_file, model=None, api_url=None, skill_th
             expect(chosen.locator("img")).to_have_js_property("complete",True)
             assert chosen.locator("img").evaluate("img => img.naturalWidth") > 0
             chosen.click()
+        elif generation_mode:
+            library.get_by_label("少图", exact=True).check()
+            library.get_by_role("button", name="确认选择").click()
+            expect(p.get_by_role("button", name="生成方式 · 分层可编辑")).to_be_visible()
         choose.click()
         notes=p.get_by_placeholder("输入您的演讲稿...")
         p.wait_for_url(re.compile(r"/pptGenView\?id="),wait_until="commit",timeout=90000)
-        if no_template:
+        if no_template or generation_mode:
             project_id = parse_qs(p.url.rsplit("?",1)[-1])["id"][0]
             project = context.request.get(f"{api_url}/api/v1/projects/{project_id}", headers=auth).json()
             assert project["template_id"] == "auto", project["template_id"]
+            if generation_mode:
+                assert project["visual_style"] == "auto" and project["illustration"] == "few"
+                assert not project["full_page_image"]
         if model:
             project_id = parse_qs(p.url.rsplit("?",1)[-1])["id"][0]
             deadline = time.monotonic() + 580
@@ -223,10 +246,12 @@ if __name__=="__main__":
     parser.add_argument("--output",type=Path,default=Path(".ppt-backend-data/前端验收"))
     parser.add_argument("--token-file", type=Path, default=Path(".ppt-backend-data/local-token.txt"))
     parser.add_argument("--model", help="Require this real model for both authoring stages.")
-    parser.add_argument("--skill-theme", action="store_true", help="Verify a new skill theme and recipe.")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--skill-theme", action="store_true", help="Verify a new skill theme and recipe.")
+    modes.add_argument("--generation-mode", action="store_true", help="Inspect full-page images and switch back to editable layers.")
     parser.add_argument("--api-url")
     parser.add_argument("--illustration", type=Path, help="Exercise native charts and DOCX image extraction.")
-    parser.add_argument("--no-template", action="store_true", help="Keep automatic layout and click Generate directly.")
+    modes.add_argument("--no-template", action="store_true", help="Keep automatic layout and click Generate directly.")
     args=parser.parse_args()
     run(args.base_url, args.browser, args.output, args.token_file, args.model, args.api_url,
-        args.skill_theme, args.illustration, args.no_template)
+        args.skill_theme, args.illustration, args.no_template, args.generation_mode)
