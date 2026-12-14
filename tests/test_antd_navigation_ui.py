@@ -238,8 +238,8 @@ def test_navigation_reuses_shell_across_all_main_pages(ui_page, width, height):
     page.evaluate(
         "() => {window.navHeader=document.querySelector('.app-header');window.navMarker='same-document';}"
     )
-    expect(page.locator(".app-brand:visible")).to_have_text("LandPPT")
-    expect(page.locator(".sidebar-wordmark")).to_have_text("LandPPT")
+    expect(page.locator(".app-brand:visible")).to_have_text("云智课件")
+    expect(page.locator(".sidebar-wordmark")).to_have_text("云智课件")
     for path in PATHS:
         open_navigation(page, path)
         assert page.evaluate(

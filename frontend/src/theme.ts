@@ -5,17 +5,16 @@ const storageKey = 'landppt-theme';
 
 // static/js/shared/theme-init.js sets the attribute before paint; React keeps it in sync.
 export function currentAppearance(): Appearance {
-  return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 }
 
 export function applyAppearance(mode: Appearance) {
-  if (mode === 'light') document.documentElement.dataset.theme = 'light';
-  else delete document.documentElement.dataset.theme;
+  document.documentElement.dataset.theme = mode;
   try { localStorage.setItem(storageKey, mode); } catch { /* Keep the in-page choice only. */ }
 }
 
 export function storedAppearance(value: string | null): Appearance {
-  return value === 'light' ? 'light' : 'dark';
+  return value === 'dark' ? 'dark' : 'light';
 }
 
 export const appearanceStorageKey = storageKey;
@@ -24,33 +23,96 @@ export const appearanceStorageKey = storageKey;
 export function buildTheme(mode: Appearance = currentAppearance()): ThemeConfig {
   const palette = getComputedStyle(document.documentElement);
   const color = (name: string) => palette.getPropertyValue(`--lp-${name}`).trim();
+  const primary = color('primary') || (mode === 'dark' ? '#818cf8' : '#6366f1');
   return {
     algorithm: mode === 'light' ? theme.defaultAlgorithm : theme.darkAlgorithm,
     cssVar: { key: 'landppt' },
     token: {
-      colorPrimary: color('primary'), colorInfo: color('info'), colorLink: color('text'),
-      colorSuccess: color('success'), colorWarning: color('accent'), colorError: color('danger'),
-      colorSuccessBg: color('success-bg'), colorWarningBg: color('accent-bg'), colorErrorBg: color('danger-bg'), colorInfoBg: color('info-bg'),
-      colorText: color('text'), colorTextSecondary: color('secondary'), colorTextTertiary: color('muted'),
-      colorTextPlaceholder: color('muted'), colorTextDisabled: color('disabled'),
-      colorBgLayout: color('bg'), colorBgContainer: color('surface'), colorBgElevated: color('elevated'),
-      colorBorder: color('border'), colorBorderSecondary: color('border'), colorBgMask: color('mask'),
-      colorTextLightSolid: color('on-primary'),
-      // One compact control scale (32/26px) across app pages, the workspace and the editor toolbar.
-      fontSize: 14, borderRadius: 10, borderRadiusLG: 16, controlHeight: 32, controlHeightSM: 26, controlHeightLG: 40, motion: false,
+      colorPrimary: primary,
+      colorInfo: color('info') || '#4b67ff',
+      colorLink: color('info') || '#4b67ff',
+      colorSuccess: color('success') || '#16a34a',
+      colorWarning: color('accent') || '#d97706',
+      colorError: color('danger') || '#d03050',
+      colorSuccessBg: color('success-bg'),
+      colorWarningBg: color('accent-bg'),
+      colorErrorBg: color('danger-bg'),
+      colorInfoBg: color('info-bg'),
+      colorText: color('text'),
+      colorTextSecondary: color('secondary'),
+      colorTextTertiary: color('muted'),
+      colorTextPlaceholder: color('muted'),
+      colorTextDisabled: color('disabled'),
+      colorBgLayout: color('bg'),
+      colorBgContainer: color('surface'),
+      colorBgElevated: color('elevated'),
+      colorBorder: color('border'),
+      colorBorderSecondary: color('border'),
+      colorBgMask: color('mask'),
+      colorTextLightSolid: color('on-primary') || '#ffffff',
+      fontSize: 14,
+      borderRadius: 10,
+      borderRadiusLG: 16,
+      controlHeight: 34,
+      controlHeightSM: 28,
+      controlHeightLG: 40,
+      motion: false,
       fontFamily: palette.getPropertyValue('--lp-font').trim(),
-      boxShadow: 'none', boxShadowSecondary: 'none',
+      boxShadow: '0 2px 8px rgba(0, 35, 255, 0.06)',
+      boxShadowSecondary: '0 10px 30px rgba(15, 23, 42, 0.08)',
     },
     components: {
-      Button: { fontWeight: 500, borderRadius: 999, contentFontSize: 13, paddingInline: 14, paddingInlineSM: 10, primaryColor: color('on-primary'), primaryShadow: 'none', defaultShadow: 'none', defaultHoverBg: color('hover'), defaultHoverBorderColor: color('border-strong'), colorPrimary: color('primary'), colorPrimaryHover: color('text'), colorPrimaryActive: color('secondary') },
-      Card: { borderRadiusLG: 16, headerBg: 'transparent', headerHeight: 44, headerHeightSM: 36, bodyPadding: 16, headerPadding: 16, headerFontSize: 14 },
-      Input: { colorBgContainer: color('elevated'), activeShadow: 'none', activeBorderColor: color('border-strong'), hoverBorderColor: color('border-strong') },
-      Select: { optionSelectedBg: color('hover'), optionSelectedColor: color('text'), optionActiveBg: color('hover'), controlItemBgActiveHover: color('border'), activeBorderColor: color('border-strong'), activeOutlineColor: 'transparent' },
-      Segmented: { trackBg: color('bg'), itemSelectedBg: color('hover'), itemSelectedColor: color('text') },
-      Tabs: { horizontalItemGutter: 20, horizontalItemPadding: '8px 0', titleFontSize: 13 },
+      Button: {
+        fontWeight: 600,
+        borderRadius: 12,
+        contentFontSize: 13,
+        paddingInline: 14,
+        paddingInlineSM: 10,
+        primaryColor: '#ffffff',
+        primaryShadow: '0 4px 14px rgba(99, 102, 241, 0.28)',
+        defaultShadow: 'none',
+        defaultHoverBg: color('hover'),
+        defaultHoverBorderColor: primary,
+        colorPrimary: primary,
+        colorPrimaryHover: mode === 'dark' ? '#6366f1' : '#4f46e5',
+        colorPrimaryActive: '#4338ca',
+      },
+      Card: {
+        borderRadiusLG: 16,
+        headerBg: 'transparent',
+        headerHeight: 46,
+        headerHeightSM: 38,
+        bodyPadding: 18,
+        headerPadding: 18,
+        headerFontSize: 15,
+      },
+      Input: {
+        colorBgContainer: color('surface'),
+        activeShadow: '0 0 0 3px rgba(99, 102, 241, 0.14)',
+        activeBorderColor: primary,
+        hoverBorderColor: color('border-strong'),
+      },
+      Select: {
+        optionSelectedBg: color('hover'),
+        optionSelectedColor: color('text'),
+        optionActiveBg: color('hover'),
+        controlItemBgActiveHover: color('border'),
+        activeBorderColor: primary,
+        activeOutlineColor: 'rgba(99, 102, 241, 0.14)',
+      },
+      Segmented: {
+        trackBg: color('hover'),
+        itemSelectedBg: color('surface'),
+        itemSelectedColor: primary,
+      },
+      Tabs: {
+        horizontalItemGutter: 22,
+        horizontalItemPadding: '10px 0',
+        titleFontSize: 14,
+      },
       Modal: { contentBg: color('surface'), headerBg: color('surface') },
       Drawer: { colorBgElevated: color('surface') },
-      Tooltip: { colorBgSpotlight: color('hover'), colorTextLightSolid: color('text') },
+      Tooltip: { colorBgSpotlight: color('surface'), colorTextLightSolid: color('text') },
     },
   };
 }

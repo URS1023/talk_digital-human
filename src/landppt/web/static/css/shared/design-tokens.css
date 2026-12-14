@@ -1,36 +1,39 @@
-/* Shared by React and native controls; slide documents own their palette. */
-:root {
-  color-scheme: dark;
-  --lp-bg: #0b0b0c;
-  --lp-surface: #161618;
-  --lp-elevated: #1f1f22;
-  --lp-hover: #26262a;
-  --lp-border: #2a2a2e;
-  --lp-border-strong: #55555e;
-  --lp-divider: #ffffff0f;
-  --lp-text: #ececee;
-  --lp-secondary: #a1a1aa;
-  --lp-muted: #96969f;
-  --lp-disabled: #676770;
-  --lp-primary: #f5f5f5;
-  --lp-on-primary: #0b0b0c;
-  --lp-accent: #f5c518;
-  --lp-accent-bg: #332c16;
-  --lp-success: #64cc7b;
-  --lp-success-bg: #172b1e;
-  --lp-danger: #ff7b75;
-  --lp-danger-bg: #351c1f;
-  --lp-info: #a8bfdc;
-  --lp-info-bg: #1b2532;
-  --lp-mask: #000000b3;
+/* Shared by React and native controls; slide documents own their palette.
+ * Luminous Glass AI Workspace — Light default + Dark mode parity.
+ */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --lp-bg: #f3f4fb;
+  --lp-surface: #ffffff;
+  --lp-elevated: #f7f7ff;
+  --lp-hover: #edeef7;
+  --lp-border: #e3e5f1;
+  --lp-border-strong: #c7d2fe;
+  --lp-divider: rgba(99, 102, 241, 0.1);
+  --lp-text: #1f2937;
+  --lp-secondary: #606983;
+  --lp-muted: #7e88a1;
+  --lp-disabled: #9ca3af;
+  --lp-primary: #6366f1;
+  --lp-on-primary: #ffffff;
+  --lp-accent: #d97706;
+  --lp-accent-bg: #fff7ed;
+  --lp-success: #16a34a;
+  --lp-success-bg: #dcfce7;
+  --lp-danger: #d03050;
+  --lp-danger-bg: #fff1f2;
+  --lp-info: #4b67ff;
+  --lp-info-bg: #eef2ff;
+  --lp-mask: rgba(20, 27, 59, 0.45);
   --lp-canvas: #ffffff;
   --lp-canvas-ink: #111111;
-  --lp-overlay: #00000033;
+  --lp-overlay: rgba(20, 27, 59, 0.14);
   --lp-radius-panel: 16px;
   --lp-radius-card: 12px;
   --lp-radius-control: 10px;
-  --lp-sidebar-width: 240px;
-  --lp-font: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --lp-sidebar-width: 244px;
+  --lp-font: "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --surface: var(--lp-surface);
   --surface-elevated: var(--lp-elevated);
   --surface-subtle: var(--lp-elevated);
@@ -46,30 +49,31 @@
   --border-radius-md: var(--lp-radius-control);
 }
 
-/* Neutral white light appearance, applied before first paint by theme-init.js. */
-:root[data-theme="light"] {
-  color-scheme: light;
-  --lp-bg: #ffffff;
-  --lp-surface: #ffffff;
-  --lp-elevated: #f5f5f5;
-  --lp-hover: #ededed;
-  --lp-border: #dedede;
-  --lp-border-strong: #767676;
-  --lp-divider: #00000014;
-  --lp-text: #242424;
-  --lp-secondary: #525252;
-  --lp-muted: #666666;
-  --lp-disabled: #a3a3a3;
-  --lp-primary: #111111;
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --lp-bg: #0b1120;
+  --lp-surface: #1e293b;
+  --lp-elevated: #192236;
+  --lp-hover: rgba(99, 102, 241, 0.22);
+  --lp-border: #334155;
+  --lp-border-strong: #64748b;
+  --lp-divider: rgba(255, 255, 255, 0.08);
+  --lp-text: #f1f5f9;
+  --lp-secondary: #cbd5e1;
+  --lp-muted: #94a3b8;
+  --lp-disabled: #64748b;
+  --lp-primary: #818cf8;
   --lp-on-primary: #ffffff;
-  --lp-accent: #87560a;
-  --lp-accent-bg: #f8e8c8;
-  --lp-success: #2e6a39;
-  --lp-success-bg: #e6f0df;
-  --lp-danger: #a4311e;
-  --lp-danger-bg: #fbe6df;
-  --lp-info: #3b5b82;
-  --lp-info-bg: #e7edf4;
-  --lp-mask: #00000073;
-  --lp-overlay: #00000024;
+  --lp-accent: #fbbf24;
+  --lp-accent-bg: rgba(217, 119, 6, 0.2);
+  --lp-success: #4ade80;
+  --lp-success-bg: rgba(22, 163, 74, 0.2);
+  --lp-danger: #fb7185;
+  --lp-danger-bg: rgba(225, 29, 72, 0.2);
+  --lp-info: #93c5fd;
+  --lp-info-bg: rgba(59, 130, 246, 0.2);
+  --lp-mask: rgba(2, 6, 23, 0.65);
+  --lp-canvas: #ffffff;
+  --lp-canvas-ink: #111111;
+  --lp-overlay: rgba(0, 0, 0, 0.35);
 }

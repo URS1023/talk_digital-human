@@ -1,9 +1,12 @@
-/** Geometric LP monogram; the P counter doubles as a presentation play mark. */
+/** Luminous Glass brand emblem for 云智课件 (LuminaCourse). */
 export function BrandSymbol() {
-  return <span className="brand-symbol" aria-hidden="true">
-    <svg viewBox="0 0 26 26" fill="currentColor" focusable="false">
-      <path d="M3 4h4v13h4l-2 5H3V4Z" />
-      <path fillRule="evenodd" clipRule="evenodd" d="M12 4h5.5a6 6 0 0 1 0 12H16v6h-4V4Zm4 4v4l4-2-4-2Z" />
-    </svg>
-  </span>;
+  return (
+    <span className="brand-symbol ac-brand-emblem" aria-hidden="true">
+      <svg viewBox="0 0 28 28" fill="none" focusable="false">
+        <rect x="3" y="4" width="22" height="15" rx="4" stroke="currentColor" strokeWidth="2.3" />
+        <path d="M9 23.5h10M14 19v4.5" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" />
+        <path d="M11.5 9.2l5.8 2.8-5.8 2.8V9.2Z" fill="currentColor" />
+      </svg>
+    </span>
+  );
 }

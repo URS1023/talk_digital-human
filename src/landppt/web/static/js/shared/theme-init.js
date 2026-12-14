@@ -1,7 +1,10 @@
 (() => {
     'use strict';
-    // Apply the saved light appearance before first paint.
+    // Default to Luminous Glass light appearance; honor explicit dark choice before first paint.
     try {
-        if (localStorage.getItem('landppt-theme') === 'light') document.documentElement.dataset.theme = 'light';
-    } catch (error) { /* Storage may be unavailable; keep the default. */ }
+        const saved = localStorage.getItem('landppt-theme');
+        document.documentElement.dataset.theme = saved === 'dark' ? 'dark' : 'light';
+    } catch (error) {
+        document.documentElement.dataset.theme = 'light';
+    }
 })();

@@ -1,0 +1,471 @@
+/* ==========================================================================
+   云智课件 (LuminaCourse) — Luminous Glass AI Workspace Design System
+   Derived from ai-courseware-frontend tokens, signature components & motion
+   ========================================================================== */
+
+:root,
+:root[data-theme="light"] {
+  --ac-primary: #6366f1;
+  --ac-primary-strong: #4f46e5;
+  --ac-primary-link: #4b67ff;
+  --ac-primary-soft: #eef2ff;
+  --ac-primary-tint: #efedfc;
+  --ac-primary-border: rgba(99, 102, 241, 0.22);
+
+  --ac-ai-gradient: linear-gradient(135deg, #3b82f6 0%, #a855f7 100%);
+  --ac-ai-gradient-vivid: linear-gradient(90deg, #3777ff 0%, #8237ff 100%);
+  --ac-ai-gradient-indigo: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+  --ac-ai-gradient-bar: linear-gradient(90deg, #3b82f6 0%, #6366f1 50%, #8b5cf6 100%);
+
+  --ac-bg-shell: linear-gradient(135deg, #eae8ff70 0%, #d8e6fc75 50%, #eef2ff99 100%);
+  --ac-bg-page: #f3f4fb;
+  --ac-bg-editor: #f0f2f5;
+  --ac-bg-surface: #ffffff;
+  --ac-bg-surface-glass: rgba(255, 255, 255, 0.9);
+  --ac-bg-surface-subtle: #f7f7ff;
+  --ac-bg-dot-stage: radial-gradient(#bfc2e0 0.8px, transparent 0.8px) 0 0 / 18px 18px, #f4f4fb;
+  --ac-bg-prompt: linear-gradient(145deg, #f0f4ff 0%, #faf5ff 60%, #ffffff 100%);
+
+  --ac-ink-heading: #505597;
+  --ac-ink-primary: #1f2937;
+  --ac-ink-strong: #212121;
+  --ac-ink-nav-active: #343d54;
+  --ac-ink-secondary: #606983;
+  --ac-ink-muted: #7e88a1;
+  --ac-ink-subtle: #86898f;
+  --ac-ink-faint: #9ca3af;
+
+  --ac-border-subtle: rgba(0, 0, 0, 0.06);
+  --ac-border-lavender: #e3e5f1;
+  --ac-border-dashed: #c7d2fecc;
+  --ac-border-focus: #818cf8;
+  --ac-nav-active-bg: #edeef7;
+
+  --ac-hero-video-bg: linear-gradient(137deg, #4b88ff 0%, #81b8ff 100%);
+  --ac-hero-video-cta-ink: #4e8bff;
+  --ac-hero-ppt-bg: linear-gradient(135deg, #fa7358 0%, #fcc98b 100%);
+  --ac-hero-ppt-cta-ink: #f97559;
+  --ac-hero-avatar-bg: linear-gradient(136deg, #695cff 0%, #e0b4ff 100%);
+  --ac-hero-avatar-cta-ink: #776bff;
+
+  --ac-pastel-indigo: linear-gradient(135deg, #eef1ff 0%, #f7f2ff 48%, #e9f4ff 100%);
+  --ac-pastel-blush: linear-gradient(145deg, #fff1ee 0%, #ffe6e0 100%);
+  --ac-pastel-violet: linear-gradient(145deg, #f6efff 0%, #eae0ff 100%);
+  --ac-pastel-sky: linear-gradient(145deg, #eef7ff 0%, #dfeeff 100%);
+  --ac-pastel-azure: linear-gradient(145deg, #edf4ff 0%, #d8e9ff 100%);
+  --ac-pastel-cream: linear-gradient(145deg, #fff8eb 0%, #ffedd2 100%);
+  --ac-pastel-mint: linear-gradient(145deg, #ebfdf6 0%, #d7f8eb 100%);
+
+  --ac-badge-new-bg: linear-gradient(-46.19deg, #ff7878 0%, #ff3232 100%);
+  --ac-badge-hot-bg: linear-gradient(-46deg, #ffb057 0%, #ff6a1a 100%);
+
+  --ac-credits-bg: #dfe9fd;
+  --ac-credits-border: #bdd3fe;
+  --ac-vip-bg: linear-gradient(87deg, #ffeab8 0%, #ffd485 100%);
+  --ac-vip-ink: #b56918;
+  --ac-dock-trigger-bg: linear-gradient(to bottom, #6981ffcc, #a06ffbcc);
+  --ac-dock-hover-ink: #967bff;
+
+  --ac-blob-blue: rgba(185, 215, 255, 0.45);
+  --ac-blob-pink: rgba(255, 205, 225, 0.38);
+  --ac-blob-purple: rgba(210, 220, 255, 0.45);
+  --ac-glass-ring-start: rgba(255, 255, 255, 0.25);
+  --ac-glass-ring-border: #ffffff;
+  --ac-glass-ring-shadow-out: rgba(0, 0, 0, 0.03);
+  --ac-glass-ring-shadow-in: rgba(255, 255, 255, 0.8);
+
+  --ac-shadow-section: 0 2px 10px rgba(0, 35, 255, 0.06), 0 -4px 10px rgba(255, 255, 255, 0.55);
+  --ac-shadow-soft: 0 10px 40px -10px rgba(0, 0, 0, 0.08), 0 0 10px rgba(0, 0, 0, 0.03);
+  --ac-shadow-card: 0 14px 32px rgba(15, 23, 42, 0.045), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --ac-shadow-card-hover: 0 0 24px rgba(99, 102, 241, 0.14), 0 18px 34px rgba(99, 102, 241, 0.1), 0 8px 18px rgba(15, 23, 42, 0.06);
+  --ac-shadow-cta: 0 6px 16px rgba(99, 102, 241, 0.35);
+}
+
+:root[data-theme="dark"] {
+  --ac-primary: #818cf8;
+  --ac-primary-strong: #6366f1;
+  --ac-primary-link: #93c5fd;
+  --ac-primary-soft: rgba(99, 102, 241, 0.18);
+  --ac-primary-tint: rgba(99, 102, 241, 0.14);
+  --ac-primary-border: rgba(129, 140, 248, 0.32);
+
+  --ac-bg-shell: linear-gradient(145deg, #0b1120 0%, #0f172a 48%, #150f24 100%);
+  --ac-bg-page: #0b1120;
+  --ac-bg-editor: #0f172a;
+  --ac-bg-surface: #1e293b;
+  --ac-bg-surface-glass: rgba(30, 41, 59, 0.88);
+  --ac-bg-surface-subtle: #192236;
+  --ac-bg-dot-stage: radial-gradient(rgba(255, 255, 255, 0.08) 0.8px, transparent 0.8px) 0 0 / 18px 18px, #0f172a;
+  --ac-bg-prompt: linear-gradient(145deg, #1e2a4a 0%, #1e293b 60%, #192035 100%);
+
+  --ac-ink-heading: #e0e7ff;
+  --ac-ink-primary: #f1f5f9;
+  --ac-ink-strong: #ffffff;
+  --ac-ink-nav-active: #ffffff;
+  --ac-ink-secondary: #cbd5e1;
+  --ac-ink-muted: #94a3b8;
+  --ac-ink-subtle: #94a3b8;
+  --ac-ink-faint: #64748b;
+
+  --ac-border-subtle: rgba(255, 255, 255, 0.08);
+  --ac-border-lavender: rgba(148, 163, 184, 0.22);
+  --ac-border-dashed: rgba(129, 140, 248, 0.42);
+  --ac-nav-active-bg: rgba(99, 102, 241, 0.24);
+
+  --ac-pastel-indigo: linear-gradient(135deg, #1e2444 0%, #262146 50%, #1b2a44 100%);
+  --ac-pastel-blush: linear-gradient(145deg, #351f26 0%, #2d1b24 100%);
+  --ac-pastel-violet: linear-gradient(145deg, #271e3f 0%, #221a39 100%);
+  --ac-pastel-sky: linear-gradient(145deg, #182b44 0%, #16263c 100%);
+  --ac-pastel-azure: linear-gradient(145deg, #1b2848 0%, #17233f 100%);
+  --ac-pastel-cream: linear-gradient(145deg, #332719 0%, #2b2116 100%);
+  --ac-pastel-mint: linear-gradient(145deg, #14332b 0%, #122b24 100%);
+
+  --ac-credits-bg: rgba(59, 130, 246, 0.22);
+  --ac-credits-border: rgba(96, 165, 250, 0.36);
+
+  --ac-blob-blue: rgba(59, 130, 246, 0.24);
+  --ac-blob-pink: rgba(168, 85, 247, 0.2);
+  --ac-blob-purple: rgba(124, 58, 237, 0.24);
+  --ac-glass-ring-start: rgba(255, 255, 255, 0.03);
+  --ac-glass-ring-border: rgba(255, 255, 255, 0.1);
+  --ac-glass-ring-shadow-out: rgba(0, 0, 0, 0.25);
+  --ac-glass-ring-shadow-in: rgba(255, 255, 255, 0.04);
+
+  --ac-shadow-section: 0 8px 28px rgba(0, 0, 0, 0.35);
+  --ac-shadow-soft: 0 4px 24px -4px rgba(0, 0, 0, 0.45);
+  --ac-shadow-card: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* ==========================================================================
+   Six Keyframe Animation Families
+   ========================================================================== */
+@keyframes acBlobDrift1 { 0% { transform: translate(0, 0) scale(1); } 100% { transform: translate(3vw, -2vh) scale(1.05); } }
+@keyframes acBlobDrift2 { 0% { transform: translate(0, 0) scale(1); } 100% { transform: translate(-2vw, 3vh) scale(1.05); } }
+@keyframes acGlassRingFloatLeft { 0% { transform: scale(0.92) translate(0, 0); } 100% { transform: scale(1.08) translate(1vw, 2vh); } }
+@keyframes acGlassRingFloatRight { 0% { transform: scale(0.92) translate(0, 0); } 100% { transform: scale(1.08) translate(-1.5vw, -1vh); } }
+@keyframes acFloatDeck { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes acShuffle1 { 0%, 100% { transform: scale(0.92) translateY(-6px) translateX(0); } 50% { transform: scale(0.92) translateY(-3px) translateX(3px); } }
+@keyframes acShuffle2 { 0%, 100% { transform: scale(0.84) translateY(-12px) translateX(0); } 50% { transform: scale(0.84) translateY(-15px) translateX(-3px); } }
+@keyframes acShimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(120%); } }
+@keyframes acCaretBlink { 50% { opacity: 0; } }
+@keyframes acQaScanPass { 0% { top: 4%; opacity: 0; } 8%, 90% { opacity: 0.96; } 100% { top: 93%; opacity: 0; } }
+@keyframes acStatusStream { 0% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
+@keyframes acModalEnter { 0% { opacity: 0; transform: scale(0.96) translateY(8px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ac-ambient-blob, .ac-glass-ring, .ac-deck-stack, .ac-deck-layer, .ac-stream-fill, .ac-qa-beam {
+    animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   Portal Workspace Shell Overrides (Luminous Glass Ground + Floating Sidebar)
+   ========================================================================== */
+body {
+  background-color: var(--ac-bg-page);
+  background-image: var(--ac-bg-shell);
+  background-attachment: fixed;
+  color: var(--ac-ink-primary);
+}
+
+.app-shell {
+  background: transparent;
+}
+
+.ac-brand-emblem {
+  width: 34px !important;
+  height: 34px !important;
+  flex: 0 0 34px !important;
+  border-radius: 11px !important;
+  background: var(--ac-ai-gradient) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 16px rgba(99, 102, 241, 0.34);
+}
+.ac-brand-emblem > svg {
+  width: 20px !important;
+  height: 20px !important;
+}
+
+.app-sidebar {
+  width: 214px;
+  inset: 14px auto 16px 16px;
+  border-radius: 20px;
+  background: var(--ac-bg-surface-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-right: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: var(--ac-shadow-section);
+  padding: 18px 14px 14px;
+  gap: 10px;
+}
+
+:root[data-theme="dark"] .app-sidebar {
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+.app-body {
+  width: calc(100% - 244px);
+  margin-left: 244px;
+}
+
+.app-shell.sidebar-collapsed .app-sidebar {
+  width: 68px;
+  inset: 14px auto 16px 14px;
+  padding: 14px 8px;
+}
+.app-shell.sidebar-collapsed .app-body {
+  width: calc(100% - 94px);
+  margin-left: 94px;
+}
+
+.app-sidebar .sidebar-brand-row {
+  margin-bottom: 4px;
+}
+.app-sidebar .sidebar-wordmark {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ac-ink-strong);
+}
+
+.app-sidebar .sidebar-search .ant-input-affix-wrapper {
+  background: var(--ac-bg-surface-subtle);
+  border: 1px solid var(--ac-border-lavender);
+  border-radius: 10px;
+}
+
+.ac-sidebar-group-label {
+  padding: 10px 12px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ac-ink-faint);
+  letter-spacing: 0.06em;
+}
+.sidebar-collapsed .ac-sidebar-group-label,
+.sidebar-collapsed .ac-badge {
+  display: none;
+}
+
+.app-nav a {
+  border-radius: 10px;
+  min-height: 38px;
+  padding: 8px 12px;
+  color: var(--ac-ink-muted);
+  font-weight: 500;
+  transition: color 220ms cubic-bezier(.4, 0, .2, 1), background 200ms ease;
+}
+.app-nav a:hover {
+  background: rgba(237, 238, 247, 0.65);
+  color: var(--ac-ink-nav-active);
+}
+:root[data-theme="dark"] .app-nav a:hover {
+  background: rgba(99, 102, 241, 0.14);
+}
+.app-nav a[aria-current="page"] {
+  background: var(--ac-nav-active-bg);
+  color: var(--ac-ink-nav-active);
+  font-weight: 700;
+}
+.app-nav a[aria-current="page"] .anticon {
+  color: var(--ac-primary);
+}
+
+.app-header {
+  min-height: 64px;
+  padding: 10px 24px 8px;
+  background: transparent;
+  backdrop-filter: blur(8px);
+}
+.app-main {
+  max-width: 1720px;
+  padding: 6px 24px 36px;
+}
+.app-main .ant-card {
+  border-radius: 16px;
+  border-color: var(--ac-border-lavender);
+  box-shadow: var(--ac-shadow-section);
+}
+
+/* Header Luminous Pills */
+.ac-header-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ac-pill-ai-create {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: var(--ac-ai-gradient);
+  color: #ffffff !important;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: var(--ac-shadow-cta);
+  transition: transform 180ms ease, box-shadow 180ms ease;
+  text-decoration: none !important;
+}
+.ac-pill-ai-create:hover {
+  transform: scale(1.03);
+  box-shadow: 0 8px 20px rgba(99, 102, 241, 0.44);
+  color: #ffffff !important;
+}
+.ac-pill-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--ac-bg-surface-glass);
+  border: 1px solid var(--ac-border-lavender);
+  color: var(--ac-ink-secondary) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none !important;
+}
+.ac-pill-status:hover {
+  border-color: var(--ac-primary);
+  color: var(--ac-primary-strong) !important;
+}
+.ac-dot-live {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.22);
+}
+
+/* Asymmetric Corner Micro-Badges */
+.ac-badge {
+  display: inline-block;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 2px 6px;
+  line-height: 17px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+.ac-badge--new { background: var(--ac-badge-new-bg); }
+.ac-badge--hot { background: var(--ac-badge-hot-bg); }
+.ac-badge--indigo { background: var(--ac-ai-gradient-indigo); }
+
+/* Primary AI Gradient Button */
+.ac-btn-ai {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ac-ai-gradient);
+  color: #ffffff !important;
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: var(--ac-shadow-cta);
+  cursor: pointer;
+  text-decoration: none !important;
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+.ac-btn-ai:hover:not(:disabled) {
+  transform: scale(1.03);
+  color: #ffffff !important;
+}
+.ac-btn-ai:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.ac-btn-ai:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+/* Right Floating Service Dock (50px collapsible) */
+.ac-service-dock {
+  position: fixed;
+  right: 12px;
+  bottom: 18%;
+  width: 50px;
+  z-index: 80;
+}
+.ac-service-dock__list {
+  background: var(--ac-bg-surface);
+  border: 1px solid var(--ac-border-lavender);
+  border-bottom: 0;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.1);
+  border-radius: 10px 10px 0 0;
+  padding: 4px 4px;
+  display: flex;
+  flex-direction: column;
+}
+.ac-service-dock.is-collapsed .ac-service-dock__list {
+  display: none;
+}
+.ac-service-dock__item {
+  padding: 9px 2px;
+  border: 0;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1.15;
+  color: var(--ac-ink-subtle);
+  cursor: pointer;
+  text-decoration: none !important;
+  transition: color 160ms ease;
+}
+.ac-service-dock__item:hover,
+.ac-service-dock__item.is-active {
+  color: var(--ac-dock-hover-ink);
+}
+.ac-service-dock__trigger {
+  width: 100%;
+  height: 22px;
+  border: 0;
+  border-radius: 0 0 10px 10px;
+  background: var(--ac-dock-trigger-bg);
+  color: #ffffff;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+}
+.ac-service-dock.is-collapsed .ac-service-dock__trigger {
+  border-radius: 10px;
+}
+
+/* Keep workspace editors & mobile clean */
+.workspace-shell .ac-service-dock,
+.auth-shell .ac-service-dock,
+.home-shell .ac-service-dock {
+  display: none;
+}
+@media (max-width: 1023px) {
+  .app-body,
+  .app-shell.sidebar-collapsed .app-body {
+    width: 100%;
+    margin-left: 0;
+  }
+  .ac-service-dock,
+  .ac-pill-status {
+    display: none;
+  }
+  .app-header {
+    padding: 8px 14px;
+  }
+  .app-main {
+    padding: 8px 14px 24px;
+  }
+}
+@media (max-width: 600px) {
+  .ac-pill-ai-create {
+    display: none;
+  }
+}

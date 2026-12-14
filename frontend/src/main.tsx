@@ -10,6 +10,7 @@ import '../../src/landppt/web/static/css/shared/design-tokens.css';
 import './scrollbars.css';
 import './styles.css';
 import './workspace.css';
+import './luminous-courseware.css';
 
 const sectionLoaders: SectionLoaders = {
   dashboard: () => import('./pages/dashboard'), settings: () => import('./pages/settings'), projects: () => import('./pages/projects'),
