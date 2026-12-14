@@ -1,0 +1,10 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+const index = process.argv.indexOf('--workspace');
+if (index < 0 || !process.argv[index + 1]) throw new Error('--workspace is required');
+const workspace = path.resolve(process.argv[index + 1]);
+const modules = process.env.RUNTIME_NODE_MODULES || path.join(os.homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules');
+await fs.access(path.join(modules, '@oai/artifact-tool/package.json'));
+await fs.mkdir(workspace, {recursive:true});
+await fs.symlink(modules, path.join(workspace, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
