@@ -1,0 +1,305 @@
+/* ==========================================================================
+   Ambient AI Creation Wizard (/create & /scenarios)
+   Drifting pastel blobs, floating glass rings, 5 mode cards, dashed prompt,
+   fanned 5-card document dropzone & dual engine picker.
+   ========================================================================== */
+
+.ac-wizard-wrap {
+  position: relative;
+  isolation: isolate;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding-bottom: 32px;
+}
+
+.ac-ambient-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ac-ambient-blob {
+  position: absolute;
+  border-radius: 50%;
+  will-change: transform;
+}
+.ac-ambient-blob--blue {
+  width: 78vw;
+  height: 78vw;
+  left: -32vw;
+  top: 4vh;
+  background: radial-gradient(circle, var(--ac-blob-blue) 0%, transparent 60%);
+  animation: acBlobDrift1 20s ease-in-out infinite alternate;
+}
+.ac-ambient-blob--pink {
+  width: 70vw;
+  height: 70vw;
+  right: -20vw;
+  top: -22vw;
+  background: radial-gradient(circle, var(--ac-blob-pink) 0%, transparent 60%);
+  animation: acBlobDrift2 22s ease-in-out infinite alternate-reverse;
+}
+.ac-ambient-blob--purple {
+  width: 70vw;
+  height: 70vw;
+  right: -18vw;
+  bottom: -24vw;
+  background: radial-gradient(circle, var(--ac-blob-purple) 0%, transparent 60%);
+  animation: acBlobDrift1 25s ease-in-out infinite alternate -10s;
+}
+
+.ac-glass-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 2px solid var(--ac-glass-ring-border);
+  background: radial-gradient(circle at 30% 30%, var(--ac-glass-ring-start), transparent 70%);
+  box-shadow: 0 8px 32px var(--ac-glass-ring-shadow-out), inset 0 0 30px var(--ac-glass-ring-shadow-in);
+  opacity: 0.72;
+}
+.ac-glass-ring--left {
+  width: 24vw;
+  height: 24vw;
+  left: -8vw;
+  top: 14vh;
+  animation: acGlassRingFloatLeft 10s ease-in-out infinite alternate;
+}
+.ac-glass-ring--right {
+  width: 28vw;
+  height: 28vw;
+  right: -4vw;
+  top: 18vh;
+  animation: acGlassRingFloatRight 13s ease-in-out -4s infinite alternate;
+}
+
+.ac-wizard-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.ac-wizard-hero h1 {
+  margin: 0 0 4px;
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--ac-ink-heading);
+}
+.ac-wizard-hero p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ac-ink-secondary);
+}
+
+/* 5 Creation Mode Cards */
+.ac-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+@media (max-width: 1020px) {
+  .ac-mode-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .ac-mode-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 420px) {
+  .ac-mode-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ac-mode-card {
+  min-height: 106px;
+  padding: 14px;
+  border-radius: 16px;
+  position: relative;
+  border: 1.5px solid var(--ac-border-lavender);
+  background: var(--ac-bg-surface-glass);
+  backdrop-filter: blur(10px);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+.ac-mode-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--ac-border-focus);
+}
+.ac-mode-card.is-active {
+  border-color: var(--ac-primary);
+  background: var(--ac-bg-surface);
+  box-shadow: 0 10px 26px rgba(99, 102, 241, 0.16);
+}
+.ac-mode-card__check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--ac-ai-gradient-indigo);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: none;
+  place-items: center;
+}
+.ac-mode-card.is-active .ac-mode-card__check {
+  display: grid;
+}
+.ac-mode-card__title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ac-ink-primary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-right: 22px;
+}
+.ac-mode-card__title .ac-badge {
+  margin-left: 0;
+}
+.ac-mode-card__desc {
+  font-size: 11.5px;
+  color: var(--ac-ink-muted);
+  margin-top: 6px;
+  line-height: 1.45;
+}
+
+/* Main Glass Creation Panel */
+.ac-wizard-panel {
+  border-radius: 20px;
+  background: var(--ac-bg-surface-glass);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--ac-border-lavender);
+  box-shadow: var(--ac-shadow-soft);
+  padding: 20px 22px;
+}
+
+/* Dashed-to-Solid AI Prompt Container */
+.ac-ai-prompt-box {
+  display: flex;
+  flex-direction: column;
+  min-height: 170px;
+  border: 2px dashed var(--ac-border-dashed);
+  border-radius: 16px;
+  background: var(--ac-bg-prompt);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+  overflow: hidden;
+}
+.ac-ai-prompt-box:focus-within {
+  border-style: solid;
+  border-color: var(--ac-border-focus);
+  box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.13);
+}
+.ac-ai-prompt-box input {
+  border: 0;
+  background: transparent;
+  padding: 14px 18px 10px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ac-ink-primary);
+  outline: none;
+}
+.ac-ai-prompt-box textarea {
+  border: 0;
+  border-top: 1px solid rgba(199, 210, 254, 0.55);
+  background: transparent;
+  padding: 12px 18px 16px;
+  font-size: 14px;
+  color: var(--ac-ink-secondary);
+  resize: vertical;
+  min-height: 100px;
+  outline: none;
+  line-height: 1.6;
+}
+
+/* Fanned 5-Card Document Dropzone */
+.ac-dropzone {
+  min-height: 200px;
+  border: 2px dashed var(--ac-border-dashed);
+  border-radius: 16px;
+  background: var(--ac-bg-prompt);
+  padding: 24px 20px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  transition: border-color 220ms ease, box-shadow 220ms ease;
+}
+.ac-dropzone:hover {
+  border-color: var(--ac-border-focus);
+  box-shadow: 0 10px 28px rgba(99, 102, 241, 0.14);
+}
+.ac-fan-stack {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 68px;
+  position: relative;
+  width: 220px;
+  transition: transform 250ms cubic-bezier(0.22, 0.68, 0, 1.2);
+}
+.ac-dropzone:hover .ac-fan-stack {
+  transform: translateY(-3px) scale(1.04);
+}
+.ac-fan-card {
+  position: absolute;
+  width: 46px;
+  height: 56px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.16);
+  border: 2px solid #ffffff;
+}
+.ac-fan-card:nth-child(1) { background: #ef4444; transform: translateX(-56px) rotate(-22deg) scale(0.84); }
+.ac-fan-card:nth-child(2) { background: #3b82f6; transform: translateX(-28px) rotate(-11deg) scale(0.92); }
+.ac-fan-card:nth-child(3) { background: linear-gradient(135deg, #6366f1, #a855f7); z-index: 3; }
+.ac-fan-card:nth-child(4) { background: #f97316; transform: translateX(28px) rotate(11deg) scale(0.92); }
+.ac-fan-card:nth-child(5) { background: #10b981; transform: translateX(56px) rotate(22deg) scale(0.84); }
+
+.ac-wizard-param-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ac-border-subtle);
+}
+
+.ac-source-deck-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.ac-source-deck-card {
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--ac-border-lavender);
+  background: var(--ac-bg-surface);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
