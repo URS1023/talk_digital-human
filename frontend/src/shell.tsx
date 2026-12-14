@@ -1,6 +1,6 @@
 import { createContext, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { App, Button, Drawer, Dropdown, Input, Space, Tooltip } from 'antd';
-import { BellOutlined, MenuOutlined, UserOutlined, SettingOutlined, LogoutOutlined, GithubOutlined, MailOutlined, HeartOutlined, SearchOutlined, HomeOutlined, FolderOutlined, PictureOutlined, LayoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, FileTextOutlined, ThunderboltOutlined, BookOutlined } from '@ant-design/icons';
+import { BellOutlined, MenuOutlined, UserOutlined, SettingOutlined, LogoutOutlined, GithubOutlined, MailOutlined, HeartOutlined, SearchOutlined, HomeOutlined, FolderOutlined, PictureOutlined, LayoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, FileTextOutlined, ThunderboltOutlined, BookOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { AppearanceToggle } from './components/appearance';
 import { BrandSymbol } from './components/brand-symbol';
 import { version } from '../package.json';
@@ -96,7 +96,7 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
   }, [data.user?.username]);
   useEffect(() => { setMenuOpen(false); }, [data.page]);
   const links = [
-    ['首页', '/dashboard', <HomeOutlined aria-hidden />], ['项目', '/projects', <FolderOutlined aria-hidden />], ['图像 PPT', '/banana-slides', <ThunderboltOutlined aria-hidden />], ['教材工坊', '/eduslide', <BookOutlined aria-hidden />], ['模板', '/global-master-templates', <LayoutOutlined aria-hidden />], ['素材', '/image-gallery', <PictureOutlined aria-hidden />],
+    ['首页', '/dashboard', <HomeOutlined aria-hidden />], ['项目', '/projects', <FolderOutlined aria-hidden />], ['图像 PPT', '/banana-slides', <ThunderboltOutlined aria-hidden />], ['教材工坊', '/eduslide', <BookOutlined aria-hidden />], ['数字人', '/digital-human', <VideoCameraOutlined aria-hidden />], ['模板', '/global-master-templates', <LayoutOutlined aria-hidden />], ['素材', '/image-gallery', <PictureOutlined aria-hidden />],
   ];
   const current = (href: string) => location.pathname === href || (href === '/projects' && location.pathname.startsWith('/projects/'));
   const logout = () => modal.confirm({ title: '退出登录', content: '确定要退出登录吗？', okText: '退出', cancelText: '取消', modalRender: modalFocus, onOk: () => { location.href = '/auth/logout'; } });

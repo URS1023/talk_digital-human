@@ -1,0 +1,1362 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Checkbox,
+  Empty,
+  Input,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Progress,
+  Segmented,
+  Select,
+  Space,
+  Spin,
+  Switch,
+  Tabs,
+  Tag,
+} from 'antd';
+import {
+  AudioOutlined,
+  CloudUploadOutlined,
+  DeleteOutlined,
+  DownloadOutlined,
+  EyeOutlined,
+  PlayCircleOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SettingOutlined,
+  SoundOutlined,
+  StopOutlined,
+  VideoCameraOutlined,
+} from '@ant-design/icons';
+import { request, type ApiData } from '../api';
+import '../components/digital-human/digital-human.css';
+
+interface DHModelItem {
+  id: string;
+  name: string;
+  category: string;
+  provider: string;
+  enabled: boolean;
+  is_default?: boolean;
+  model_name?: string;
+  has_api_key?: boolean;
+}
+
+interface DHModelsPayload {
+  online: boolean;
+  service_url: string;
+  gpu?: string;
+  version?: string;
+  error?: string;
+  models: DHModelItem[];
+}
+
+interface DHAvatarItem {
+  id: string;
+  name: string;
+  gender: string;
+  media_type: 'video' | 'image' | string;
+  default_voice_id?: string;
+  description?: string;
+  green_screen: boolean;
+}
+
+interface DHVoiceItem {
+  id: string;
+  name: string;
+  gender?: string;
+  language?: string;
+  duration_sec?: number;
+  tts_provider: string;
+}
+
+interface PPTSourceProject {
+  source_type: 'landppt' | 'banana';
+  id: string;
+  title: string;
+  slide_count: number;
+  updated_at: number;
+}
+
+interface DraftSlideScript {
+  key: string;
+  slide_index?: number;
+  slide_id?: string;
+  title: string;
+  script: string;
+  selected: boolean;
+}
+
+interface DHJobPage {
+  position: number;
+  slide_index?: number;
+  title: string;
+  status: string;
+  detail?: string | null;
+  duration?: number | null;
+  video_url?: string | null;
+}
+
+interface DHJobItem {
+  id: string;
+  source_type: string;
+  source_project_id?: string | null;
+  title: string;
+  status: string;
+  avatar_id: string;
+  voice_id: string;
+  finished: number;
+  total: number;
+  output_filename?: string | null;
+  video_url?: string | null;
+  error?: string | null;
+  cancel_requested: boolean;
+  pages: DHJobPage[];
+  created_at: number;
+}
+
+const MIMO_PROVIDER = 'xiaomi_mimo_tts';
+
+const STATUS_LABELS: Record<string, { text: string; color: string }> = {
+  queued: { text: '排队中', color: 'default' },
+  running: { text: '生成中', color: 'processing' },
+  submitting: { text: '提交中', color: 'processing' },
+  rendering: { text: '口播渲染中', color: 'processing' },
+  completed: { text: '已完成', color: 'success' },
+  partial: { text: '部分完成', color: 'warning' },
+  failed: { text: '失败', color: 'error' },
+  cancelled: { text: '已取消', color: 'default' },
+};
+
+const LANG_LABEL: Record<string, string> = {
+  Chinese: '中文',
+  English: '英语',
+  zh: '中文',
+  en: '英语',
+};
+
+function jobActive(job: DHJobItem): boolean {
+  return job.status === 'queued' || job.status === 'running';
+}
+
+export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
+  const { message } = App.useApp();
+
+  const [activeTab, setActiveTab] = useState<'models' | 'avatars' | 'voices' | 'video'>('avatars');
+  const [loading, setLoading] = useState(true);
+  const [modelsInfo, setModelsInfo] = useState<DHModelsPayload | null>(null);
+  const [avatars, setAvatars] = useState<DHAvatarItem[]>([]);
+  const [voices, setVoices] = useState<DHVoiceItem[]>([]);
+  const [sources, setSources] = useState<{ landppt: PPTSourceProject[]; banana: PPTSourceProject[] }>({
+    landppt: [],
+    banana: [],
+  });
+  const [jobs, setJobs] = useState<DHJobItem[]>([]);
+
+  // Avatar multi-select deletion
+  const [selectedAvatarIds, setSelectedAvatarIds] = useState<string[]>([]);
+
+  // Modals: Preview (video/image/audio), Upload Avatar, Upload Voice, Configure Avatar, Configure MiMo
+  const [previewModal, setPreviewModal] = useState<{
+    open: boolean;
+    title: string;
+    kind: 'video' | 'image' | 'audio';
+    src: string;
+    loading?: boolean;
+  }>({ open: false, title: '', kind: 'image', src: '' });
+  const previewObjectUrlRef = useRef<string>('');
+
+  const [uploadAvatarOpen, setUploadAvatarOpen] = useState(false);
+  const [upAvName, setUpAvName] = useState('');
+  const [upAvGender, setUpAvGender] = useState<'' | '男' | '女'>('');
+  const [upAvVoice, setUpAvVoice] = useState('');
+  const [upAvDesc, setUpAvDesc] = useState('');
+  const [upAvGreen, setUpAvGreen] = useState(false);
+  const [upAvAuth, setUpAvAuth] = useState(false);
+  const [upAvFile, setUpAvFile] = useState<File | null>(null);
+
+  const [uploadVoiceOpen, setUploadVoiceOpen] = useState(false);
+  const [upVoName, setUpVoName] = useState('');
+  const [upVoText, setUpVoText] = useState('');
+  const [upVoAuth, setUpVoAuth] = useState(false);
+  const [upVoFile, setUpVoFile] = useState<File | null>(null);
+
+  const [configAvatarTarget, setConfigAvatarTarget] = useState<DHAvatarItem | null>(null);
+  const [cfgName, setCfgName] = useState('');
+  const [cfgGender, setCfgGender] = useState<'' | '男' | '女'>('');
+  const [cfgVoice, setCfgVoice] = useState('');
+  const [cfgDesc, setCfgDesc] = useState('');
+  const [cfgGreen, setCfgGreen] = useState(false);
+
+  const [mimoModalOpen, setMimoModalOpen] = useState(false);
+  const [mimoEnabledDraft, setMimoEnabledDraft] = useState(true);
+
+  const [busyAction, setBusyAction] = useState('');
+
+  // Video Generation state
+  const [sourceMode, setSourceMode] = useState<'landppt' | 'banana' | 'custom'>('landppt');
+  const [pickedProjectId, setPickedProjectId] = useState<string>('');
+  const [videoTitle, setVideoTitle] = useState('数字人讲解视频');
+  const [draftPages, setDraftPages] = useState<DraftSlideScript[]>([
+    { key: 'custom-1', title: '开场讲解', script: '', selected: true },
+  ]);
+  const [chosenAvatarId, setChosenAvatarId] = useState('');
+  const [chosenVoiceId, setChosenVoiceId] = useState('');
+  const [backgroundMode, setBackgroundMode] = useState<'original' | 'green'>('green');
+  const [speechRate, setSpeechRate] = useState(1.0);
+  const [burnSubtitles, setBurnSubtitles] = useState(true);
+  const [voiceTestUrl, setVoiceTestUrl] = useState('');
+  const voiceTestUrlRef = useRef('');
+
+  const revokePreviewUrl = () => {
+    if (previewObjectUrlRef.current) {
+      URL.revokeObjectURL(previewObjectUrlRef.current);
+      previewObjectUrlRef.current = '';
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      revokePreviewUrl();
+      if (voiceTestUrlRef.current) URL.revokeObjectURL(voiceTestUrlRef.current);
+    };
+  }, []);
+
+  const refreshAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [modelsRes, srcRes, jobsRes] = await Promise.all([
+        request('/api/digital-human/models'),
+        request('/api/digital-human/sources'),
+        request('/api/digital-human/jobs'),
+      ]);
+      setModelsInfo(modelsRes as DHModelsPayload);
+      setSources({ landppt: srcRes.landppt || [], banana: srcRes.banana || [] });
+      setJobs(jobsRes.jobs || []);
+
+      if (modelsRes.online) {
+        const [avRes, voRes] = await Promise.all([
+          request('/api/digital-human/avatars'),
+          request('/api/digital-human/voices'),
+        ]);
+        const nextAvatars: DHAvatarItem[] = avRes.items || [];
+        const nextVoices: DHVoiceItem[] = voRes.items || [];
+        setAvatars(nextAvatars);
+        setVoices(nextVoices);
+        setSelectedAvatarIds(prev => prev.filter(id => nextAvatars.some(a => a.id === id)));
+
+        setChosenAvatarId(prev => {
+          if (prev && nextAvatars.some(a => a.id === prev)) return prev;
+          const preferred = nextAvatars.find(a => a.green_screen) || nextAvatars[0];
+          if (preferred) setBackgroundMode(preferred.green_screen ? 'green' : 'original');
+          return preferred?.id || '';
+        });
+        setChosenVoiceId(prev => {
+          if (prev && nextVoices.some(v => v.id === prev)) return prev;
+          const preferred = nextVoices.find(v => v.tts_provider !== MIMO_PROVIDER) || nextVoices[0];
+          return preferred?.id || '';
+        });
+      }
+    } catch (err) {
+      message.error((err as Error).message || '加载数字人服务失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [message]);
+
+  useEffect(() => {
+    void refreshAll();
+  }, [refreshAll]);
+
+  // Auto-poll active digital human jobs
+  const hasRunningJobs = useMemo(() => jobs.some(jobActive), [jobs]);
+  useEffect(() => {
+    if (!hasRunningJobs) return;
+    let stopped = false;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await request('/api/digital-human/jobs');
+        if (!stopped) setJobs(res.jobs || []);
+      } catch {
+        /* ignore transient polling error */
+      }
+    }, 2400);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [hasRunningJobs]);
+
+  // Load slides when user picks a LandPPT or Banana Slides project
+  const loadSourceSlides = useCallback(
+    async (mode: 'landppt' | 'banana', projectId: string) => {
+      if (!projectId) return;
+      setBusyAction('load-slides');
+      try {
+        const res = await request(`/api/digital-human/sources/${mode}/${encodeURIComponent(projectId)}/slides`);
+        setVideoTitle(res.title || '数字人讲解视频');
+        const loaded: DraftSlideScript[] = (res.slides || []).map((s: any, idx: number) => ({
+          key: `${mode}-${projectId}-${idx}`,
+          slide_index: s.slide_index,
+          slide_id: s.slide_id,
+          title: s.title || `第 ${idx + 1} 页`,
+          script: s.script || '',
+          selected: true,
+        }));
+        setDraftPages(loaded.length ? loaded : [{ key: 'empty', title: '第 1 页', script: '', selected: true }]);
+      } catch (err) {
+        message.error((err as Error).message || '读取 PPT 页面失败');
+      } finally {
+        setBusyAction('');
+      }
+    },
+    [message],
+  );
+
+  // ------------------------------------------------------------------
+  // Popup Preview Handlers (Video / Image / Audio)
+  // ------------------------------------------------------------------
+
+  const openAvatarPreview = (avatar: DHAvatarItem) => {
+    revokePreviewUrl();
+    const isVideo = avatar.media_type === 'video';
+    setPreviewModal({
+      open: true,
+      title: avatar.name,
+      kind: isVideo ? 'video' : 'image',
+      src: isVideo
+        ? `/api/digital-human/avatars/${encodeURIComponent(avatar.id)}/video`
+        : `/api/digital-human/avatars/${encodeURIComponent(avatar.id)}/preview`,
+    });
+  };
+
+  const openVoiceAudition = async (voice: DHVoiceItem) => {
+    revokePreviewUrl();
+    if (voice.tts_provider === MIMO_PROVIDER) {
+      setPreviewModal({ open: true, title: `试听 · ${voice.name}`, kind: 'audio', src: '', loading: true });
+      try {
+        const resp = await fetch('/api/digital-human/voice-preview', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            voice_id: voice.id,
+            text:
+              voice.language === 'English'
+                ? 'Welcome. This is a sample of the selected digital human voice.'
+                : '你好，欢迎试听这段数字人讲解音色。',
+            speech_rate: 1.0,
+          }),
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => ({}));
+          throw new Error(err.detail || '试听生成失败');
+        }
+        const blobUrl = URL.createObjectURL(await resp.blob());
+        previewObjectUrlRef.current = blobUrl;
+        setPreviewModal({ open: true, title: `试听 · ${voice.name}`, kind: 'audio', src: blobUrl, loading: false });
+      } catch (err) {
+        message.error((err as Error).message || '试听失败');
+        setPreviewModal({ open: false, title: '', kind: 'audio', src: '' });
+      }
+    } else {
+      setPreviewModal({
+        open: true,
+        title: `试听 · ${voice.name}`,
+        kind: 'audio',
+        src: `/api/digital-human/voices/${encodeURIComponent(voice.id)}/preview`,
+      });
+    }
+  };
+
+  const openVideoPlayerModal = (title: string, videoUrl: string) => {
+    revokePreviewUrl();
+    setPreviewModal({ open: true, title, kind: 'video', src: videoUrl });
+  };
+
+  // ------------------------------------------------------------------
+  // CRUD Actions
+  // ------------------------------------------------------------------
+
+  const handleUploadAvatar = async () => {
+    if (!upAvName.trim() || !upAvFile) {
+      message.warning('请填写形象名称并选择照片或视频文件');
+      return;
+    }
+    if (!upAvAuth) {
+      message.warning('请勾选素材授权确认');
+      return;
+    }
+    setBusyAction('upload-avatar');
+    try {
+      const fd = new FormData();
+      fd.append('name', upAvName.trim());
+      fd.append('gender', upAvGender);
+      fd.append('default_voice_id', upAvVoice);
+      fd.append('description', upAvDesc.trim());
+      fd.append('green_screen', String(upAvGreen));
+      fd.append('authorized', 'true');
+      fd.append('file', upAvFile);
+      const resp = await fetch('/api/digital-human/avatars/upload', {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: fd,
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.success === false) throw new Error(data.detail || '上传失败');
+      message.success('数字人形象已上传');
+      setUploadAvatarOpen(false);
+      setUpAvName('');
+      setUpAvGender('');
+      setUpAvVoice('');
+      setUpAvDesc('');
+      setUpAvGreen(false);
+      setUpAvAuth(false);
+      setUpAvFile(null);
+      await refreshAll();
+    } catch (err) {
+      message.error((err as Error).message || '上传形象失败');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleUploadVoice = async () => {
+    if (!upVoName.trim() || !upVoText.trim() || !upVoFile) {
+      message.warning('请填写音色名称、录音原文并选择音频文件');
+      return;
+    }
+    if (!upVoAuth) {
+      message.warning('请勾选声音授权确认');
+      return;
+    }
+    setBusyAction('upload-voice');
+    try {
+      const fd = new FormData();
+      fd.append('name', upVoName.trim());
+      fd.append('ref_text', upVoText.trim());
+      fd.append('authorized', 'true');
+      fd.append('file', upVoFile);
+      const resp = await fetch('/api/digital-human/voices/upload', {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: fd,
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.success === false) throw new Error(data.detail || '上传失败');
+      message.success('自定义音色已添加');
+      setUploadVoiceOpen(false);
+      setUpVoName('');
+      setUpVoText('');
+      setUpVoAuth(false);
+      setUpVoFile(null);
+      await refreshAll();
+    } catch (err) {
+      message.error((err as Error).message || '添加音色失败');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const openConfigureAvatar = (avatar: DHAvatarItem) => {
+    setConfigAvatarTarget(avatar);
+    setCfgName(avatar.name);
+    setCfgGender((avatar.gender as '' | '男' | '女') || '');
+    setCfgVoice(avatar.default_voice_id || '');
+    setCfgDesc(avatar.description || '');
+    setCfgGreen(Boolean(avatar.green_screen));
+  };
+
+  const handleSaveAvatarConfig = async () => {
+    if (!configAvatarTarget || !cfgName.trim()) return;
+    setBusyAction('save-avatar');
+    try {
+      await request(`/api/digital-human/avatars/${encodeURIComponent(configAvatarTarget.id)}`, 'PATCH', {
+        name: cfgName.trim(),
+        gender: cfgGender,
+        default_voice_id: cfgVoice,
+        description: cfgDesc.trim(),
+        green_screen: cfgGreen,
+      });
+      message.success('形象配置已保存');
+      setConfigAvatarTarget(null);
+      await refreshAll();
+    } catch (err) {
+      message.error((err as Error).message || '保存失败');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleBatchDeleteAvatars = async () => {
+    if (!selectedAvatarIds.length) return;
+    setBusyAction('delete-avatars');
+    try {
+      await request('/api/digital-human/avatars', 'DELETE', { ids: selectedAvatarIds });
+      message.success(`已从当前工作区删除 ${selectedAvatarIds.length} 个形象`);
+      setSelectedAvatarIds([]);
+      await refreshAll();
+    } catch (err) {
+      message.error((err as Error).message || '删除失败');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleSaveMimo = async () => {
+    setBusyAction('save-mimo');
+    try {
+      await request('/api/digital-human/models/mimo', 'PATCH', { enabled: mimoEnabledDraft });
+      message.success(mimoEnabledDraft ? '已启用 MiMo 音色' : '已停用 MiMo 音色');
+      setMimoModalOpen(false);
+      await refreshAll();
+    } catch (err) {
+      message.error((err as Error).message || '更新 MiMo 配置失败');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleVoiceTestInGenerator = async () => {
+    if (!chosenVoiceId) return;
+    const sample =
+      draftPages.find(p => p.selected && p.script.trim())?.script.trim().slice(0, 160) ||
+      '你好，欢迎试听这段数字人课件讲解。';
+    setBusyAction('voice-test');
+    try {
+      const resp = await fetch('/api/digital-human/voice-preview', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voice_id: chosenVoiceId, text: sample, speech_rate: speechRate }),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.detail || '试听生成失败');
+      }
+      if (voiceTestUrlRef.current) URL.revokeObjectURL(voiceTestUrlRef.current);
+      const url = URL.createObjectURL(await resp.blob());
+      voiceTestUrlRef.current = url;
+      setVoiceTestUrl(url);
+    } catch (err) {
+      message.error((err as Error).message || '配音试听失败');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleSubmitVideoJob = async () => {
+    if (!chosenAvatarId || !chosenVoiceId) {
+      message.warning('请先选择数字人形象和音色');
+      return;
+    }
+    const picked = draftPages.filter(p => p.selected);
+    if (!picked.length) {
+      message.warning('请至少勾选 1 页用于生成视频');
+      return;
+    }
+    const missing = picked.filter(p => !p.script.trim());
+    if (missing.length) {
+      message.warning(`请先补全以下页面的讲解文案：${missing.map(m => m.title).join('、')}`);
+      return;
+    }
+    setBusyAction('submit-job');
+    try {
+      const res = await request('/api/digital-human/jobs', 'POST', {
+        source_type: sourceMode,
+        source_project_id: sourceMode === 'custom' ? null : pickedProjectId || null,
+        title: videoTitle.trim() || '数字人讲解视频',
+        avatar_id: chosenAvatarId,
+        voice_id: chosenVoiceId,
+        background: backgroundMode,
+        speech_rate: speechRate,
+        subtitles: burnSubtitles,
+        pages: picked.map(p => ({
+          slide_index: p.slide_index,
+          slide_id: p.slide_id,
+          title: p.title,
+          script: p.script.trim(),
+        })),
+      });
+      setJobs(prev => [res.job, ...prev]);
+      message.success('数字人讲解视频任务已提交');
+    } catch (err) {
+      message.error((err as Error).message || '提交任务失败');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleJobAction = async (jobId: string, action: 'retry' | 'cancel' | 'delete') => {
+    try {
+      if (action === 'delete') {
+        await request(`/api/digital-human/jobs/${encodeURIComponent(jobId)}`, 'DELETE');
+        setJobs(prev => prev.filter(j => j.id !== jobId));
+        message.success('任务已删除');
+      } else {
+        const res = await request(`/api/digital-human/jobs/${encodeURIComponent(jobId)}/${action}`, 'POST', {});
+        setJobs(prev => prev.map(j => (j.id === jobId ? res.job : j)));
+        message.info(action === 'retry' ? '已重试未完成页（已完成片段自动复用）' : '已请求取消任务');
+      }
+    } catch (err) {
+      message.error((err as Error).message || '操作失败');
+    }
+  };
+
+  // ------------------------------------------------------------------
+  // Derived data & renders
+  // ------------------------------------------------------------------
+
+  const mimoModel = modelsInfo?.models.find(m => m.provider === MIMO_PROVIDER);
+  const allAvatarsSelected = avatars.length > 0 && selectedAvatarIds.length === avatars.length;
+  const someAvatarsSelected = selectedAvatarIds.length > 0 && selectedAvatarIds.length < avatars.length;
+
+  return (
+    <div className="dh-studio">
+      <div className="dh-header">
+        <div className="dh-title-row">
+          <span className="dh-icon-badge" aria-hidden>
+            <VideoCameraOutlined />
+          </span>
+          <div>
+            <h1>数字人工作室 · Digital Human</h1>
+            <p className="dh-sub">
+              对接 Qwen 3 TTS · QuickTalk HD · MiMo TTS，支持形象库管理、音色工坊与 1080p 绿幕 PPT 讲解视频合成
+            </p>
+          </div>
+        </div>
+        <Space wrap size={8}>
+          {modelsInfo && (
+            <>
+              <Tag color={modelsInfo.online ? 'success' : 'error'}>
+                数字人服务：{modelsInfo.online ? `在线 (${modelsInfo.service_url})` : '离线'}
+              </Tag>
+              {modelsInfo.gpu && <Tag color="processing">{modelsInfo.gpu}</Tag>}
+            </>
+          )}
+          <Button size="small" icon={<ReloadOutlined />} loading={loading} onClick={() => void refreshAll()}>
+            刷新状态
+          </Button>
+        </Space>
+      </div>
+
+      {modelsInfo && !modelsInfo.online && (
+        <Alert
+          type="error"
+          showIcon
+          title={`无法连接到数字人服务（${modelsInfo.service_url}）`}
+          description={modelsInfo.error || '请确认 192.168.1.229:8600 的 Digital Human Studio 服务已启动。'}
+        />
+      )}
+
+      <Tabs
+        activeKey={activeTab}
+        onChange={k => setActiveTab(k as 'models' | 'avatars' | 'voices' | 'video')}
+        items={[
+          {
+            key: 'models',
+            label: '模型中心',
+            children: (
+              <div className="dh-model-grid">
+                {(modelsInfo?.models || []).map(item => {
+                  const isMimo = item.provider === MIMO_PROVIDER;
+                  const displayName = isMimo
+                    ? 'MiMo TTS'
+                    : item.category === 'tts'
+                      ? 'Qwen 3 TTS'
+                      : 'QuickTalk HD';
+                  return (
+                    <Card
+                      key={item.id}
+                      title={displayName}
+                      extra={<Tag color={item.enabled ? 'success' : 'default'}>{item.enabled ? '已启用' : '已停用'}</Tag>}
+                    >
+                      <Space orientation="vertical" size={8} style={{ width: '100%' }}>
+                        <Tag>{item.category === 'tts' ? '语音合成' : '口型视频'}</Tag>
+                        <div style={{ fontSize: 13, color: 'var(--lp-secondary)' }}>{item.model_name || item.name}</div>
+                        {isMimo && (
+                          <Button
+                            size="small"
+                            icon={<SettingOutlined />}
+                            onClick={() => {
+                              setMimoEnabledDraft(Boolean(item.enabled));
+                              setMimoModalOpen(true);
+                            }}
+                          >
+                            配置
+                          </Button>
+                        )}
+                      </Space>
+                    </Card>
+                  );
+                })}
+                {!loading && !(modelsInfo?.models || []).length && (
+                  <Empty description="暂无可用模型，请检查数字人服务连接" />
+                )}
+              </div>
+            ),
+          },
+          {
+            key: 'avatars',
+            label: `数字人形象库 (${avatars.length})`,
+            children: (
+              <div>
+                <div className="dh-library-toolbar">
+                  <Space size={10} wrap>
+                    {avatars.length > 0 && (
+                      <>
+                        <Checkbox
+                          checked={allAvatarsSelected}
+                          indeterminate={someAvatarsSelected}
+                          onChange={e => setSelectedAvatarIds(e.target.checked ? avatars.map(a => a.id) : [])}
+                        >
+                          全选
+                        </Checkbox>
+                        <Popconfirm
+                          title={`确定从当前工作区删除所选的 ${selectedAvatarIds.length} 个形象？`}
+                          onConfirm={() => void handleBatchDeleteAvatars()}
+                          disabled={selectedAvatarIds.length === 0}
+                        >
+                          <Button
+                            size="small"
+                            danger
+                            icon={<DeleteOutlined />}
+                            disabled={selectedAvatarIds.length === 0}
+                            loading={busyAction === 'delete-avatars'}
+                          >
+                            删除所选{selectedAvatarIds.length ? ` (${selectedAvatarIds.length})` : ''}
+                          </Button>
+                        </Popconfirm>
+                      </>
+                    )}
+                  </Space>
+                  <Button type="primary" icon={<CloudUploadOutlined />} onClick={() => setUploadAvatarOpen(true)}>
+                    上传数字人形象
+                  </Button>
+                </div>
+
+                {loading ? (
+                  <div style={{ textAlign: 'center', padding: 48 }}>
+                    <Spin />
+                  </div>
+                ) : avatars.length === 0 ? (
+                  <Empty description="暂无数字人形象，点击右上角「上传数字人形象」添加" />
+                ) : (
+                  <div className="dh-avatar-grid">
+                    {avatars.map(avatar => {
+                      const isVideo = avatar.media_type === 'video';
+                      const picked = selectedAvatarIds.includes(avatar.id);
+                      return (
+                        <div key={avatar.id} className={`dh-avatar-card${picked ? ' is-selected' : ''}`}>
+                          <div className="dh-card-checkbox">
+                            <Checkbox
+                              checked={picked}
+                              aria-label={`选择${avatar.name}`}
+                              onChange={e =>
+                                setSelectedAvatarIds(prev =>
+                                  e.target.checked ? [...prev, avatar.id] : prev.filter(id => id !== avatar.id),
+                                )
+                              }
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            className="dh-avatar-thumb"
+                            aria-label={`预览${avatar.name}`}
+                            onClick={() => openAvatarPreview(avatar)}
+                          >
+                            <img
+                              src={`/api/digital-human/avatars/${encodeURIComponent(avatar.id)}/preview`}
+                              alt={avatar.name}
+                              loading="lazy"
+                            />
+                          </button>
+                          <div className="dh-avatar-body">
+                            <div className="dh-avatar-name" title={avatar.name}>
+                              {avatar.name}
+                            </div>
+                            <Space size={4} wrap>
+                              <Tag color={avatar.green_screen ? 'green' : isVideo ? 'blue' : 'default'}>
+                                {avatar.green_screen && isVideo ? '绿幕视频' : isVideo ? '视频形象' : '照片形象'}
+                              </Tag>
+                              {avatar.gender && <Tag>{avatar.gender}</Tag>}
+                            </Space>
+                            <div className="dh-avatar-desc" title={avatar.description || ''}>
+                              {avatar.description || '点击预览查看素材或进入配置'}
+                            </div>
+                            <Space size={8}>
+                              <Button size="small" icon={<EyeOutlined />} onClick={() => openAvatarPreview(avatar)}>
+                                预览
+                              </Button>
+                              <Button size="small" icon={<SettingOutlined />} onClick={() => openConfigureAvatar(avatar)}>
+                                配置
+                              </Button>
+                            </Space>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ),
+          },
+          {
+            key: 'voices',
+            label: `音色工坊 (${voices.length})`,
+            children: (
+              <div>
+                <div className="dh-library-toolbar">
+                  <span style={{ fontSize: 13, color: 'var(--lp-secondary)' }}>
+                    包含本地 Qwen 3 TTS 音色与已启用的 MiMo 音色；配音在「数字人视频生成」页选择。
+                  </span>
+                  <Button type="primary" icon={<AudioOutlined />} onClick={() => setUploadVoiceOpen(true)}>
+                    添加自定义音色
+                  </Button>
+                </div>
+                {loading ? (
+                  <div style={{ textAlign: 'center', padding: 48 }}>
+                    <Spin />
+                  </div>
+                ) : voices.length === 0 ? (
+                  <Empty description="暂无可用音色" />
+                ) : (
+                  <div className="dh-voice-grid">
+                    {voices.map(voice => {
+                      const isMimo = voice.tts_provider === MIMO_PROVIDER;
+                      return (
+                        <Card key={voice.id} size="small">
+                          <Space orientation="vertical" size={8} style={{ width: '100%' }}>
+                            <strong style={{ fontSize: 14 }}>{voice.name}</strong>
+                            <Space size={4} wrap>
+                              <Tag color={isMimo ? 'gold' : 'blue'}>{isMimo ? 'MiMo TTS' : 'Qwen 3 TTS'}</Tag>
+                              {voice.language && <Tag>{LANG_LABEL[voice.language] || voice.language}</Tag>}
+                              {voice.gender && <Tag>{voice.gender}</Tag>}
+                            </Space>
+                            <Button size="small" icon={<SoundOutlined />} onClick={() => void openVoiceAudition(voice)}>
+                              试听
+                            </Button>
+                          </Space>
+                        </Card>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ),
+          },
+          {
+            key: 'video',
+            label: `数字人视频生成 (${jobs.length})`,
+            children: (
+              <div className="dh-video-layout">
+                {/* Left: Source + Script + Generation Settings */}
+                <Card
+                  title="讲解来源与生成设置"
+                  extra={
+                    <Segmented
+                      size="small"
+                      value={sourceMode}
+                      onChange={v => {
+                        const mode = v as 'landppt' | 'banana' | 'custom';
+                        setSourceMode(mode);
+                        setPickedProjectId('');
+                        if (mode === 'custom') {
+                          setVideoTitle('数字人讲解视频');
+                          setDraftPages([{ key: 'custom-1', title: '片段 1', script: '', selected: true }]);
+                        }
+                      }}
+                      options={[
+                        { label: 'LandPPT 项目', value: 'landppt' },
+                        { label: '图像 PPT', value: 'banana' },
+                        { label: '自由口播', value: 'custom' },
+                      ]}
+                    />
+                  }
+                >
+                  <Space orientation="vertical" size={14} style={{ width: '100%' }}>
+                    {sourceMode !== 'custom' && (
+                      <Space wrap style={{ width: '100%' }}>
+                        <Select
+                          style={{ minWidth: 300, flex: 1 }}
+                          placeholder={sourceMode === 'landppt' ? '选择一个 LandPPT 项目…' : '选择一个图像 PPT (Banana) 项目…'}
+                          value={pickedProjectId || undefined}
+                          loading={busyAction === 'load-slides'}
+                          onChange={id => {
+                            setPickedProjectId(id);
+                            void loadSourceSlides(sourceMode, id);
+                          }}
+                          options={(sourceMode === 'landppt' ? sources.landppt : sources.banana).map(p => ({
+                            value: p.id,
+                            label: `${p.title}（${p.slide_count} 页）`,
+                          }))}
+                        />
+                        {draftPages.length > 1 && (
+                          <Space size={6}>
+                            <Button
+                              size="small"
+                              onClick={() => setDraftPages(prev => prev.map((p, i) => ({ ...p, selected: i === 0 })))}
+                            >
+                              仅选第 1 页试跑
+                            </Button>
+                            <Button
+                              size="small"
+                              onClick={() => setDraftPages(prev => prev.map(p => ({ ...p, selected: true })))}
+                            >
+                              全选
+                            </Button>
+                          </Space>
+                        )}
+                      </Space>
+                    )}
+
+                    <Input addonBefore="视频标题" value={videoTitle} onChange={e => setVideoTitle(e.target.value)} />
+
+                    <div>
+                      <Space style={{ justifyContent: 'space-between', width: '100%', marginBottom: 8 }}>
+                        <strong style={{ fontSize: 13 }}>
+                          逐页讲解文案（已选 {draftPages.filter(p => p.selected).length}/{draftPages.length} 页）
+                        </strong>
+                        {sourceMode === 'custom' && (
+                          <Button
+                            size="small"
+                            icon={<PlusOutlined />}
+                            onClick={() =>
+                              setDraftPages(prev => [
+                                ...prev,
+                                { key: `custom-${Date.now()}`, title: `片段 ${prev.length + 1}`, script: '', selected: true },
+                              ])
+                            }
+                          >
+                            新增片段
+                          </Button>
+                        )}
+                      </Space>
+                      <div className="dh-slide-script-list">
+                        {draftPages.map((pg, idx) => (
+                          <div key={pg.key} className="dh-slide-script-row">
+                            <Space style={{ justifyContent: 'space-between', width: '100%' }}>
+                              <Checkbox
+                                checked={pg.selected}
+                                onChange={e =>
+                                  setDraftPages(prev =>
+                                    prev.map((item, i) => (i === idx ? { ...item, selected: e.target.checked } : item)),
+                                  )
+                                }
+                              >
+                                <strong>
+                                  P{idx + 1} · {pg.title}
+                                </strong>
+                              </Checkbox>
+                              {sourceMode === 'custom' && draftPages.length > 1 && (
+                                <Button
+                                  size="small"
+                                  type="text"
+                                  danger
+                                  icon={<DeleteOutlined />}
+                                  onClick={() => setDraftPages(prev => prev.filter((_, i) => i !== idx))}
+                                />
+                              )}
+                            </Space>
+                            <Input.TextArea
+                              rows={2}
+                              value={pg.script}
+                              onChange={e =>
+                                setDraftPages(prev =>
+                                  prev.map((item, i) => (i === idx ? { ...item, script: e.target.value } : item)),
+                                )
+                              }
+                              placeholder="填写该页数字人要朗读的口播演讲稿…"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <Card size="small" title="讲解设置">
+                      <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+                        <Space wrap size={12} style={{ width: '100%' }}>
+                          <div style={{ minWidth: 210, flex: 1 }}>
+                            <div style={{ fontSize: 12, marginBottom: 4 }}>数字人形象</div>
+                            <Select
+                              style={{ width: '100%' }}
+                              value={chosenAvatarId || undefined}
+                              onChange={id => {
+                                setChosenAvatarId(id);
+                                const av = avatars.find(a => a.id === id);
+                                if (av) {
+                                  setBackgroundMode(av.green_screen ? 'green' : 'original');
+                                  if (av.default_voice_id && voices.some(v => v.id === av.default_voice_id)) {
+                                    setChosenVoiceId(av.default_voice_id);
+                                  }
+                                }
+                              }}
+                              options={avatars.map(a => ({
+                                value: a.id,
+                                label: `${a.name}${a.green_screen ? '（绿幕）' : ''}`,
+                              }))}
+                            />
+                          </div>
+                          <div style={{ minWidth: 230, flex: 1 }}>
+                            <div style={{ fontSize: 12, marginBottom: 4 }}>音色</div>
+                            <Select
+                              style={{ width: '100%' }}
+                              value={chosenVoiceId || undefined}
+                              onChange={setChosenVoiceId}
+                              options={voices.map(v => ({
+                                value: v.id,
+                                label: `[${v.tts_provider === MIMO_PROVIDER ? 'MiMo' : 'Qwen3'}] ${v.name}`,
+                              }))}
+                            />
+                          </div>
+                        </Space>
+
+                        <Space wrap size={16}>
+                          <span>
+                            人物背景：
+                            <Select
+                              size="small"
+                              value={backgroundMode}
+                              onChange={v => setBackgroundMode(v as 'original' | 'green')}
+                              style={{ width: 120 }}
+                              options={[
+                                { label: '绿幕抠像', value: 'green' },
+                                { label: '保留素材背景', value: 'original' },
+                              ]}
+                            />
+                          </span>
+                          <span>
+                            语速：
+                            <InputNumber
+                              size="small"
+                              min={0.7}
+                              max={1.3}
+                              step={0.05}
+                              value={speechRate}
+                              onChange={v => setSpeechRate(Number(v || 1.0))}
+                              style={{ width: 74 }}
+                            />
+                          </span>
+                          <Space size={6}>
+                            <Switch size="small" checked={burnSubtitles} onChange={setBurnSubtitles} />
+                            <span style={{ fontSize: 13 }}>烧录中文字幕</span>
+                          </Space>
+                        </Space>
+
+                        <Space wrap>
+                          <Button
+                            icon={<SoundOutlined />}
+                            loading={busyAction === 'voice-test'}
+                            disabled={!chosenVoiceId}
+                            onClick={() => void handleVoiceTestInGenerator()}
+                          >
+                            试听配音
+                          </Button>
+                          <Button
+                            type="primary"
+                            icon={<PlayCircleOutlined />}
+                            loading={busyAction === 'submit-job'}
+                            disabled={!chosenAvatarId || !chosenVoiceId}
+                            onClick={() => void handleSubmitVideoJob()}
+                          >
+                            生成数字人讲解视频
+                          </Button>
+                        </Space>
+
+                        {voiceTestUrl && <audio src={voiceTestUrl} controls style={{ width: '100%' }} />}
+                      </Space>
+                    </Card>
+                  </Space>
+                </Card>
+
+                {/* Right: Jobs & Output Playback */}
+                <Card
+                  title={`视频任务记录 (${jobs.length})`}
+                  extra={
+                    <Button size="small" icon={<ReloadOutlined />} onClick={() => void refreshAll()}>
+                      刷新
+                    </Button>
+                  }
+                >
+                  {jobs.length === 0 ? (
+                    <Empty description="提交数字人讲解任务后，实时进度与 1080p 成片将显示在这里" />
+                  ) : (
+                    <div className="dh-job-list">
+                      {jobs.map(job => {
+                        const st = STATUS_LABELS[job.status] || { text: job.status, color: 'default' };
+                        const pct = job.total > 0 ? Math.round((job.finished / job.total) * 100) : 0;
+                        return (
+                          <Card
+                            key={job.id}
+                            size="small"
+                            title={job.title}
+                            extra={<Tag color={st.color}>{st.text}</Tag>}
+                          >
+                            <Progress percent={pct} status={job.status === 'failed' ? 'exception' : jobActive(job) ? 'active' : undefined} />
+                            <div style={{ fontSize: 12, color: 'var(--lp-secondary)', marginBottom: 6 }}>
+                              已完成 {job.finished} / {job.total} 页 · {new Date(job.created_at * 1000).toLocaleString('zh-CN')}
+                            </div>
+                            {job.error && <Alert type="error" title={job.error} style={{ marginBottom: 8 }} />}
+
+                            <div className="dh-job-pages">
+                              {job.pages.map(pg => {
+                                const pst = STATUS_LABELS[pg.status] || { text: pg.status, color: 'default' };
+                                return (
+                                  <div key={pg.position} className="dh-job-page-row">
+                                    <span>
+                                      第 {pg.position} 页 · {pg.title}
+                                      {pg.duration ? ` (${pg.duration}s)` : ''}
+                                      {pg.detail ? ` · ${pg.detail}` : ''}
+                                    </span>
+                                    <Space size={6}>
+                                      <Tag color={pst.color} style={{ margin: 0 }}>
+                                        {pst.text}
+                                      </Tag>
+                                      {pg.video_url && (
+                                        <Button
+                                          size="small"
+                                          type="link"
+                                          style={{ padding: 0 }}
+                                          onClick={() => openVideoPlayerModal(`${job.title} · 第 ${pg.position} 页`, pg.video_url!)}
+                                        >
+                                          播放
+                                        </Button>
+                                      )}
+                                    </Space>
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            <Space wrap size={8} style={{ marginTop: 10 }}>
+                              {job.video_url && (
+                                <>
+                                  <Button
+                                    size="small"
+                                    type="primary"
+                                    icon={<PlayCircleOutlined />}
+                                    onClick={() => openVideoPlayerModal(job.title, job.video_url!)}
+                                  >
+                                    播放成片
+                                  </Button>
+                                  <Button size="small" icon={<DownloadOutlined />} href={`${job.video_url}?download=true`}>
+                                    下载 MP4
+                                  </Button>
+                                </>
+                              )}
+                              {(job.status === 'failed' || job.status === 'partial') && (
+                                <Button size="small" icon={<ReloadOutlined />} onClick={() => void handleJobAction(job.id, 'retry')}>
+                                  重试失败页
+                                </Button>
+                              )}
+                              {jobActive(job) && !job.cancel_requested && (
+                                <Button size="small" danger icon={<StopOutlined />} onClick={() => void handleJobAction(job.id, 'cancel')}>
+                                  取消任务
+                                </Button>
+                              )}
+                              {!jobActive(job) && (
+                                <Popconfirm title="删除该视频任务及成片？" onConfirm={() => void handleJobAction(job.id, 'delete')}>
+                                  <Button size="small" type="text" danger icon={<DeleteOutlined />} />
+                                </Popconfirm>
+                              )}
+                            </Space>
+                          </Card>
+                        );
+                      })}
+                    </div>
+                  )}
+                </Card>
+              </div>
+            ),
+          },
+        ]}
+      />
+
+      {/* Popup Preview Modal (Video / Photo / Audio) */}
+      <Modal
+        open={previewModal.open}
+        title={previewModal.title}
+        footer={null}
+        width={previewModal.kind === 'audio' ? 480 : 760}
+        destroyOnHidden
+        onCancel={() => {
+          revokePreviewUrl();
+          setPreviewModal({ open: false, title: '', kind: 'image', src: '' });
+        }}
+      >
+        <div className="dh-media-preview-box">
+          {previewModal.loading ? (
+            <Spin tip="正在加载试听…" />
+          ) : previewModal.kind === 'video' ? (
+            <video src={previewModal.src} controls autoPlay playsInline />
+          ) : previewModal.kind === 'audio' ? (
+            <audio src={previewModal.src} controls autoPlay />
+          ) : (
+            <img src={previewModal.src} alt={previewModal.title} />
+          )}
+        </div>
+      </Modal>
+
+      {/* Upload Digital Human Avatar Modal (Top-Right trigger) */}
+      <Modal
+        open={uploadAvatarOpen}
+        title="上传数字人形象"
+        okText="上传形象"
+        cancelText="取消"
+        confirmLoading={busyAction === 'upload-avatar'}
+        onCancel={() => setUploadAvatarOpen(false)}
+        onOk={() => void handleUploadAvatar()}
+      >
+        <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+          <Input placeholder="形象名称（必填）" maxLength={80} value={upAvName} onChange={e => setUpAvName(e.target.value)} />
+          <Space style={{ width: '100%' }}>
+            <Select
+              style={{ width: 120 }}
+              value={upAvGender}
+              onChange={v => setUpAvGender(v as '' | '男' | '女')}
+              options={[
+                { label: '性别未指定', value: '' },
+                { label: '男', value: '男' },
+                { label: '女', value: '女' },
+              ]}
+            />
+            <Select
+              style={{ minWidth: 260, flex: 1 }}
+              value={upAvVoice}
+              onChange={setUpAvVoice}
+              options={[
+                { label: '默认音色：跟随项目设置', value: '' },
+                ...voices.map(v => ({ label: v.name, value: v.id })),
+              ]}
+            />
+          </Space>
+          <Input.TextArea
+            rows={2}
+            maxLength={240}
+            placeholder="形象说明（可选）"
+            value={upAvDesc}
+            onChange={e => setUpAvDesc(e.target.value)}
+          />
+          <Checkbox checked={upAvGreen} onChange={e => setUpAvGreen(e.target.checked)}>
+            默认使用绿幕抠像
+          </Checkbox>
+          <div>
+            <div style={{ fontSize: 12, marginBottom: 4 }}>选择照片或视频（.png/.jpg/.webp/.mp4/.mov，≤ 20 MiB）</div>
+            <input
+              type="file"
+              accept=".png,.jpg,.jpeg,.webp,.mp4,.mov"
+              onChange={e => setUpAvFile(e.target.files?.[0] || null)}
+            />
+          </div>
+          <Checkbox checked={upAvAuth} onChange={e => setUpAvAuth(e.target.checked)}>
+            我确认拥有该数字人形象的使用授权
+          </Checkbox>
+        </Space>
+      </Modal>
+
+      {/* Configure Avatar Modal */}
+      <Modal
+        open={Boolean(configAvatarTarget)}
+        title="配置数字人形象"
+        okText="保存配置"
+        cancelText="取消"
+        confirmLoading={busyAction === 'save-avatar'}
+        onCancel={() => setConfigAvatarTarget(null)}
+        onOk={() => void handleSaveAvatarConfig()}
+      >
+        <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+          <Input addonBefore="形象名称" maxLength={80} value={cfgName} onChange={e => setCfgName(e.target.value)} />
+          <Space style={{ width: '100%' }}>
+            <Select
+              style={{ width: 120 }}
+              value={cfgGender}
+              onChange={v => setCfgGender(v as '' | '男' | '女')}
+              options={[
+                { label: '未指定', value: '' },
+                { label: '男', value: '男' },
+                { label: '女', value: '女' },
+              ]}
+            />
+            <Select
+              style={{ minWidth: 260, flex: 1 }}
+              value={cfgVoice}
+              onChange={setCfgVoice}
+              options={[
+                { label: '默认音色：跟随项目设置', value: '' },
+                ...voices.map(v => ({ label: v.name, value: v.id })),
+              ]}
+            />
+          </Space>
+          <Input.TextArea
+            rows={2}
+            maxLength={240}
+            placeholder="形象说明"
+            value={cfgDesc}
+            onChange={e => setCfgDesc(e.target.value)}
+          />
+          <Checkbox checked={cfgGreen} onChange={e => setCfgGreen(e.target.checked)}>
+            默认使用绿幕抠像
+          </Checkbox>
+        </Space>
+      </Modal>
+
+      {/* Upload Custom Voice Modal */}
+      <Modal
+        open={uploadVoiceOpen}
+        title="添加自定义音色"
+        okText="添加音色"
+        cancelText="取消"
+        confirmLoading={busyAction === 'upload-voice'}
+        onCancel={() => setUploadVoiceOpen(false)}
+        onOk={() => void handleUploadVoice()}
+      >
+        <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+          <Input placeholder="音色名称（必填）" maxLength={80} value={upVoName} onChange={e => setUpVoName(e.target.value)} />
+          <Input.TextArea
+            rows={3}
+            maxLength={1000}
+            placeholder="参考录音原文（必填，需与上传音频内容一致）"
+            value={upVoText}
+            onChange={e => setUpVoText(e.target.value)}
+          />
+          <div>
+            <div style={{ fontSize: 12, marginBottom: 4 }}>参考录音文件（.wav/.mp3/.m4a/.flac，≤ 20 MiB）</div>
+            <input
+              type="file"
+              accept=".wav,.mp3,.m4a,.flac"
+              onChange={e => setUpVoFile(e.target.files?.[0] || null)}
+            />
+          </div>
+          <Checkbox checked={upVoAuth} onChange={e => setUpVoAuth(e.target.checked)}>
+            我确认拥有该声音样本的使用授权
+          </Checkbox>
+        </Space>
+      </Modal>
+
+      {/* Configure MiMo TTS Modal */}
+      <Modal
+        open={mimoModalOpen}
+        title="配置 MiMo TTS"
+        okText="保存配置"
+        cancelText="取消"
+        confirmLoading={busyAction === 'save-mimo'}
+        onCancel={() => setMimoModalOpen(false)}
+        onOk={() => void handleSaveMimo()}
+      >
+        <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+          <div style={{ fontSize: 13, color: 'var(--lp-secondary)' }}>
+            模型：{mimoModel?.model_name || 'mimo-v2.5-tts'} · API 密钥{mimoModel?.has_api_key ? '已配置' : '未配置'}
+          </div>
+          <Checkbox checked={mimoEnabledDraft} onChange={e => setMimoEnabledDraft(e.target.checked)}>
+            启用 MiMo 音色（在音色工坊与视频生成页显示 9 个 MiMo 预设音色）
+          </Checkbox>
+        </Space>
+      </Modal>
+    </div>
+  );
+}

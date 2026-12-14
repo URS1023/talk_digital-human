@@ -1,0 +1,234 @@
+.dh-studio {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 20px 24px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dh-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--lp-border);
+}
+
+.dh-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dh-icon-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  background: var(--lp-info-bg);
+  color: var(--lp-info);
+  border: 1px solid var(--lp-border);
+}
+
+.dh-title-row h1 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.25;
+  color: var(--lp-text);
+}
+
+.dh-sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--lp-secondary);
+}
+
+.dh-model-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+}
+
+.dh-library-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.dh-avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(216px, 1fr));
+  gap: 14px;
+}
+
+.dh-voice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 12px;
+}
+
+.dh-avatar-card {
+  position: relative;
+  border: 1.5px solid var(--lp-border);
+  background: var(--lp-surface);
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.dh-avatar-card:hover {
+  border-color: var(--lp-border-strong);
+  transform: translateY(-2px);
+}
+
+.dh-avatar-card.is-selected {
+  border-color: var(--lp-accent);
+  box-shadow: 0 0 0 2px var(--lp-accent-bg);
+}
+
+.dh-card-checkbox {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  background: rgba(15, 18, 24, 0.72);
+  padding: 2px 6px;
+  border-radius: 6px;
+  backdrop-filter: blur(4px);
+}
+
+.dh-avatar-thumb {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border: none;
+  padding: 0;
+  margin: 0;
+  background: var(--lp-elevated);
+  cursor: pointer;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dh-avatar-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dh-avatar-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dh-avatar-name {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--lp-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dh-avatar-desc {
+  font-size: 12px;
+  color: var(--lp-secondary);
+  min-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dh-video-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(340px, 0.9fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1080px) {
+  .dh-video-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dh-slide-script-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 460px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.dh-slide-script-row {
+  border: 1px solid var(--lp-border);
+  background: var(--lp-elevated);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dh-media-preview-box {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 180px;
+}
+
+.dh-media-preview-box video,
+.dh-media-preview-box img {
+  max-width: 100%;
+  max-height: 68vh;
+  border-radius: 10px;
+  background: #000;
+}
+
+.dh-media-preview-box audio {
+  width: 100%;
+}
+
+.dh-job-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dh-job-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.dh-job-page-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--lp-elevated);
+  border: 1px solid var(--lp-border);
+  font-size: 12px;
+}

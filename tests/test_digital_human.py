@@ -1,0 +1,611 @@
+"""Unit and end-to-end tests for the standalone Digital Human module in LandPPT."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import subprocess
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
+
+from landppt.digital_human.client import (
+    MIMO_PROVIDER,
+    TTS_MODEL,
+    VIDEO_MODEL,
+    DigitalHumanError,
+    filter_library_items,
+    find_mimo_model,
+    get_avatar_service_url,
+    resolve_voice_tts_model,
+)
+from landppt.digital_human.video_composition import (
+    build_ass_subtitles,
+    check_ffmpeg_tools,
+    compose_page,
+    join_pages,
+    probe_presenter_duration,
+)
+
+
+def _make_sample_slide_png() -> bytes:
+    img = Image.new("RGB", (1280, 720), (242, 246, 255))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([48, 48, 1232, 160], fill=(30, 64, 175))
+    draw.rectangle([48, 200, 1232, 650], fill=(255, 255, 255), outline=(203, 213, 225), width=3)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _make_sample_presenter_mp4(dest: Path, *, green: bool = True, duration: float = 1.2) -> Path:
+    check_ffmpeg_tools()
+    color = "0x16B856" if green else "0x1E293B"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c={color}:s=512x640:r=25:d={duration}",
+            "-f",
+            "lavfi",
+            "-i",
+            f"anullsrc=r=44100:cl=stereo:d={duration}",
+            "-shortest",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "96k",
+            str(dest),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return dest
+
+
+class _FakeStudioResponse:
+    def __init__(self, *, json_data: Any = None, content: bytes = b"", content_type: str = "application/octet-stream"):
+        self._json_data = json_data
+        self.content = content
+        self.headers = {"content-type": content_type}
+
+    def json(self) -> Any:
+        return self._json_data
+
+
+class _FakeStudioState:
+    def __init__(self, sample_mp4: Path, *, fail_second_page_once: bool = False):
+        self.sample_mp4 = sample_mp4
+        self.mimo_enabled = True
+        self.fail_second_page_once = fail_second_page_once
+        self.failed_once = False
+        self.submitted_titles: List[str] = []
+        self.remote_jobs: Dict[str, Dict[str, Any]] = {}
+        self.avatars: List[Dict[str, Any]] = [
+            {
+                "id": "avatar-preset-video",
+                "name": "绿幕女主播",
+                "media_type": "video",
+                "source_type": "builtin",
+                "gender": "女",
+                "description": "预设绿幕视频形象",
+                "default_voice_id": "voice-qwen-1",
+            },
+            {
+                "id": "avatar-preset-photo",
+                "name": "演播室男主播",
+                "media_type": "image",
+                "source_type": "cloud_download",
+                "gender": "男",
+                "description": "预设照片形象",
+                "default_voice_id": "voice-mimo-1",
+            },
+            {
+                "id": "avatar-other-user",
+                "name": "他人上传形象",
+                "media_type": "image",
+                "source_type": "uploaded",
+            },
+        ]
+        self.voices: List[Dict[str, Any]] = [
+            {
+                "id": "voice-qwen-1",
+                "name": "温润女声",
+                "source_type": "system_clone",
+                "tts_provider": "qwen3_tts_local",
+                "language": "zh",
+                "gender": "女",
+                "duration_sec": 6.2,
+                "description": "Qwen 3 TTS 本地音色",
+            },
+            {
+                "id": "voice-mimo-1",
+                "name": "MiMo 播音男声",
+                "source_type": "api_preset",
+                "tts_provider": MIMO_PROVIDER,
+                "language": "zh",
+                "gender": "男",
+                "duration_sec": 0.0,
+                "description": "MiMo TTS 预置音色",
+            },
+            {
+                "id": "voice-other-user",
+                "name": "他人克隆音色",
+                "source_type": "cloned",
+                "tts_provider": "qwen3_tts_local",
+            },
+        ]
+
+    def models(self) -> List[Dict[str, Any]]:
+        return [
+            {
+                "id": TTS_MODEL,
+                "name": "Qwen 3 TTS (本地)",
+                "category": "tts",
+                "provider": "qwen3_tts",
+                "enabled": True,
+                "is_default": True,
+                "model_name": "qwen3-tts",
+                "has_api_key": False,
+            },
+            {
+                "id": VIDEO_MODEL,
+                "name": "QuickTalk HD (本地)",
+                "category": "video",
+                "provider": "quicktalk",
+                "enabled": True,
+                "is_default": True,
+                "model_name": "quicktalk-hd",
+                "has_api_key": False,
+            },
+            {
+                "id": "tts_mimo_001",
+                "name": "MiMo TTS",
+                "category": "tts",
+                "provider": MIMO_PROVIDER,
+                "enabled": self.mimo_enabled,
+                "is_default": False,
+                "model_name": "mimo-v2.5-tts",
+                "has_api_key": True,
+            },
+            {
+                "id": "unrelated-legacy-model",
+                "name": "Should Be Filtered Out",
+                "category": "video",
+                "provider": "other",
+                "enabled": True,
+            },
+        ]
+
+
+def _make_fake_client_cls(state: _FakeStudioState):
+    class _FakeAvatarStudioClient:
+        def __init__(self, base_url: str | None = None):
+            self.base_url = base_url or "http://192.168.1.229:8600"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return None
+
+        def get_json(self, path: str) -> Any:
+            clean = path.lstrip("/")
+            if clean == "health":
+                return {"status": "ok", "gpu": "GPU 1", "version": "3.0.0"}
+            if clean == "models":
+                return state.models()
+            if clean == "avatars":
+                return list(state.avatars)
+            if clean == "voices":
+                return list(state.voices)
+            if clean.startswith("videos/jobs/"):
+                rid = clean.split("/")[-1]
+                return state.remote_jobs[rid]
+            raise AssertionError(f"Unexpected GET {path}")
+
+        def request(self, path: str, method: str = "GET", **kwargs) -> _FakeStudioResponse:
+            clean = path.lstrip("/")
+            if method == "PUT" and clean == "models/tts_mimo_001":
+                state.mimo_enabled = bool((kwargs.get("json") or {}).get("enabled"))
+                mimo = [m for m in state.models() if m["id"] == "tts_mimo_001"][0]
+                return _FakeStudioResponse(json_data=mimo)
+            if method == "POST" and clean == "avatars/upload":
+                new_id = f"avatar-up-{uuid.uuid4().hex[:6]}"
+                name = (kwargs.get("data") or {}).get("name", "Uploaded")
+                state.avatars.append(
+                    {
+                        "id": new_id,
+                        "name": name,
+                        "media_type": "image",
+                        "source_type": "uploaded",
+                    }
+                )
+                return _FakeStudioResponse(json_data={"id": new_id, "name": name})
+            if method == "POST" and clean == "voices/upload":
+                new_id = f"voice-up-{uuid.uuid4().hex[:6]}"
+                name = (kwargs.get("data") or {}).get("name", "Cloned")
+                state.voices.append(
+                    {
+                        "id": new_id,
+                        "name": name,
+                        "source_type": "cloned",
+                        "tts_provider": "qwen3_tts_local",
+                    }
+                )
+                return _FakeStudioResponse(json_data={"id": new_id, "name": name})
+            if method == "GET" and clean.endswith("/preview"):
+                return _FakeStudioResponse(content=_make_sample_slide_png(), content_type="image/png")
+            if method == "GET" and clean.endswith("/video"):
+                return _FakeStudioResponse(content=state.sample_mp4.read_bytes(), content_type="video/mp4")
+            if method == "POST" and clean == "voices/preview":
+                return _FakeStudioResponse(content=b"RIFF\x24\x00\x00\x00WAVEfmt ", content_type="audio/wav")
+            raise AssertionError(f"Unexpected {method} {path}")
+
+        def submit_video(self, title: str, script: str, settings: Dict[str, Any]) -> str:
+            state.submitted_titles.append(title)
+            rid = f"remote-{len(state.submitted_titles)}"
+            if state.fail_second_page_once and "-2-0" in title and not state.failed_once:
+                state.failed_once = True
+                state.remote_jobs[rid] = {"id": rid, "status": "failed", "error": "transient error"}
+            else:
+                state.remote_jobs[rid] = {"id": rid, "status": "completed"}
+            return rid
+
+        def download_video(self, remote_id: str, dest: Path) -> None:
+            dest.write_bytes(state.sample_mp4.read_bytes())
+
+    return _FakeAvatarStudioClient
+
+
+def test_client_url_and_filtering(monkeypatch, tmp_path: Path):
+    monkeypatch.delenv("LANDPPT_AVATAR_URL", raising=False)
+    monkeypatch.delenv("PPT_AVATAR_URL", raising=False)
+    assert get_avatar_service_url() == "http://192.168.1.229:8600"
+
+    monkeypatch.setenv("LANDPPT_AVATAR_URL", "http://10.0.0.8:8600/")
+    assert get_avatar_service_url() == "http://10.0.0.8:8600"
+
+    sample_mp4 = _make_sample_presenter_mp4(tmp_path / "p.mp4")
+    state = _FakeStudioState(sample_mp4)
+    fake_cls = _make_fake_client_cls(state)
+    with fake_cls() as studio:
+        avatars = filter_library_items(studio, "avatars", set())
+        ids = [a["id"] for a in avatars]
+        assert ids == ["avatar-preset-video", "avatar-preset-photo"]
+        assert avatars[0]["green_screen"] is True
+        assert avatars[1]["green_screen"] is False
+
+        mimo = find_mimo_model(studio.get_json("models"))
+        assert mimo is not None and mimo["id"] == "tts_mimo_001"
+        assert resolve_voice_tts_model(studio, state.voices[0]) == TTS_MODEL
+        assert resolve_voice_tts_model(studio, state.voices[1]) == "tts_mimo_001"
+
+        state.mimo_enabled = False
+        with pytest.raises(DigitalHumanError) as exc_info:
+            resolve_voice_tts_model(studio, state.voices[1])
+        assert exc_info.value.code == "mimo_unavailable"
+
+
+def test_ass_subtitles_and_ffmpeg_composition(tmp_path: Path):
+    ass_text = build_ass_subtitles("大家好，欢迎收看今天的课程！这是一段测试字幕。", 4.0)
+    assert "[Script Info]" in ass_text
+    assert "Dialogue:" in ass_text
+    assert "Microsoft YaHei" in ass_text
+
+    presenter = _make_sample_presenter_mp4(tmp_path / "presenter.mp4", green=True, duration=1.2)
+    slide_png = _make_sample_slide_png()
+
+    # 1. Keyed PPT + green-screen presenter + captions
+    seg1 = tmp_path / "page-01.mp4"
+    dur1 = compose_page(
+        tmp_path,
+        slide_png,
+        presenter,
+        seg1,
+        "第一页讲解：展示 PPT 与绿幕数字人抠像合成。",
+        keyed=True,
+        captions=True,
+    )
+    assert seg1.is_file() and seg1.stat().st_size > 10_000
+    assert 0.8 <= dur1 <= 2.5
+
+    # 2. Standalone talking-head mode (no PPT slide)
+    seg2 = tmp_path / "page-02.mp4"
+    dur2 = compose_page(
+        tmp_path,
+        None,
+        presenter,
+        seg2,
+        "第二页自由口播模式。",
+        keyed=False,
+        captions=True,
+    )
+    assert seg2.is_file() and seg2.stat().st_size > 10_000
+    assert 0.8 <= dur2 <= 2.5
+
+    # 3. Concat both 1080p segments
+    final_mp4 = tmp_path / "final.mp4"
+    join_pages(tmp_path, [seg1, seg2], final_mp4)
+    assert final_mp4.is_file()
+    total_dur = probe_presenter_duration(tmp_path, final_mp4)
+    assert total_dur >= (dur1 + dur2) * 0.85
+
+
+def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
+    from landppt.auth.auth_service import get_auth_service
+    from landppt.database.database import SessionLocal, init_db
+    from landppt.database.models import Project, SlideData, SpeechScript, User, UserSession
+    from landppt.digital_human.models import DigitalHumanAsset, DigitalHumanAvatarSetting, DigitalHumanJob
+    from landppt.main import app
+
+    monkeypatch.setenv("LANDPPT_DIGITAL_HUMAN_DIR", str(tmp_path / "dh_store"))
+    asyncio.run(init_db(bootstrap_admin=True))
+
+    with SessionLocal() as db:
+        user = db.query(User).first()
+        assert user is not None
+        user_id = user.id
+
+    sample_mp4 = _make_sample_presenter_mp4(tmp_path / "studio_presenter.mp4", green=True, duration=1.0)
+    state = _FakeStudioState(sample_mp4, fail_second_page_once=True)
+    fake_cls = _make_fake_client_cls(state)
+
+    # Seed a temporary LandPPT project with 2 slides + 1 speech script
+    seed_project_id = f"dh-test-proj-{uuid.uuid4().hex[:8]}"
+    with SessionLocal() as db:
+        proj = Project(
+            project_id=seed_project_id,
+            user_id=user_id,
+            title="数字人联调测试课件",
+            scenario="general",
+            topic="测试主题",
+            status="completed",
+        )
+        db.add(proj)
+        db.flush()
+        db.add(
+            SlideData(
+                project_id=seed_project_id,
+                slide_id="sl-1",
+                slide_index=0,
+                title="封面页",
+                content_type="title",
+                html_content="<html><body style='background:#1e3a8a;color:#fff'><h1>封面页</h1></body></html>",
+            )
+        )
+        db.add(
+            SlideData(
+                project_id=seed_project_id,
+                slide_id="sl-2",
+                slide_index=1,
+                title="核心原理",
+                content_type="content",
+                html_content="<html><body style='background:#f8fafc;color:#0f172a'><h2>核心原理</h2></body></html>",
+            )
+        )
+        db.add(
+            SpeechScript(
+                project_id=seed_project_id,
+                slide_index=0,
+                slide_title="封面页",
+                script_content="大家好，这是封面页的默认讲稿。",
+                generation_type="single",
+                tone="professional",
+                target_audience="general",
+                language_complexity="medium",
+                speaking_pace="normal",
+            )
+        )
+        db.commit()
+
+    auth_service = get_auth_service()
+    with SessionLocal() as db:
+        session_id = auth_service.create_session(db, user)
+
+    created_job_ids: List[str] = []
+    try:
+        with (
+            patch("landppt.digital_human.service.AvatarStudioClient", fake_cls),
+            patch(
+                "landppt.digital_human.service.render_html_slide_to_png",
+                return_value=_make_sample_slide_png(),
+            ),
+            TestClient(app) as client,
+        ):
+            # 1. Auth enforcement
+            assert client.get("/api/digital-human/models").status_code == 401
+            assert client.get("/api/digital-human/avatars").status_code == 401
+            assert client.get("/api/digital-human/jobs").status_code == 401
+
+            client.cookies.set("session_id", session_id)
+
+            # 2. Shell HTML entry
+            shell = client.get("/digital-human")
+            assert shell.status_code == 200
+            assert '"page": "digital-human"' in shell.text
+
+            # 3. Model Center (only Qwen 3 TTS, QuickTalk HD, MiMo TTS)
+            models_resp = client.get("/api/digital-human/models")
+            assert models_resp.status_code == 200
+            models_body = models_resp.json()
+            assert models_body["online"] is True
+            assert len(models_body["models"]) == 3
+            assert {m["id"] for m in models_body["models"]} == {TTS_MODEL, VIDEO_MODEL, "tts_mimo_001"}
+
+            # 4. Toggle MiMo off -> MiMo voices hidden; toggle back on -> restored
+            assert client.patch("/api/digital-human/models/mimo", json={"enabled": False}).status_code == 200
+            voices_no_mimo = client.get("/api/digital-human/voices").json()["items"]
+            assert [v["id"] for v in voices_no_mimo] == ["voice-qwen-1"]
+
+            assert client.patch("/api/digital-human/models/mimo", json={"enabled": True}).status_code == 200
+            voices_with_mimo = client.get("/api/digital-human/voices").json()["items"]
+            assert [v["id"] for v in voices_with_mimo] == ["voice-qwen-1", "voice-mimo-1"]
+
+            # 5. Avatar library: list, preview, video, config override, upload, batch soft-delete
+            avatars = client.get("/api/digital-human/avatars").json()["items"]
+            assert [a["id"] for a in avatars] == ["avatar-preset-video", "avatar-preset-photo"]
+
+            assert client.get("/api/digital-human/avatars/avatar-preset-video/preview").status_code == 200
+            video_prev = client.get("/api/digital-human/avatars/avatar-preset-video/video")
+            assert video_prev.status_code == 200
+            assert video_prev.headers["content-type"].startswith("video/mp4")
+            assert client.get("/api/digital-human/avatars/avatar-preset-photo/video").status_code == 404
+
+            cfg_resp = client.patch(
+                "/api/digital-human/avatars/avatar-preset-video",
+                json={
+                    "name": "自定义演播室女主",
+                    "gender": "女",
+                    "description": "高清绿幕口播",
+                    "default_voice_id": "voice-mimo-1",
+                    "green_screen": True,
+                },
+            )
+            assert cfg_resp.status_code == 200
+            assert cfg_resp.json()["item"]["name"] == "自定义演播室女主"
+
+            # Upload without authorization must fail 422
+            bad_up = client.post(
+                "/api/digital-human/avatars/upload",
+                data={"name": "未授权形象", "authorized": "false"},
+                files={"file": ("face.png", _make_sample_slide_png(), "image/png")},
+            )
+            assert bad_up.status_code == 422
+
+            ok_up = client.post(
+                "/api/digital-human/avatars/upload",
+                data={"name": "测试上传形象", "authorized": "true", "gender": "女"},
+                files={"file": ("face.png", _make_sample_slide_png(), "image/png")},
+            )
+            assert ok_up.status_code == 201
+            uploaded_id = ok_up.json()["item"]["id"]
+
+            del_resp = client.request("DELETE", "/api/digital-human/avatars", json={"ids": [uploaded_id]})
+            assert del_resp.status_code == 200
+            assert del_resp.json()["removed"] == 1
+            remaining_ids = [a["id"] for a in client.get("/api/digital-human/avatars").json()["items"]]
+            assert uploaded_id not in remaining_ids
+
+            # 6. Voice preview WAV synthesis
+            wav_resp = client.post(
+                "/api/digital-human/voice-preview",
+                json={"voice_id": "voice-mimo-1", "text": "你好，这是测试音色。"},
+            )
+            assert wav_resp.status_code == 200
+            assert wav_resp.content.startswith(b"RIFF")
+
+            # 7. PPT sources discovery (verifies /sources is not shadowed!)
+            sources_resp = client.get("/api/digital-human/sources")
+            assert sources_resp.status_code == 200
+            lp_sources = sources_resp.json()["landppt"]
+            assert any(p["id"] == seed_project_id for p in lp_sources)
+
+            slides_resp = client.get(f"/api/digital-human/sources/landppt/{seed_project_id}/slides")
+            assert slides_resp.status_code == 200
+            slides_data = slides_resp.json()["slides"]
+            assert len(slides_data) == 2
+            assert "封面页的默认讲稿" in slides_data[0]["script"]
+
+            # 8. Create 2-page video job -> page 1 succeeds, page 2 fails once -> retry finishes cleanly!
+            create_resp = client.post(
+                "/api/digital-human/jobs",
+                json={
+                    "source_type": "landppt",
+                    "source_project_id": seed_project_id,
+                    "title": "端到端联调讲解",
+                    "avatar_id": "avatar-preset-video",
+                    "voice_id": "voice-mimo-1",
+                    "background": "green",
+                    "speech_rate": 1.0,
+                    "subtitles": True,
+                    "pages": [
+                        {"slide_index": 0, "slide_id": "sl-1", "title": "封面页", "script": "第一页讲解测试。"},
+                        {"slide_index": 1, "slide_id": "sl-2", "title": "核心原理", "script": "第二页讲解测试。"},
+                    ],
+                },
+            )
+            assert create_resp.status_code == 202
+            job_id = create_resp.json()["job"]["id"]
+            created_job_ids.append(job_id)
+
+            # Poll until partial failure
+            deadline = time.monotonic() + 30
+            job_state: Dict[str, Any] = {}
+            while time.monotonic() < deadline:
+                job_state = client.get(f"/api/digital-human/jobs/{job_id}").json()["job"]
+                if job_state["status"] in ("partial", "completed", "failed"):
+                    break
+                time.sleep(0.2)
+            assert job_state["status"] == "partial"
+            assert job_state["finished"] == 1
+            assert job_state["pages"][0]["status"] == "completed"
+            assert job_state["pages"][1]["status"] == "failed"
+
+            # Retry should reuse page 1 and only submit page 2
+            submitted_before_retry = len(state.submitted_titles)
+            retry_resp = client.post(f"/api/digital-human/jobs/{job_id}/retry")
+            assert retry_resp.status_code == 200
+
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                job_state = client.get(f"/api/digital-human/jobs/{job_id}").json()["job"]
+                if job_state["status"] in ("completed", "failed", "partial"):
+                    break
+                time.sleep(0.2)
+            assert job_state["status"] == "completed"
+            assert job_state["finished"] == 2
+            assert len(state.submitted_titles) == submitted_before_retry + 1
+
+            # Download final MP4 and per-page MP4
+            dl_resp = client.get(f"/api/digital-human/jobs/{job_id}/video?download=1")
+            assert dl_resp.status_code == 200
+            assert dl_resp.headers["content-type"].startswith("video/mp4")
+            assert "attachment;" in dl_resp.headers.get("content-disposition", "")
+            assert len(dl_resp.content) > 15_000
+
+            seg_resp = client.get(f"/api/digital-human/jobs/{job_id}/pages/1/video")
+            assert seg_resp.status_code == 200
+            assert len(seg_resp.content) > 10_000
+
+            # Jobs list endpoint & delete
+            list_jobs = client.get("/api/digital-human/jobs").json()["jobs"]
+            assert any(j["id"] == job_id for j in list_jobs)
+
+            del_job = client.delete(f"/api/digital-human/jobs/{job_id}")
+            assert del_job.status_code == 200
+            created_job_ids.remove(job_id)
+    finally:
+        with SessionLocal() as db:
+            for jid in created_job_ids:
+                row = db.get(DigitalHumanJob, jid)
+                if row:
+                    db.delete(row)
+            db.query(DigitalHumanAvatarSetting).filter(
+                DigitalHumanAvatarSetting.user_id == user_id,
+                DigitalHumanAvatarSetting.asset_id.in_(["avatar-preset-video"])
+                | DigitalHumanAvatarSetting.asset_id.like("avatar-up-%"),
+            ).delete(synchronize_session=False)
+            db.query(DigitalHumanAsset).filter(
+                DigitalHumanAsset.user_id == user_id,
+                DigitalHumanAsset.asset_id.like("avatar-up-%"),
+            ).delete(synchronize_session=False)
+            db.query(SpeechScript).filter(SpeechScript.project_id == seed_project_id).delete()
+            db.query(SlideData).filter(SlideData.project_id == seed_project_id).delete()
+            db.query(Project).filter(Project.project_id == seed_project_id).delete()
+            db.query(UserSession).filter(UserSession.session_id == session_id).delete()
+            db.commit()
