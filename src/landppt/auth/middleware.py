@@ -98,6 +98,8 @@ class AuthMiddleware:
             "/api/image/thumbnail/",  # 图片缩略图访问无需认证
             "/share/",  # 公开分享链接无需认证
             "/api/share/",  # 分享API无需认证
+            "/s/",  # 双链只读分发页 (/s/ppt/<token>, /s/video/<token>) 无需认证
+            "/api/public/share/",  # 双链只读分发公开数据与水印视频流无需认证
         ]
 
     def is_public_path(self, path: str) -> bool:

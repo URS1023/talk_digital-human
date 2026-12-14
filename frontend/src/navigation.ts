@@ -4,7 +4,7 @@ import type { ApiData } from './api';
 export const sectionPaths: Record<string, string> = {
   '/home': 'home', '/dashboard': 'dashboard', '/projects': 'projects',
   '/create': 'create-project', '/scenarios': 'create-project',
-  '/global-master-templates': 'templates', '/image-gallery': 'image-gallery', '/banana-slides': 'banana-slides', '/eduslide': 'eduslide', '/digital-human': 'digital-human', '/ai-config': 'settings',
+  '/global-master-templates': 'templates', '/image-gallery': 'image-gallery', '/banana-slides': 'banana-slides', '/eduslide': 'eduslide', '/digital-human': 'digital-human', '/distribution': 'distribution', '/ai-config': 'settings',
   '/auth/profile': 'profile', '/credits': 'credits', '/research': 'research',
   '/image-generation-test': 'image-generation', '/sponsors': 'sponsor-thanks',
   '/admin': 'admin-users', '/admin/users': 'admin-users', '/admin/smtp': 'admin-settings',

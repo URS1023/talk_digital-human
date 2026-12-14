@@ -21,6 +21,7 @@ import {
   BookOutlined,
   VideoCameraOutlined,
   RocketOutlined,
+  ShareAltOutlined,
   DownOutlined,
   UpOutlined,
 } from '@ant-design/icons';
@@ -155,6 +156,7 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
     { label: '图像 PPT', href: '/banana-slides', icon: <ThunderboltOutlined aria-hidden />, badge: { text: '2K', tone: 'indigo' } },
     { label: '教材工坊', href: '/eduslide', icon: <BookOutlined aria-hidden />, badge: { text: '热门', tone: 'hot' } },
     { label: '素材图库', href: '/image-gallery', icon: <PictureOutlined aria-hidden /> },
+    { label: '水印与外链', href: '/distribution', icon: <ShareAltOutlined aria-hidden />, badge: { text: '双链', tone: 'indigo' } },
   ];
 
   const current = (href: string) =>
