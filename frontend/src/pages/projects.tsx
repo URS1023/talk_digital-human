@@ -267,6 +267,7 @@ export default function Projects({ data }: { data: ApiData }) {
                     <div className="ac-media-actions">
                       <Button size="small" type="primary" href="/banana-slides">打开画布编辑</Button>
                       <Button size="small" href="/digital-human">转数字人视频</Button>
+                      <Button size="small" href={`/distribution?kind=banana&id=${encodeURIComponent(item.id)}`}>水印外链</Button>
                     </div>
                   </div>
                 </article>
@@ -353,7 +354,10 @@ export default function Projects({ data }: { data: ApiData }) {
                       <div className="ac-media-actions">
                         <Button size="small" type="primary" href="/digital-human">管理任务</Button>
                         {job.video_url && (
-                          <Button size="small" icon={<DownloadOutlined />} href={`${job.video_url}?download=1`}>下载 MP4</Button>
+                          <>
+                            <Button size="small" icon={<DownloadOutlined />} href={`${job.video_url}?download=1`}>下载 MP4</Button>
+                            <Button size="small" href={`/distribution?kind=video&id=${encodeURIComponent(job.id)}`}>水印外链</Button>
+                          </>
                         )}
                       </div>
                     </div>

@@ -9,6 +9,7 @@ import {
   PlayCircleOutlined,
   RocketOutlined,
   SettingOutlined,
+  ShareAltOutlined,
   ThunderboltOutlined,
   VideoCameraOutlined,
 } from '@ant-design/icons';
@@ -66,7 +67,7 @@ const HOT_TILES = [
   { title: '数字人播讲', sub: '绿幕抠像 · 1080p', href: '/digital-human', bg: 'var(--ac-pastel-azure)', badge: { text: '上新', tone: 'new' }, icon: <VideoCameraOutlined aria-hidden /> },
   { title: '模板广场', sub: '企业母版包复用', href: '/global-master-templates', bg: 'var(--ac-pastel-sky)', icon: <LayoutOutlined aria-hidden /> },
   { title: '我的课件与视频', sub: '全引擎作品聚合', href: '/projects', bg: 'var(--ac-pastel-mint)', icon: <FolderOutlined aria-hidden /> },
-  { title: '引擎与配置', sub: '模型与密钥管理', href: '/ai-config', bg: 'var(--ac-pastel-blush)', icon: <SettingOutlined aria-hidden /> },
+  { title: '水印与双链', sub: '防盗水印 · 只读外链', href: '/distribution', bg: 'var(--ac-pastel-blush)', badge: { text: '双链', tone: 'indigo' }, icon: <ShareAltOutlined aria-hidden /> },
 ];
 
 function recentCardCount(columns: number) {
@@ -211,7 +212,7 @@ export default function Dashboard({ data }: { data: ApiData }) {
         <div className="ac-promo-strip">
           <div>
             <strong>云智课件一体化工作台：</strong>
-            已融通矢量可编辑 PPT · 2K 视觉生图 · MinerU 4.4.6 教材拆章 · QuickTalk HD / Qwen 3 / MiMo 真人数字人播讲。
+            已融通矢量可编辑 PPT · 2K 视觉生图 · MinerU 4.4.6 教材拆章 · 双轨数字人（真人/极速 2D + 智能指针）· 品牌水印与双链只读分发。
             {overview && (
               <span style={{ marginLeft: 10, opacity: 0.92 }}>
                 （图像课件 {overview.counts.image_decks} · 教材 {overview.counts.textbook_books} · 视频 {overview.counts.video_jobs}）

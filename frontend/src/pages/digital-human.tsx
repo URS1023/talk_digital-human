@@ -29,6 +29,7 @@ import {
   PlusOutlined,
   ReloadOutlined,
   SettingOutlined,
+  ShareAltOutlined,
   SoundOutlined,
   StopOutlined,
   VideoCameraOutlined,
@@ -1251,6 +1252,13 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                                   </Button>
                                   <Button size="small" icon={<DownloadOutlined />} href={`${job.video_url}?download=true`}>
                                     下载 MP4
+                                  </Button>
+                                  <Button
+                                    size="small"
+                                    icon={<ShareAltOutlined />}
+                                    href={`/distribution?kind=video&id=${encodeURIComponent(job.id)}`}
+                                  >
+                                    水印与双链
                                   </Button>
                                 </>
                               )}
