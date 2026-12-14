@@ -25,6 +25,7 @@ from .api.image_api import router as image_router
 from .banana_slides import router as banana_slides_router
 from .eduslide import router as eduslide_router
 from .digital_human import router as digital_human_router
+from .workspace_hub import router as workspace_hub_router
 
 from .web import router as web_router
 from .web.admin_routes import router as admin_router
@@ -160,6 +161,7 @@ app.include_router(database_router, tags=["Database Management"])
 app.include_router(banana_slides_router, tags=["Banana Slides"])
 app.include_router(eduslide_router, tags=["EduSlide AI"])
 app.include_router(digital_human_router, tags=["Digital Human"])
+app.include_router(workspace_hub_router, tags=["Workspace Hub"])
 
 
 # Mount static files

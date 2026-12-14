@@ -286,6 +286,15 @@ body {
   border-color: var(--ac-border-lavender);
   box-shadow: var(--ac-shadow-section);
 }
+.dashboard-create .composer-toolbar,
+.dashboard-create .composer-footer {
+  flex-wrap: wrap;
+}
+.dashboard-create .composer-box {
+  border-radius: 18px;
+  border-color: var(--ac-border-lavender);
+  box-shadow: var(--ac-shadow-section);
+}
 
 /* Header Luminous Pills */
 .ac-header-pills {
