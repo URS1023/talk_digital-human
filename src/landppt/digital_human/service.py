@@ -33,6 +33,7 @@ from .client import (
     pick_fields,
     resolve_voice_tts_model,
 )
+from .fast_2d import FAST_2D_AVATARS, compose_fast_2d_page
 from .models import DigitalHumanAsset, DigitalHumanAvatarSetting, DigitalHumanJob
 from .video_composition import check_ffmpeg_tools, compose_page, join_pages, render_html_slide_to_png
 
@@ -563,6 +564,7 @@ class DigitalHumanService:
                     "slide_id": item.get("slide_id") or f"p-{idx}",
                     "title": str(item.get("title") or f"片段 {idx}").strip()[:200],
                     "script": script[:4000],
+                    "waypoints": item.get("waypoints") if isinstance(item.get("waypoints"), list) else None,
                     "status": "queued",
                     "detail": None,
                     "duration": None,
@@ -571,17 +573,30 @@ class DigitalHumanService:
                 }
             )
 
+        presenter_mode = "fast_2d" if payload.get("presenter_mode") == "fast_2d" else "realtime_dh"
+        fast_2d_avatar = str(payload.get("fast_2d_avatar") or "girl").strip()
+        if fast_2d_avatar not in FAST_2D_AVATARS:
+            fast_2d_avatar = "girl"
+
         avatar_id = str(payload.get("avatar_id") or "").strip()
         voice_id = str(payload.get("voice_id") or "").strip()
         with AvatarStudioClient() as studio:
-            self._find_library_item(studio, user_id, "avatars", avatar_id)
+            if presenter_mode == "fast_2d":
+                avatar_id = f"fast2d:{fast_2d_avatar}"
+            else:
+                self._find_library_item(studio, user_id, "avatars", avatar_id)
             voice = self._find_library_item(studio, user_id, "voices", voice_id)
             tts_model = resolve_voice_tts_model(studio, voice)
 
         options = {
+            "presenter_mode": presenter_mode,
+            "fast_2d_avatar": fast_2d_avatar,
             "background": "green" if payload.get("background") == "green" else "original",
             "speech_rate": max(0.7, min(1.3, float(payload.get("speech_rate") or 1.0))),
             "subtitles": bool(payload.get("subtitles", True)),
+            "pointer_enabled": bool(payload.get("pointer_enabled", presenter_mode == "fast_2d")),
+            "pointer_shape": str(payload.get("pointer_shape") or "hand").strip(),
+            "pointer_color": str(payload.get("pointer_color") or "auto").strip(),
         }
         title = str(payload.get("title") or "数字人讲解视频").strip()[:200]
         source_project_id = str(payload.get("source_project_id") or "").strip() or None
@@ -833,54 +848,89 @@ class DigitalHumanService:
                         return
                     try:
                         slide_png = self._load_slide_png(user_id, source_type, source_project_id, page)
-                        raw_presenter = folder / f"presenter-{pos:02d}.mp4"
-                        remote_id = page.get("remote_id")
-                        remote_title = f"LP-{job_id[:8]}-{pos}-{page.get('attempt', 0)}"
+                        if options.get("presenter_mode") == "fast_2d":
+                            page["status"] = "rendering"
+                            page["detail"] = "正在用 Qwen3/MiMo 合成语音并极速渲染 2D 头像 + 智能小手…"
+                            _sync_pages()
+                            audio_file = folder / f"audio-{pos:02d}.wav"
+                            if not audio_file.is_file():
+                                tts_resp = studio.request(
+                                    "voices/preview",
+                                    "POST",
+                                    json={
+                                        "voice_id": submit_settings["voice_id"],
+                                        "text": page["script"],
+                                        "speech_rate": submit_settings["speech_rate"],
+                                        "tts_model_id": submit_settings["tts_model_id"],
+                                    },
+                                )
+                                audio_file.write_bytes(tts_resp.content)
+                            duration = compose_fast_2d_page(
+                                folder,
+                                slide_png,
+                                audio_file,
+                                seg_path,
+                                page["script"],
+                                avatar_key=str(options.get("fast_2d_avatar") or "girl"),
+                                captions=bool(options.get("subtitles", True)),
+                                pointer_enabled=bool(options.get("pointer_enabled", True)),
+                                pointer_shape=str(options.get("pointer_shape") or "hand"),
+                                pointer_color=str(options.get("pointer_color") or "auto"),
+                                pointer_waypoints=page.get("waypoints"),
+                            )
+                        else:
+                            raw_presenter = folder / f"presenter-{pos:02d}.mp4"
+                            remote_id = page.get("remote_id")
+                            remote_title = f"LP-{job_id[:8]}-{pos}-{page.get('attempt', 0)}"
 
-                        if not remote_id:
-                            page["status"] = "submitting"
-                            page["detail"] = None
-                            if _sync_pages():
-                                _sync_pages(extra_status="cancelled", error_msg="任务已取消")
-                                return
-                            remote_id = studio.submit_video(remote_title, page["script"], submit_settings)
-                            page["remote_id"] = remote_id
+                            if not remote_id:
+                                page["status"] = "submitting"
+                                page["detail"] = None
+                                if _sync_pages():
+                                    _sync_pages(extra_status="cancelled", error_msg="任务已取消")
+                                    return
+                                remote_id = studio.submit_video(remote_title, page["script"], submit_settings)
+                                page["remote_id"] = remote_id
 
-                        page["status"] = "rendering"
-                        page["detail"] = "正在由 Qwen3/MiMo + QuickTalk HD 生成口播画面…"
-                        _sync_pages()
+                            page["status"] = "rendering"
+                            page["detail"] = "正在由 Qwen3/MiMo + QuickTalk HD 生成口播画面…"
+                            _sync_pages()
 
-                        deadline = time.monotonic() + 600
-                        while True:
-                            if _sync_pages():
-                                _sync_pages(extra_status="cancelled", error_msg="任务已取消")
-                                return
-                            remote = studio.get_json(f"videos/jobs/{remote_id}")
-                            if remote.get("status") == "completed":
-                                break
-                            if remote.get("status") == "failed":
-                                err_txt = str(remote.get("error") or "")
-                                if "out of memory" in err_txt.lower():
-                                    raise DigitalHumanError(502, "video_model_memory", "数字人服务器 GPU 显存不足")
-                                raise DigitalHumanError(502, "video_model_failed", f"口播渲染失败：{err_txt[:140]}")
-                            if time.monotonic() >= deadline:
-                                raise DigitalHumanError(504, "video_model_timeout", "数字人服务渲染超时，可点击重试继续查询")
-                            time.sleep(2)
+                            deadline = time.monotonic() + 600
+                            while True:
+                                if _sync_pages():
+                                    _sync_pages(extra_status="cancelled", error_msg="任务已取消")
+                                    return
+                                remote = studio.get_json(f"videos/jobs/{remote_id}")
+                                if remote.get("status") == "completed":
+                                    break
+                                if remote.get("status") == "failed":
+                                    err_txt = str(remote.get("error") or "")
+                                    if "out of memory" in err_txt.lower():
+                                        raise DigitalHumanError(502, "video_model_memory", "数字人服务器 GPU 显存不足")
+                                    raise DigitalHumanError(502, "video_model_failed", f"口播渲染失败：{err_txt[:140]}")
+                                if time.monotonic() >= deadline:
+                                    raise DigitalHumanError(504, "video_model_timeout", "数字人服务渲染超时，可点击重试继续查询")
+                                time.sleep(2)
 
-                        if not raw_presenter.is_file():
-                            studio.download_video(remote_id, raw_presenter)
+                            if not raw_presenter.is_file():
+                                studio.download_video(remote_id, raw_presenter)
 
-                        page["detail"] = "正在用 FFmpeg 合成 1080p 画面与字幕…"
-                        _sync_pages()
-                        duration = compose_page(
-                            folder,
-                            slide_png,
-                            raw_presenter,
-                            seg_path,
-                            page["script"],
-                            keyed=options.get("background") == "green",
-                            captions=bool(options.get("subtitles", True)),
-                        )
+                            page["detail"] = "正在用 FFmpeg 合成 1080p 画面、智能指针与字幕…"
+                            _sync_pages()
+                            duration = compose_page(
+                                folder,
+                                slide_png,
+                                raw_presenter,
+                                seg_path,
+                                page["script"],
+                                keyed=options.get("background") == "green",
+                                captions=bool(options.get("subtitles", True)),
+                                pointer_enabled=bool(options.get("pointer_enabled", False)),
+                                pointer_shape=str(options.get("pointer_shape") or "hand"),
+                                pointer_color=str(options.get("pointer_color") or "auto"),
+                                pointer_waypoints=page.get("waypoints"),
+                            )
                         page["status"] = "completed"
                         page["duration"] = round(duration, 2)
                         page["detail"] = None

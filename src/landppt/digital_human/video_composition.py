@@ -24,6 +24,7 @@ from typing import List, Optional
 from PIL import Image, ImageDraw, ImageOps
 
 from .client import DigitalHumanError
+from .pointer import build_pointer_actions, resolve_pointer_visual, write_pointer_ass
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +151,11 @@ def compose_page(
     script: str,
     keyed: bool,
     captions: bool,
+    *,
+    pointer_enabled: bool = False,
+    pointer_shape: str = "hand",
+    pointer_color: str = "auto",
+    pointer_waypoints: Optional[List[dict]] = None,
 ) -> float:
     """Compose one PPT + digital human clip (or standalone digital human clip if slide is None)."""
     duration = probe_presenter_duration(directory, presenter)
@@ -222,6 +228,13 @@ def compose_page(
         overlay = "overlay=1432:135"
 
     filters = f"[1:v]{person};[0:v][person]{overlay}:eof_action=pass"
+    if pointer_enabled and slide is not None:
+        ptr_ass = output.with_suffix(".ptr.ass")
+        slide_box = (76, 104, 1392, 783) if keyed else (76, 104, 1296, 729)
+        actions = build_pointer_actions(script, pointer_waypoints)
+        visual = resolve_pointer_visual(pointer_shape, pointer_color, slide)
+        write_pointer_ass(ptr_ass, actions, duration, visual, slide_box=slide_box)
+        filters += f",ass={ptr_ass.name}"
     if captions and script.strip():
         subtitle.write_text(build_ass_subtitles(script, duration, margin_right=405), encoding="utf-8")
         filters += f",ass={subtitle.name}"

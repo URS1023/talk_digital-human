@@ -46,17 +46,23 @@ class VideoPageInput(BaseModel):
     slide_id: Optional[str] = None
     title: str = ""
     script: str = Field(..., min_length=1, max_length=4000)
+    waypoints: Optional[List[Dict[str, Any]]] = None
 
 
 class CreateVideoJobBody(BaseModel):
     source_type: Literal["landppt", "banana", "custom"] = "custom"
     source_project_id: Optional[str] = None
     title: str = Field(default="数字人讲解视频", max_length=200)
-    avatar_id: str = Field(..., min_length=1, max_length=100)
+    presenter_mode: Literal["realtime_dh", "fast_2d"] = "realtime_dh"
+    fast_2d_avatar: Literal["girl", "pro", "boy", "robot"] = "girl"
+    avatar_id: str = Field(default="", max_length=100)
     voice_id: str = Field(..., min_length=1, max_length=100)
     background: Literal["original", "green"] = "original"
     speech_rate: float = Field(default=1.0, ge=0.7, le=1.3)
     subtitles: bool = True
+    pointer_enabled: bool = False
+    pointer_shape: Literal["hand", "arrow", "diamond", "pin", "dot", "crosshair"] = "hand"
+    pointer_color: str = Field(default="auto", max_length=16)
     pages: List[VideoPageInput] = Field(..., min_length=1)
 
 

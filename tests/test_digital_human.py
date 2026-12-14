@@ -26,6 +26,8 @@ from landppt.digital_human.client import (
     get_avatar_service_url,
     resolve_voice_tts_model,
 )
+from landppt.digital_human.fast_2d import FAST_2D_AVATARS, compose_fast_2d_page, extract_mouth_states
+from landppt.digital_human.pointer import auto_pointer_color, build_pointer_actions, resolve_pointer_visual, write_pointer_ass
 from landppt.digital_human.video_composition import (
     build_ass_subtitles,
     check_ffmpeg_tools,
@@ -33,6 +35,29 @@ from landppt.digital_human.video_composition import (
     join_pages,
     probe_presenter_duration,
 )
+
+
+def _make_sample_wav(dest: Path, duration: float = 1.0) -> Path:
+    check_ffmpeg_tools()
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=440:duration={duration}:sample_rate=22050",
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+            str(dest),
+        ],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    return dest
 
 
 def _make_sample_slide_png() -> bytes:
@@ -88,8 +113,9 @@ class _FakeStudioResponse:
 
 
 class _FakeStudioState:
-    def __init__(self, sample_mp4: Path, *, fail_second_page_once: bool = False):
+    def __init__(self, sample_mp4: Path, *, sample_wav: Path | None = None, fail_second_page_once: bool = False):
         self.sample_mp4 = sample_mp4
+        self.sample_wav = sample_wav
         self.mimo_enabled = True
         self.fail_second_page_once = fail_second_page_once
         self.failed_once = False
@@ -253,7 +279,8 @@ def _make_fake_client_cls(state: _FakeStudioState):
             if method == "GET" and clean.endswith("/video"):
                 return _FakeStudioResponse(content=state.sample_mp4.read_bytes(), content_type="video/mp4")
             if method == "POST" and clean == "voices/preview":
-                return _FakeStudioResponse(content=b"RIFF\x24\x00\x00\x00WAVEfmt ", content_type="audio/wav")
+                wav_bytes = state.sample_wav.read_bytes() if state.sample_wav else b"RIFF\x24\x00\x00\x00WAVEfmt "
+                return _FakeStudioResponse(content=wav_bytes, content_type="audio/wav")
             raise AssertionError(f"Unexpected {method} {path}")
 
         def submit_video(self, title: str, script: str, settings: Dict[str, Any]) -> str:
@@ -346,6 +373,74 @@ def test_ass_subtitles_and_ffmpeg_composition(tmp_path: Path):
     assert total_dur >= (dur1 + dur2) * 0.85
 
 
+def test_smart_pointer_and_fast_2d_composition(tmp_path: Path):
+    light_png = _make_sample_slide_png()
+    dark_img = Image.new("RGB", (640, 360), (15, 23, 42))
+    dark_buf = io.BytesIO()
+    dark_img.save(dark_buf, format="PNG")
+    dark_png = dark_buf.getvalue()
+
+    assert auto_pointer_color(light_png) == "#111827"
+    assert auto_pointer_color(dark_png) == "#ffffff"
+
+    visual = resolve_pointer_visual(shape="hand", color="auto", slide_png=dark_png)
+    assert visual["shape"] == "hand"
+    assert visual["color"] == "#ffffff"
+    assert len(visual["vertices"]) >= 20
+
+    actions = build_pointer_actions("首先看整体架构，其次分析数据流，最后总结落地收益。")
+    assert len(actions) >= 2
+    assert actions[0]["start"] == 0.0
+    assert actions[1]["travel"] > 0.0
+    assert "via" in actions[1]
+
+    ass_path = tmp_path / "pointer.ass"
+    write_pointer_ass(ass_path, actions, 2.4, visual)
+    ass_text = ass_path.read_text(encoding="utf-8")
+    assert "[Events]" in ass_text
+    assert "\\p1" in ass_text
+
+    # 1. QuickTalk HD composition with Smart Hand Pointer enabled
+    presenter = _make_sample_presenter_mp4(tmp_path / "ptr_presenter.mp4", green=True, duration=1.1)
+    ptr_mp4 = tmp_path / "page_with_pointer.mp4"
+    dur_ptr = compose_page(
+        tmp_path,
+        light_png,
+        presenter,
+        ptr_mp4,
+        "这一页展示智能手势讲解指针如何自动跟随重点区域滑动。",
+        keyed=True,
+        captions=True,
+        pointer_enabled=True,
+        pointer_shape="hand",
+        pointer_color="auto",
+    )
+    assert ptr_mp4.is_file() and ptr_mp4.stat().st_size > 12_000
+    assert 0.8 <= dur_ptr <= 2.5
+
+    # 2. Fast 2D lip-sync track (no GPU video needed)
+    wav_path = _make_sample_wav(tmp_path / "narration.wav", duration=1.0)
+    states = extract_mouth_states(wav_path)
+    assert len(states) >= 10
+    assert set(FAST_2D_AVATARS.keys()) == {"girl", "pro", "boy", "robot"}
+
+    fast_mp4 = tmp_path / "fast2d_page.mp4"
+    dur_fast = compose_fast_2d_page(
+        tmp_path,
+        light_png,
+        wav_path,
+        fast_mp4,
+        "大家好，我是极速 2D 讲师小雅，无需 GPU 也能秒出讲解成片。",
+        avatar_key="girl",
+        captions=True,
+        pointer_enabled=True,
+        pointer_shape="arrow",
+        pointer_color="#f43f5e",
+    )
+    assert fast_mp4.is_file() and fast_mp4.stat().st_size > 12_000
+    assert 0.8 <= dur_fast <= 2.0
+
+
 def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
     from landppt.auth.auth_service import get_auth_service
     from landppt.database.database import SessionLocal, init_db
@@ -362,7 +457,8 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
         user_id = user.id
 
     sample_mp4 = _make_sample_presenter_mp4(tmp_path / "studio_presenter.mp4", green=True, duration=1.0)
-    state = _FakeStudioState(sample_mp4, fail_second_page_once=True)
+    sample_wav = _make_sample_wav(tmp_path / "studio_voice.wav", duration=1.0)
+    state = _FakeStudioState(sample_mp4, sample_wav=sample_wav, fail_second_page_once=True)
     fake_cls = _make_fake_client_cls(state)
 
     # Seed a temporary LandPPT project with 2 slides + 1 speech script
@@ -589,6 +685,46 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
             del_job = client.delete(f"/api/digital-human/jobs/{job_id}")
             assert del_job.status_code == 200
             created_job_ids.remove(job_id)
+
+            # 9. End-to-end Fast 2D + Smart Hand Pointer job (no avatar_id required!)
+            fast_resp = client.post(
+                "/api/digital-human/jobs",
+                json={
+                    "source_type": "landppt",
+                    "source_project_id": seed_project_id,
+                    "title": "极速 2D 智能指针联调",
+                    "presenter_mode": "fast_2d",
+                    "fast_2d_avatar": "robot",
+                    "voice_id": "voice-qwen-1",
+                    "speech_rate": 1.0,
+                    "subtitles": True,
+                    "pointer_enabled": True,
+                    "pointer_shape": "hand",
+                    "pointer_color": "auto",
+                    "pages": [
+                        {"slide_index": 0, "slide_id": "sl-1", "title": "封面页", "script": "极速 2D 模式下自动合成口型与手势指针。"},
+                    ],
+                },
+            )
+            assert fast_resp.status_code == 202
+            fast_job_id = fast_resp.json()["job"]["id"]
+            created_job_ids.append(fast_job_id)
+            assert fast_resp.json()["job"]["options"]["presenter_mode"] == "fast_2d"
+            assert fast_resp.json()["job"]["options"]["pointer_enabled"] is True
+
+            deadline = time.monotonic() + 30
+            fast_state: Dict[str, Any] = {}
+            while time.monotonic() < deadline:
+                fast_state = client.get(f"/api/digital-human/jobs/{fast_job_id}").json()["job"]
+                if fast_state["status"] in ("completed", "failed", "partial"):
+                    break
+                time.sleep(0.2)
+            assert fast_state["status"] == "completed", f"fast_2d job failed: {fast_state}"
+            fast_dl = client.get(f"/api/digital-human/jobs/{fast_job_id}/video")
+            assert fast_dl.status_code == 200
+            assert len(fast_dl.content) > 12_000
+            assert client.delete(f"/api/digital-human/jobs/{fast_job_id}").status_code == 200
+            created_job_ids.remove(fast_job_id)
     finally:
         with SessionLocal() as db:
             for jid in created_job_ids:

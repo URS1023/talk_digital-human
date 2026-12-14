@@ -110,6 +110,13 @@ interface DHJobItem {
   status: string;
   avatar_id: string;
   voice_id: string;
+  options?: {
+    presenter_mode?: 'realtime_dh' | 'fast_2d' | string;
+    fast_2d_avatar?: string;
+    pointer_enabled?: boolean;
+    pointer_shape?: string;
+    pointer_color?: string;
+  };
   finished: number;
   total: number;
   output_filename?: string | null;
@@ -119,6 +126,29 @@ interface DHJobItem {
   pages: DHJobPage[];
   created_at: number;
 }
+
+const FAST_2D_OPTIONS = [
+  { value: 'girl', label: '小雅（知性女讲师 · 2D 头像）' },
+  { value: 'pro', label: '小林（商务男主播 · 2D 头像）' },
+  { value: 'boy', label: '小明（清爽科普 · 2D 头像）' },
+  { value: 'robot', label: '小智（AI 助教 · 2D 头像）' },
+];
+
+const POINTER_SHAPE_OPTIONS = [
+  { value: 'hand', label: '大号指向手势（推荐）' },
+  { value: 'arrow', label: '立体箭头' },
+  { value: 'diamond', label: '菱形指示标' },
+  { value: 'pin', label: '图钉定位' },
+  { value: 'dot', label: '高亮点光斑' },
+  { value: 'crosshair', label: '十字准星' },
+];
+
+const POINTER_COLOR_OPTIONS = [
+  { value: 'auto', label: '智能背景反色' },
+  { value: '#ffffff', label: '高对比纯白' },
+  { value: '#111827', label: '深墨黑' },
+  { value: '#f43f5e', label: '珊瑚高亮红' },
+];
 
 const MIMO_PROVIDER = 'xiaomi_mimo_tts';
 
@@ -207,9 +237,14 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
   ]);
   const [chosenAvatarId, setChosenAvatarId] = useState('');
   const [chosenVoiceId, setChosenVoiceId] = useState('');
+  const [presenterMode, setPresenterMode] = useState<'realtime_dh' | 'fast_2d'>('realtime_dh');
+  const [fast2dAvatar, setFast2dAvatar] = useState<'girl' | 'pro' | 'boy' | 'robot'>('girl');
   const [backgroundMode, setBackgroundMode] = useState<'original' | 'green'>('green');
   const [speechRate, setSpeechRate] = useState(1.0);
   const [burnSubtitles, setBurnSubtitles] = useState(true);
+  const [pointerEnabled, setPointerEnabled] = useState(true);
+  const [pointerShape, setPointerShape] = useState<'hand' | 'arrow' | 'diamond' | 'pin' | 'dot' | 'crosshair'>('hand');
+  const [pointerColor, setPointerColor] = useState<'auto' | '#ffffff' | '#111827' | '#f43f5e'>('auto');
   const [voiceTestUrl, setVoiceTestUrl] = useState('');
   const voiceTestUrlRef = useRef('');
 
@@ -551,8 +586,8 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
   };
 
   const handleSubmitVideoJob = async () => {
-    if (!chosenAvatarId || !chosenVoiceId) {
-      message.warning('请先选择数字人形象和音色');
+    if (!chosenVoiceId || (presenterMode === 'realtime_dh' && !chosenAvatarId)) {
+      message.warning(presenterMode === 'fast_2d' ? '请先选择配语音色' : '请先选择数字人形象和音色');
       return;
     }
     const picked = draftPages.filter(p => p.selected);
@@ -571,11 +606,16 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
         source_type: sourceMode,
         source_project_id: sourceMode === 'custom' ? null : pickedProjectId || null,
         title: videoTitle.trim() || '数字人讲解视频',
-        avatar_id: chosenAvatarId,
+        presenter_mode: presenterMode,
+        fast_2d_avatar: fast2dAvatar,
+        avatar_id: presenterMode === 'realtime_dh' ? chosenAvatarId : '',
         voice_id: chosenVoiceId,
         background: backgroundMode,
         speech_rate: speechRate,
         subtitles: burnSubtitles,
+        pointer_enabled: pointerEnabled,
+        pointer_shape: pointerShape,
+        pointer_color: pointerColor,
         pages: picked.map(p => ({
           slide_index: p.slide_index,
           slide_id: p.slide_id,
@@ -584,7 +624,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
         })),
       });
       setJobs(prev => [res.job, ...prev]);
-      message.success('数字人讲解视频任务已提交');
+      message.success(presenterMode === 'fast_2d' ? '极速 2D 讲解视频任务已提交' : '数字人讲解视频任务已提交');
     } catch (err) {
       message.error((err as Error).message || '提交任务失败');
     } finally {
@@ -978,30 +1018,56 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                       </div>
                     </div>
 
-                    <Card size="small" title="讲解设置">
+                    <Card size="small" title="讲解设置（双轨数字人 + 智能手势指针）">
                       <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+                        <Space wrap align="center" style={{ justifyContent: 'space-between', width: '100%' }}>
+                          <Segmented
+                            value={presenterMode}
+                            onChange={val => setPresenterMode(val as 'realtime_dh' | 'fast_2d')}
+                            options={[
+                              { label: 'QuickTalk HD 真人演播室', value: 'realtime_dh' },
+                              { label: '极速 2D 头像秒出（免 GPU）', value: 'fast_2d' },
+                            ]}
+                          />
+                          <Tag color={presenterMode === 'fast_2d' ? 'cyan' : 'purple'}>
+                            {presenterMode === 'fast_2d' ? '12Hz 音频能量口型驱动 · 秒级成片' : '1080p 真人口播合成'}
+                          </Tag>
+                        </Space>
+
                         <Space wrap size={12} style={{ width: '100%' }}>
-                          <div style={{ minWidth: 210, flex: 1 }}>
-                            <div style={{ fontSize: 12, marginBottom: 4 }}>数字人形象</div>
-                            <Select
-                              style={{ width: '100%' }}
-                              value={chosenAvatarId || undefined}
-                              onChange={id => {
-                                setChosenAvatarId(id);
-                                const av = avatars.find(a => a.id === id);
-                                if (av) {
-                                  setBackgroundMode(av.green_screen ? 'green' : 'original');
-                                  if (av.default_voice_id && voices.some(v => v.id === av.default_voice_id)) {
-                                    setChosenVoiceId(av.default_voice_id);
+                          {presenterMode === 'realtime_dh' ? (
+                            <div style={{ minWidth: 210, flex: 1 }}>
+                              <div style={{ fontSize: 12, marginBottom: 4 }}>数字人形象</div>
+                              <Select
+                                style={{ width: '100%' }}
+                                value={chosenAvatarId || undefined}
+                                onChange={id => {
+                                  setChosenAvatarId(id);
+                                  const av = avatars.find(a => a.id === id);
+                                  if (av) {
+                                    setBackgroundMode(av.green_screen ? 'green' : 'original');
+                                    if (av.default_voice_id && voices.some(v => v.id === av.default_voice_id)) {
+                                      setChosenVoiceId(av.default_voice_id);
+                                    }
                                   }
-                                }
-                              }}
-                              options={avatars.map(a => ({
-                                value: a.id,
-                                label: `${a.name}${a.green_screen ? '（绿幕）' : ''}`,
-                              }))}
-                            />
-                          </div>
+                                }}
+                                options={avatars.map(a => ({
+                                  value: a.id,
+                                  label: `${a.name}${a.green_screen ? '（绿幕）' : ''}`,
+                                }))}
+                              />
+                            </div>
+                          ) : (
+                            <div style={{ minWidth: 210, flex: 1 }}>
+                              <div style={{ fontSize: 12, marginBottom: 4 }}>极速 2D 讲师形象</div>
+                              <Select
+                                style={{ width: '100%' }}
+                                value={fast2dAvatar}
+                                onChange={val => setFast2dAvatar(val as 'girl' | 'pro' | 'boy' | 'robot')}
+                                options={FAST_2D_OPTIONS}
+                              />
+                            </div>
+                          )}
                           <div style={{ minWidth: 230, flex: 1 }}>
                             <div style={{ fontSize: 12, marginBottom: 4 }}>音色</div>
                             <Select
@@ -1017,19 +1083,21 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                         </Space>
 
                         <Space wrap size={16}>
-                          <span>
-                            人物背景：
-                            <Select
-                              size="small"
-                              value={backgroundMode}
-                              onChange={v => setBackgroundMode(v as 'original' | 'green')}
-                              style={{ width: 120 }}
-                              options={[
-                                { label: '绿幕抠像', value: 'green' },
-                                { label: '保留素材背景', value: 'original' },
-                              ]}
-                            />
-                          </span>
+                          {presenterMode === 'realtime_dh' && (
+                            <span>
+                              人物背景：
+                              <Select
+                                size="small"
+                                value={backgroundMode}
+                                onChange={v => setBackgroundMode(v as 'original' | 'green')}
+                                style={{ width: 120 }}
+                                options={[
+                                  { label: '绿幕抠像', value: 'green' },
+                                  { label: '保留素材背景', value: 'original' },
+                                ]}
+                              />
+                            </span>
+                          )}
                           <span>
                             语速：
                             <InputNumber
@@ -1048,6 +1116,31 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                           </Space>
                         </Space>
 
+                        <Space wrap size={12} align="center">
+                          <Space size={6}>
+                            <Switch size="small" checked={pointerEnabled} onChange={setPointerEnabled} />
+                            <span style={{ fontSize: 13, fontWeight: 500 }}>智能手势讲解指针</span>
+                          </Space>
+                          {pointerEnabled && (
+                            <>
+                              <Select
+                                size="small"
+                                style={{ width: 158 }}
+                                value={pointerShape}
+                                onChange={v => setPointerShape(v as typeof pointerShape)}
+                                options={POINTER_SHAPE_OPTIONS}
+                              />
+                              <Select
+                                size="small"
+                                style={{ width: 132 }}
+                                value={pointerColor}
+                                onChange={v => setPointerColor(v as typeof pointerColor)}
+                                options={POINTER_COLOR_OPTIONS}
+                              />
+                            </>
+                          )}
+                        </Space>
+
                         <Space wrap>
                           <Button
                             icon={<SoundOutlined />}
@@ -1061,10 +1154,10 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                             type="primary"
                             icon={<PlayCircleOutlined />}
                             loading={busyAction === 'submit-job'}
-                            disabled={!chosenAvatarId || !chosenVoiceId}
+                            disabled={!chosenVoiceId || (presenterMode === 'realtime_dh' && !chosenAvatarId)}
                             onClick={() => void handleSubmitVideoJob()}
                           >
-                            生成数字人讲解视频
+                            {presenterMode === 'fast_2d' ? '秒出 2D 讲解视频' : '生成数字人讲解视频'}
                           </Button>
                         </Space>
 
@@ -1094,7 +1187,19 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                           <Card
                             key={job.id}
                             size="small"
-                            title={job.title}
+                            title={
+                              <Space size={6} wrap>
+                                <span>{job.title}</span>
+                                <Tag color={job.options?.presenter_mode === 'fast_2d' ? 'cyan' : 'purple'} style={{ margin: 0 }}>
+                                  {job.options?.presenter_mode === 'fast_2d' ? '极速 2D' : '真人演播室'}
+                                </Tag>
+                                {job.options?.pointer_enabled && (
+                                  <Tag color="geekblue" style={{ margin: 0 }}>
+                                    智能指针
+                                  </Tag>
+                                )}
+                              </Space>
+                            }
                             extra={<Tag color={st.color}>{st.text}</Tag>}
                           >
                             <Progress percent={pct} status={job.status === 'failed' ? 'exception' : jobActive(job) ? 'active' : undefined} />
