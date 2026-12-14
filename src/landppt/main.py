@@ -22,6 +22,7 @@ from .api.template_package_api import router as template_package_router
 from .api.template_package_import_api import router as template_package_import_router
 from .api.config_api import router as config_router
 from .api.image_api import router as image_router
+from .banana_slides import router as banana_slides_router
 
 from .web import router as web_router
 from .web.admin_routes import router as admin_router
@@ -154,6 +155,7 @@ app.include_router(template_package_router)
 app.include_router(template_package_import_router)
 app.include_router(template_api_router, tags=["Global Master Templates"])
 app.include_router(database_router, tags=["Database Management"])
+app.include_router(banana_slides_router, tags=["Banana Slides"])
 
 
 # Mount static files

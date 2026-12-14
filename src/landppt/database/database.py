@@ -367,6 +367,7 @@ async def init_db(*, bootstrap_admin: bool = True):
     """Initialize database tables"""
     # Import here to avoid circular imports
     from .models import Base
+    from ..banana_slides import models as _banana_models  # noqa: F401
     import logging
     from sqlalchemy import inspect
     

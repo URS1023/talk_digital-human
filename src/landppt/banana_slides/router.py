@@ -1,0 +1,588 @@
+"""FastAPI routes (web page + API endpoints) for the standalone Banana Slides module."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, List, Optional
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
+from pydantic import BaseModel, Field
+
+from ..auth.middleware import get_current_user_required
+from ..database.models import User
+from ..web.route_modules.support import _apply_no_store_headers, templates
+from .gpt_image_client import GPTImageClientError
+from .service import banana_slides_service, resolve_project_file
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+
+class ProjectCreateBody(BaseModel):
+    title: Optional[str] = None
+    creation_type: str = "idea"
+    idea_prompt: str = ""
+    outline_text: str = ""
+    description_text: str = ""
+    target_page_count: int = Field(default=8, ge=3, le=30)
+    style_preset_id: Optional[str] = "business-simple"
+    style_prompt: str = ""
+    aspect_ratio: str = "16:9"
+    resolution: str = "2K"
+    language: str = "zh"
+    detail_level: str = "default"
+    extra_requirements: str = ""
+
+
+class ProjectUpdateBody(BaseModel):
+    title: Optional[str] = None
+    idea_prompt: Optional[str] = None
+    outline_text: Optional[str] = None
+    description_text: Optional[str] = None
+    target_page_count: Optional[int] = Field(default=None, ge=3, le=30)
+    style_preset_id: Optional[str] = None
+    style_prompt: Optional[str] = None
+    aspect_ratio: Optional[str] = None
+    resolution: Optional[str] = None
+    language: Optional[str] = None
+    detail_level: Optional[str] = None
+    extra_requirements: Optional[str] = None
+
+
+class RefineBody(BaseModel):
+    instruction: str = Field(..., min_length=1, max_length=4000)
+
+
+class PageCreateBody(BaseModel):
+    order_index: Optional[int] = None
+    part: str = ""
+    title: str = "新页面"
+    outline_points: List[str] = Field(default_factory=list)
+    description_text: str = ""
+    visual_notes: str = ""
+    layout_notes: str = ""
+
+
+class PageUpdateBody(BaseModel):
+    title: Optional[str] = None
+    part: Optional[str] = None
+    outline_points: Optional[List[str]] = None
+    description_text: Optional[str] = None
+    visual_notes: Optional[str] = None
+    layout_notes: Optional[str] = None
+
+
+class ReorderBody(BaseModel):
+    page_ids: List[str]
+
+
+class GenerateDeckImagesBody(BaseModel):
+    only_missing: bool = False
+    use_cover_as_ref: bool = True
+    concurrency: Optional[int] = Field(default=None, ge=1, le=6)
+
+
+class GenerateSinglePageBody(BaseModel):
+    use_cover_as_ref: bool = True
+    material_ids: List[str] = Field(default_factory=list)
+    extra_instruction: str = ""
+
+
+class MaskBBox(BaseModel):
+    x1: float = Field(..., ge=0.0, le=1.0)
+    y1: float = Field(..., ge=0.0, le=1.0)
+    x2: float = Field(..., ge=0.0, le=1.0)
+    y2: float = Field(..., ge=0.0, le=1.0)
+
+
+class EditPageImageBody(BaseModel):
+    edit_instruction: str = ""
+    edit_mode: str = "redraw"  # redraw | erase
+    mask_bboxes: List[MaskBBox] = Field(default_factory=list)
+    material_ids: List[str] = Field(default_factory=list)
+
+
+def _handle_service_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, KeyError):
+        return HTTPException(status_code=404, detail=str(exc).strip("'\""))
+    if isinstance(exc, (ValueError, GPTImageClientError)):
+        return HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, FileNotFoundError):
+        return HTTPException(status_code=404, detail=str(exc))
+    logger.exception("Banana Slides endpoint error")
+    return HTTPException(status_code=500, detail=f"操作失败：{exc}")
+
+
+# ------------------------------------------------------------------
+# Web Shell Entry Page
+# ------------------------------------------------------------------
+
+
+@router.get("/banana-slides", response_class=HTMLResponse)
+async def banana_slides_page(
+    request: Request,
+    user: User = Depends(get_current_user_required),
+):
+    response = templates.TemplateResponse(
+        request,
+        "pages/banana_slides/index.html",
+        {"user": user},
+    )
+    return _apply_no_store_headers(response)
+
+
+# ------------------------------------------------------------------
+# Status & Projects
+# ------------------------------------------------------------------
+
+
+@router.get("/api/banana-slides/status")
+async def get_banana_status(
+    response: Response,
+    user: User = Depends(get_current_user_required),
+):
+    _apply_no_store_headers(response)
+    try:
+        status_data = await banana_slides_service.get_module_status(user.id)
+        return {"success": True, **status_data}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.get("/api/banana-slides/projects")
+async def list_banana_projects(
+    response: Response,
+    user: User = Depends(get_current_user_required),
+):
+    _apply_no_store_headers(response)
+    try:
+        projects = await banana_slides_service.list_projects(user.id)
+        return {"success": True, "projects": projects}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.post("/api/banana-slides/projects")
+async def create_banana_project(
+    body: ProjectCreateBody,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        project = await banana_slides_service.create_project(user.id, body.model_dump())
+        return {"success": True, "project": project}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.get("/api/banana-slides/projects/{project_id}")
+async def get_banana_project(
+    project_id: str,
+    response: Response,
+    user: User = Depends(get_current_user_required),
+):
+    _apply_no_store_headers(response)
+    try:
+        project = await banana_slides_service.get_project(user.id, project_id)
+        return {"success": True, "project": project}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.patch("/api/banana-slides/projects/{project_id}")
+async def update_banana_project(
+    project_id: str,
+    body: ProjectUpdateBody,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        project = await banana_slides_service.update_project(
+            user.id, project_id, body.model_dump(exclude_none=True)
+        )
+        return {"success": True, "project": project}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.delete("/api/banana-slides/projects/{project_id}")
+async def delete_banana_project(
+    project_id: str,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        await banana_slides_service.delete_project(user.id, project_id)
+        return {"success": True}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+# ------------------------------------------------------------------
+# Style Reference & Materials Upload
+# ------------------------------------------------------------------
+
+
+@router.post("/api/banana-slides/projects/{project_id}/style-image")
+async def upload_style_ref_image(
+    project_id: str,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        raw = await file.read()
+        if not raw:
+            raise ValueError("上传的文件为空")
+        if len(raw) > 20 * 1024 * 1024:
+            raise ValueError("参考图片大小不能超过 20MB")
+        project = await banana_slides_service.save_style_ref_image(
+            user.id, project_id, file.filename or "style.png", raw
+        )
+        return {"success": True, "project": project}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.delete("/api/banana-slides/projects/{project_id}/style-image")
+async def delete_style_ref_image(
+    project_id: str,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        project = await banana_slides_service.delete_style_ref_image(user.id, project_id)
+        return {"success": True, "project": project}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.post("/api/banana-slides/projects/{project_id}/materials")
+async def upload_material_image(
+    project_id: str,
+    file: UploadFile = File(...),
+    note: str = Form(default=""),
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        raw = await file.read()
+        if not raw:
+            raise ValueError("上传的文件为空")
+        if len(raw) > 20 * 1024 * 1024:
+            raise ValueError("素材图片大小不能超过 20MB")
+        material = await banana_slides_service.add_material(
+            user.id, project_id, file.filename or "material.png", raw, note=note
+        )
+        return {"success": True, "material": material}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.delete("/api/banana-slides/projects/{project_id}/materials/{material_id}")
+async def delete_material_image(
+    project_id: str,
+    material_id: str,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        await banana_slides_service.delete_material(user.id, project_id, material_id)
+        return {"success": True}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+# ------------------------------------------------------------------
+# Outline & Descriptions Workflow
+# ------------------------------------------------------------------
+
+
+@router.post("/api/banana-slides/projects/{project_id}/generate-outline")
+async def generate_outline(
+    project_id: str,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        project = await banana_slides_service.generate_outline(user.id, project_id)
+        return {"success": True, "project": project}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.post("/api/banana-slides/projects/{project_id}/refine-outline")
+async def refine_outline(
+    project_id: str,
+    body: RefineBody,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        project = await banana_slides_service.refine_outline(user.id, project_id, body.instruction)
+        return {"success": True, "project": project}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.post("/api/banana-slides/projects/{project_id}/generate-descriptions")
+async def generate_descriptions(
+    project_id: str,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        project = await banana_slides_service.generate_descriptions(user.id, project_id)
+        return {"success": True, "project": project}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.post("/api/banana-slides/projects/{project_id}/refine-descriptions")
+async def refine_descriptions(
+    project_id: str,
+    body: RefineBody,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        project = await banana_slides_service.refine_descriptions(user.id, project_id, body.instruction)
+        return {"success": True, "project": project}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+# ------------------------------------------------------------------
+# Page CRUD & Reorder
+# ------------------------------------------------------------------
+
+
+@router.post("/api/banana-slides/projects/{project_id}/pages")
+async def add_banana_page(
+    project_id: str,
+    body: PageCreateBody,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        page = await banana_slides_service.add_page(user.id, project_id, body.model_dump())
+        return {"success": True, "page": page}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.patch("/api/banana-slides/projects/{project_id}/pages/{page_id}")
+async def update_banana_page(
+    project_id: str,
+    page_id: str,
+    body: PageUpdateBody,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        page = await banana_slides_service.update_page(
+            user.id, project_id, page_id, body.model_dump(exclude_none=True)
+        )
+        return {"success": True, "page": page}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.delete("/api/banana-slides/projects/{project_id}/pages/{page_id}")
+async def delete_banana_page(
+    project_id: str,
+    page_id: str,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        await banana_slides_service.delete_page(user.id, project_id, page_id)
+        return {"success": True}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.post("/api/banana-slides/projects/{project_id}/pages/reorder")
+async def reorder_banana_pages(
+    project_id: str,
+    body: ReorderBody,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        project = await banana_slides_service.reorder_pages(user.id, project_id, body.page_ids)
+        return {"success": True, "project": project}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+# ------------------------------------------------------------------
+# GPT-Image Generation, Editing & Version History
+# ------------------------------------------------------------------
+
+
+@router.post("/api/banana-slides/projects/{project_id}/generate-images")
+async def start_deck_images(
+    project_id: str,
+    body: GenerateDeckImagesBody,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        task = await banana_slides_service.start_deck_image_generation(
+            user.id,
+            project_id,
+            only_missing=body.only_missing,
+            use_cover_as_ref=body.use_cover_as_ref,
+            concurrency=body.concurrency,
+        )
+        return {"success": True, "task": task}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.get("/api/banana-slides/projects/{project_id}/tasks/latest")
+async def get_latest_task(
+    project_id: str,
+    response: Response,
+    user: User = Depends(get_current_user_required),
+):
+    _apply_no_store_headers(response)
+    try:
+        project = await banana_slides_service.get_project(user.id, project_id)
+        return {
+            "success": True,
+            "task": project.get("active_task"),
+            "project": project,
+        }
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.post("/api/banana-slides/projects/{project_id}/tasks/cancel")
+async def cancel_task(
+    project_id: str,
+    user: User = Depends(get_current_user_required),
+):
+    cancelled = banana_slides_service.cancel_project_task(user.id, project_id)
+    return {"success": True, "cancelled": cancelled}
+
+
+@router.post("/api/banana-slides/projects/{project_id}/pages/{page_id}/generate-image")
+async def generate_single_page(
+    project_id: str,
+    page_id: str,
+    body: GenerateSinglePageBody,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        page = await banana_slides_service.generate_single_page_image(
+            user.id,
+            project_id,
+            page_id,
+            use_cover_as_ref=body.use_cover_as_ref,
+            material_ids=body.material_ids,
+            extra_instruction=body.extra_instruction,
+        )
+        return {"success": True, "page": page}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.post("/api/banana-slides/projects/{project_id}/pages/{page_id}/edit-image")
+async def edit_page_image(
+    project_id: str,
+    page_id: str,
+    body: EditPageImageBody,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        page = await banana_slides_service.edit_page_image(
+            user.id,
+            project_id,
+            page_id,
+            edit_instruction=body.edit_instruction,
+            mask_bboxes=[b.model_dump() for b in body.mask_bboxes],
+            edit_mode=body.edit_mode,
+            material_ids=body.material_ids,
+        )
+        return {"success": True, "page": page}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.get("/api/banana-slides/projects/{project_id}/pages/{page_id}/versions")
+async def list_page_versions(
+    project_id: str,
+    page_id: str,
+    response: Response,
+    user: User = Depends(get_current_user_required),
+):
+    _apply_no_store_headers(response)
+    try:
+        versions = await banana_slides_service.list_page_versions(user.id, project_id, page_id)
+        return {"success": True, "versions": versions}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.post("/api/banana-slides/projects/{project_id}/pages/{page_id}/versions/{version_id}/activate")
+async def activate_page_version(
+    project_id: str,
+    page_id: str,
+    version_id: str,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        page = await banana_slides_service.activate_page_version(user.id, project_id, page_id, version_id)
+        return {"success": True, "page": page}
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+# ------------------------------------------------------------------
+# Authenticated File Serving & Exports
+# ------------------------------------------------------------------
+
+
+@router.get("/api/banana-slides/files/{project_id}/{file_path:path}")
+async def serve_banana_file(
+    project_id: str,
+    file_path: str,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        # Verify user owns this project before serving any asset
+        await banana_slides_service.get_project(user.id, project_id)
+        full_path = resolve_project_file(user.id, project_id, file_path)
+        if not full_path.is_file():
+            raise HTTPException(status_code=404, detail="文件不存在")
+        return FileResponse(
+            str(full_path),
+            media_type="image/png",
+            headers={"Cache-Control": "private, max-age=3600"},
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.get("/api/banana-slides/projects/{project_id}/export/pptx")
+async def export_pptx(
+    project_id: str,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        filename, content = await banana_slides_service.export_project_pptx(user.id, project_id)
+        encoded = quote(filename)
+        return Response(
+            content=content,
+            media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded}"},
+        )
+    except Exception as exc:
+        raise _handle_service_error(exc)
+
+
+@router.get("/api/banana-slides/projects/{project_id}/export/pdf")
+async def export_pdf(
+    project_id: str,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        filename, content = await banana_slides_service.export_project_pdf(user.id, project_id)
+        encoded = quote(filename)
+        return Response(
+            content=content,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded}"},
+        )
+    except Exception as exc:
+        raise _handle_service_error(exc)

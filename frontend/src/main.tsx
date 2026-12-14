@@ -14,6 +14,7 @@ import './workspace.css';
 const sectionLoaders: SectionLoaders = {
   dashboard: () => import('./pages/dashboard'), settings: () => import('./pages/settings'), projects: () => import('./pages/projects'),
   'image-gallery': () => import('./pages/image-gallery'), templates: () => import('./pages/templates'),
+  'banana-slides': () => import('./pages/banana-slides'),
   'create-project': () => import('./pages/create-project'), home: () => import('./pages/home'),
   'project-detail': () => import('./pages/project-detail'), profile: () => import('./pages/profile'), credits: () => import('./pages/credits'),
   research: () => import('./pages/research'), 'image-generation': () => import('./pages/image-generation'), 'sponsor-thanks': () => import('./pages/sponsor-thanks'),
@@ -35,6 +36,7 @@ const AdminCommunity = lazy(sectionLoaders['admin-community']);
 const AdminAIProviders = lazy(sectionLoaders['admin-ai-providers']);
 const SponsorThanks = lazy(sectionLoaders['sponsor-thanks']);
 const ImageGallery = lazy(sectionLoaders['image-gallery']);
+const BananaSlides = lazy(sectionLoaders['banana-slides']);
 const ImageGeneration = lazy(sectionLoaders['image-generation']);
 const Templates = lazy(sectionLoaders.templates);
 const CreateProject = lazy(sectionLoaders['create-project']);
@@ -45,7 +47,7 @@ const Presentation = lazy(() => import('./pages/presentation'));
 const Todo = lazy(() => import('./pages/todo'));
 const SlidesEditor = lazy(() => import('./pages/slides-editor'));
 const ErrorPage = lazy(() => import('./pages/error'));
-const pages = { dashboard: Dashboard, settings: Settings, projects: Projects, 'project-detail': ProjectDetail, profile: Profile, credits: Credits, auth: Auth, 'admin-settings': AdminSettings, 'admin-users': AdminUsers, 'admin-credits': AdminCredits, 'admin-community': AdminCommunity, 'admin-ai-providers': AdminAIProviders, 'sponsor-thanks': SponsorThanks, 'image-gallery': ImageGallery, 'image-generation': ImageGeneration, templates: Templates, 'template-selection': Templates, 'create-project': CreateProject, research: Research };
+const pages = { dashboard: Dashboard, settings: Settings, projects: Projects, 'project-detail': ProjectDetail, profile: Profile, credits: Credits, auth: Auth, 'admin-settings': AdminSettings, 'admin-users': AdminUsers, 'admin-credits': AdminCredits, 'admin-community': AdminCommunity, 'admin-ai-providers': AdminAIProviders, 'sponsor-thanks': SponsorThanks, 'image-gallery': ImageGallery, 'image-generation': ImageGeneration, 'banana-slides': BananaSlides, templates: Templates, 'template-selection': Templates, 'create-project': CreateProject, research: Research };
 
 class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
