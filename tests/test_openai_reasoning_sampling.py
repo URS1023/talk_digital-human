@@ -140,3 +140,33 @@ def test_sampling_fields_are_omitted_without_effort_when_the_model_does_not_defa
 
     assert "temperature" not in request
     assert "top_p" not in request
+
+
+@pytest.mark.parametrize("model", ["deepseek-v4.1-flash", "deepseek-v4-flash", "deepseek/deepseek-v4.1-flash"])
+def test_deepseek_v4_non_thinking_sets_safe_max_tokens(model):
+    chat_req = _chat_with(model, {"enable_reasoning": True, "reasoning_effort": "none"})
+    resp_req = _responses_with(model, {"enable_reasoning": True, "reasoning_effort": "none"})
+
+    assert chat_req["reasoning_effort"] == "none"
+    assert chat_req["max_tokens"] == 32768
+    assert resp_req["reasoning"] == {"effort": "none"}
+    assert resp_req["max_output_tokens"] == 32768
+
+
+@pytest.mark.parametrize(
+    "model,extra",
+    [
+        ("deepseek-v4.1-flash", {}),
+        ("deepseek-v4.1-flash", {"enable_reasoning": False, "reasoning_effort": "none"}),
+        ("deepseek-v4.1-flash", {"enable_reasoning": True, "reasoning_effort": "low"}),
+        ("deepseek-chat", {"enable_reasoning": True, "reasoning_effort": "none"}),
+        ("gpt-4.1", {"enable_reasoning": True, "reasoning_effort": "none"}),
+        ("gpt-5.1", {"enable_reasoning": True, "reasoning_effort": "none"}),
+    ],
+)
+def test_deepseek_v4_thinking_and_other_models_omit_max_tokens(model, extra):
+    chat_req = _chat_with(model, extra)
+    resp_req = _responses_with(model, extra)
+
+    assert "max_tokens" not in chat_req
+    assert "max_output_tokens" not in resp_req

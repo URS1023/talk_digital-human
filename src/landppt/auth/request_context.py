@@ -19,6 +19,9 @@ current_user_id: ContextVar[Optional[int]] = ContextVar("landppt_current_user_id
 # The current request's externally reachable base URL, when available.
 current_base_url: ContextVar[Optional[str]] = ContextVar("landppt_current_base_url", default=None)
 
+# Opaque identity for one request, independent of authentication cookies and user data.
+current_request_id: ContextVar[Optional[str]] = ContextVar("landppt_current_request_id", default=None)
+
 
 def _strip_default_port(host: str, scheme: str) -> str:
     """Strip default port from a host string."""

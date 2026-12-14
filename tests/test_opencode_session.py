@@ -204,8 +204,51 @@ def test_opencode_session_header_only_matches_go_base_url():
         "https://opencode.ai/zen/go/v1/responses", "session-a"
     ) == {"x-opencode-session": "session-a"}
     assert build_opencode_session_headers(
+        "https://opencode.ai/inference/go/v1", "session-a"
+    ) == {"x-opencode-session": "session-a"}
+    assert build_opencode_session_headers("https://opencode.ai/inference/gopher", "session-a") == {}
+    assert build_opencode_session_headers(
         "https://api.openai.com/v1", "session-a"
     ) == {}
+
+
+@pytest.mark.asyncio
+async def test_opencode_web_fallback_is_request_local_and_respects_conversations(monkeypatch):
+    from starlette.requests import Request
+    from starlette.responses import Response
+    from landppt.auth.middleware import AuthMiddleware
+    from landppt.auth.request_context import current_request_id
+    from landppt.services.runtime.ai_execution import ai_conversation_context
+
+    _install_fake_openai(monkeypatch)
+    middleware = AuthMiddleware()
+    config = {"base_url": "https://opencode.ai/zen/go/v1", "model": "deepseek-v4.1-flash"}
+    provider = OpenAIProvider(config)
+
+    async def operation(request):
+        first = provider._build_chat_completions_request(config, [], stream=True)
+        await asyncio.sleep(0)
+        second = provider._build_responses_request(config, [])
+        assert first["extra_headers"] == second["extra_headers"]
+        session = first["extra_headers"]["x-opencode-session"]
+        assert session and session == current_request_id.get()
+        with ai_conversation_context("workflow"):
+            scoped = provider._build_responses_request(config, [])
+            explicit = provider._build_responses_request(dict(config, conversation_id="chat"), [])
+            assert scoped["extra_headers"]["x-opencode-session"] == "workflow"
+            assert explicit["extra_headers"]["x-opencode-session"] == "chat"
+        other = provider._build_responses_request(dict(config, base_url="https://api.openai.com/v1"), [])
+        assert "extra_headers" not in other
+        return Response(session)
+
+    async def invoke():
+        request = Request({"type": "http", "method": "GET", "path": "/health", "headers": []})
+        response = await middleware(request, operation)
+        assert current_request_id.get() is None
+        return response.body
+
+    first, second = await asyncio.gather(invoke(), invoke())
+    assert first != second
 
 
 def test_provider_test_session_is_temporary_and_not_fixed():

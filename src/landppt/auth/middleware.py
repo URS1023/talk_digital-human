@@ -3,6 +3,7 @@ Authentication middleware for LandPPT
 """
 
 import asyncio
+from uuid import uuid4
 from typing import Optional, Callable
 from fastapi import Request, Response, HTTPException, Depends
 from starlette.concurrency import run_in_threadpool
@@ -14,7 +15,7 @@ from .auth_service import get_auth_service
 from ..database.database import get_db
 from ..database.models import User
 from ..core.config import app_config
-from .request_context import current_base_url, current_user_id, resolve_request_base_url
+from .request_context import current_base_url, current_request_id, current_user_id, resolve_request_base_url
 
 logger = logging.getLogger(__name__)
 
@@ -198,6 +199,7 @@ class AuthMiddleware:
         bind_event_loop = getattr(self.auth_service, "bind_event_loop", None)
         if bind_event_loop is not None:
             bind_event_loop(asyncio.get_running_loop())
+        request_id_token = current_request_id.set(uuid4().hex)
         try:
             # 模板层会读取 request.state.user，这里统一初始化，避免未设置时报错。
             request.state.user = None
@@ -254,6 +256,7 @@ class AuthMiddleware:
             # not to authentication resolution or its database session.
             return await call_next(request)
         finally:
+            current_request_id.reset(request_id_token)
             current_base_url.reset(base_url_token)
             current_user_id.reset(ctx_token)
 

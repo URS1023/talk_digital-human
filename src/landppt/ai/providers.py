@@ -17,6 +17,7 @@ from contextlib import aclosing
 from typing import List, Dict, Any, Optional, AsyncGenerator, Union, Tuple
 
 from .base import AIProvider, AIMessage, AIResponse, MessageRole, TextContent, ImageContent, MessageContentType
+from .local_image_resolver import inline_local_image_urls_in_messages
 from ..core.config import ai_config, resolve_timeout_seconds
 from ..services.provider_test_utils import google_model_accepts_sampling_params
 from ..utils.http_clients import shared_http_session
@@ -42,10 +43,21 @@ def build_opencode_session_headers(
     path = (parsed.path or "").rstrip("/")
     if parsed.scheme not in {"http", "https"} or hostname != "opencode.ai":
         return {}
-    if path != "/zen/go" and not path.startswith("/zen/go/"):
+    if not any(path == root or path.startswith(root + "/") for root in ("/zen/go", "/inference/go")):
         return {}
 
     return {"x-opencode-session": session_id}
+
+
+def _opencode_request_headers(config: Dict[str, Any]) -> Dict[str, str]:
+    """Prefer the conversation; unscoped web operations share their incoming request ID."""
+    from ..auth.request_context import current_request_id
+    from ..services.runtime.ai_execution import get_current_ai_conversation_id
+
+    return build_opencode_session_headers(
+        config.get("base_url"),
+        config.get("conversation_id") or get_current_ai_conversation_id() or current_request_id.get(),
+    )
 
 
 def build_opencode_client_headers(base_url: Optional[str]) -> Dict[str, str]:
@@ -217,6 +229,13 @@ _OPENAI_NONE_EFFORT_MODEL_RE = re.compile(
 )
 # gpt-5.1 defaults to ``none`` when no effort is sent; the other models default to medium.
 _OPENAI_DEFAULT_NONE_MODEL_RE = re.compile(r"(?:^|/)gpt-5\.1(?:-\d{4}-\d{2}-\d{2})?$", re.IGNORECASE)
+# DeepSeek V4.x models default to 8K max_tokens in non-thinking mode
+# (reasoning_effort="none") when max_tokens is omitted, which truncates long
+# HTML templates; 32768 stays within both DeepSeek API and OpenCode Go limits.
+_DEEPSEEK_V4_NON_THINKING_MODEL_RE = re.compile(
+    r"(?:^|/)deepseek-(?:v4(?:\.\d+)?|flash)(?:$|[-_])", re.IGNORECASE
+)
+_DEEPSEEK_V4_NON_THINKING_MAX_TOKENS = 32768
 
 
 def _openai_rejects_sampling(model: Any, reasoning_effort: Optional[str] = None) -> bool:
@@ -227,6 +246,16 @@ def _openai_rejects_sampling(model: Any, reasoning_effort: Optional[str] = None)
     if reasoning_effort == "none" and _OPENAI_NONE_EFFORT_MODEL_RE.search(model) is not None:
         return False
     return True
+
+
+def _default_non_thinking_max_tokens(
+    model: Any, reasoning_effort: Optional[str] = None
+) -> Optional[int]:
+    if reasoning_effort != "none" or not isinstance(model, str):
+        return None
+    if _DEEPSEEK_V4_NON_THINKING_MODEL_RE.search(model.strip()) is not None:
+        return _DEEPSEEK_V4_NON_THINKING_MAX_TOKENS
+    return None
 
 
 class OpenAIProvider(AIProvider):
@@ -401,11 +430,17 @@ class OpenAIProvider(AIProvider):
             "model": config.get("model", self.model),
             "messages": openai_messages,
         }
+        effective_reasoning_effort = self._effective_reasoning_effort(config)
         if not _openai_rejects_sampling(
-            request_kwargs["model"], self._effective_reasoning_effort(config)
+            request_kwargs["model"], effective_reasoning_effort
         ):
             request_kwargs["temperature"] = config.get("temperature", 0.7)
             request_kwargs["top_p"] = config.get("top_p", 1.0)
+        default_max_tokens = _default_non_thinking_max_tokens(
+            request_kwargs["model"], effective_reasoning_effort
+        )
+        if default_max_tokens is not None:
+            request_kwargs["max_tokens"] = default_max_tokens
         if stream:
             request_kwargs["stream"] = True
         if tools:
@@ -417,11 +452,7 @@ class OpenAIProvider(AIProvider):
 
         self._apply_reasoning_config(request_kwargs, config, responses_api=False)
 
-        from ..services.runtime.ai_execution import get_current_ai_conversation_id
-        extra_headers = build_opencode_session_headers(
-            config.get("base_url"),
-            config.get("conversation_id") or get_current_ai_conversation_id(),
-        )
+        extra_headers = _opencode_request_headers(config)
         if extra_headers:
             request_kwargs["extra_headers"] = extra_headers
 
@@ -453,19 +484,21 @@ class OpenAIProvider(AIProvider):
             "model": config.get("model", self.model),
             "input": responses_input,
         }
+        effective_reasoning_effort = self._effective_reasoning_effort(config)
         if not _openai_rejects_sampling(
-            request_kwargs["model"], self._effective_reasoning_effort(config)
+            request_kwargs["model"], effective_reasoning_effort
         ):
             request_kwargs["temperature"] = config.get("temperature", 0.7)
             request_kwargs["top_p"] = config.get("top_p", 1.0)
+        default_max_tokens = _default_non_thinking_max_tokens(
+            request_kwargs["model"], effective_reasoning_effort
+        )
+        if default_max_tokens is not None:
+            request_kwargs["max_output_tokens"] = default_max_tokens
 
         self._apply_reasoning_config(request_kwargs, config, responses_api=True)
 
-        from ..services.runtime.ai_execution import get_current_ai_conversation_id
-        extra_headers = build_opencode_session_headers(
-            config.get("base_url"),
-            config.get("conversation_id") or get_current_ai_conversation_id(),
-        )
+        extra_headers = _opencode_request_headers(config)
         if extra_headers:
             request_kwargs["extra_headers"] = extra_headers
 
@@ -760,6 +793,7 @@ class OpenAIProvider(AIProvider):
         started = time.monotonic()
 
         try:
+            messages = await inline_local_image_urls_in_messages(messages)
             if use_responses_api:
                 responses_input = [self._convert_message_to_responses_input(msg) for msg in messages]
                 return await self._chat_completion_via_responses(config, responses_input)
@@ -812,6 +846,7 @@ class OpenAIProvider(AIProvider):
         use_responses_api = self._should_use_responses_api(config)
 
         try:
+            messages = await inline_local_image_urls_in_messages(messages)
             if use_responses_api:
                 responses_input = [self._convert_message_to_responses_input(msg) for msg in messages]
                 request_kwargs = self._build_responses_request(config, responses_input)
@@ -1149,6 +1184,7 @@ class AnthropicProvider(AIProvider):
 
         on_reasoning = kwargs.pop("on_reasoning", None)
         config = self._merge_config(**kwargs)
+        messages = await inline_local_image_urls_in_messages(messages)
 
         # 使用流式响应来避免 SDK 的 10 分钟超时限制
         # 收集所有流式块后返回完整响应
@@ -1279,6 +1315,7 @@ class AnthropicProvider(AIProvider):
         base_url = config.get("base_url", "https://api.anthropic.com")
         model = config.get("model", self.model)
         temperature = config.get("temperature", 0.7)
+        messages = await inline_local_image_urls_in_messages(messages)
 
         # Convert messages to Anthropic format
         system_message, claude_messages = self._split_system_messages(messages)
@@ -1944,6 +1981,7 @@ class GoogleProvider(AIProvider):
         config = self._merge_config(**kwargs)
         tools = config.pop("tools", None)
         base_url = config.get("base_url") or self.base_url
+        messages = await inline_local_image_urls_in_messages(messages)
 
         # Use direct REST for mirrors/proxies to honor base_url.
         if self._should_use_rest_api(base_url) or not self.client or not self.model_instance:
@@ -2176,6 +2214,7 @@ class OllamaProvider(AIProvider):
         
         config = self._merge_config(**kwargs)
         tools = config.pop("tools", None)
+        messages = await inline_local_image_urls_in_messages(messages)
         
         # Convert messages to Ollama format with multimodal support
         ollama_messages = []

@@ -91,6 +91,7 @@ def _project(slide_count=1):
         project_id="speech-project",
         topic="Session propagation",
         scenario="general",
+        confirmed_requirements=None,
         slides_data=[
             {"title": f"Slide {index + 1}", "html_content": "content"}
             for index in range(slide_count)

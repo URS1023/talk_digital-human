@@ -5,30 +5,122 @@ Global Master Template Service for managing reusable master templates
 import asyncio
 import json
 import logging
+import re
 import time
 import base64
 from collections import Counter
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from io import BytesIO
 from uuid import uuid4
 from sqlalchemy.exc import IntegrityError
 
 from ...ai import get_ai_provider, get_role_provider, AIMessage, MessageRole
 from ...ai.base import TextContent, ImageContent, MessageContentType
+from ...ai.streaming_completion import IncompleteStreamError
 from ...core.config import ai_config
 from ...database.service import DatabaseService
 from ...database.database import AsyncSessionLocal
 from ..prompts.system_prompts import SystemPrompts
 from ..prompts.template_prompts import REFERENCE_ANALYSIS_GUIDE, TemplatePrompts
 from ..prompt_asset_service import materialize_base64_image_data_urls_for_prompt
+from ..runtime.ai_execution import get_current_ai_conversation_id, new_ai_conversation_id
 from .super_template import (
     TEMPLATE_KIND_SUPER,
     finalize_super_template,
     is_super_template,
     normalize_template_kind,
+    repair_truncated_template,
     template_image_generator,
     with_super_tag,
 )
+
+
+MAX_TEMPLATE_LENGTH_CONTINUATIONS = 3
+_CONTINUATION_OVERLAP_MIN = 12
+_CONTINUATION_OVERLAP_MAX = 800
+_CONTINUATION_PREFIX_BUFFER = 256
+_TEMPLATE_HTML_START_RE = re.compile(r"<!doctype\s+html|<html\b", re.IGNORECASE)
+_TEMPLATE_HTML_PARTIAL_RE = re.compile(
+    r"<!doctype\s+html|<html\b|<style\b|<section\b|<article\b|<main\b|<body\b",
+    re.IGNORECASE,
+)
+_OPENING_HTML_FENCE_RE = re.compile(r"^\s*```(?:html)?\s*\r?\n?", re.IGNORECASE)
+_TEMPLATE_CONTINUATION_PROMPT = (
+    "上一段 HTML 模板输出因长度限制被截断，尚未完整闭合。"
+    "请紧接着上面输出的最后一个字符继续输出剩余的 HTML 代码，直到完整闭合 </html>"
+    "（若前面使用了 ```html 代码块，请在 </html> 后补上结束标记 ```）。"
+    "不要重复已经输出的内容，不要重新从 <!DOCTYPE html> 开始，也不要附加任何解释。"
+)
+
+
+def _has_complete_template_html(text: str) -> bool:
+    if not text:
+        return False
+    return bool(_TEMPLATE_HTML_START_RE.search(text) and "</html>" in text.lower())
+
+
+def _has_partial_template_html(text: str) -> bool:
+    return bool(text and _TEMPLATE_HTML_PARTIAL_RE.search(text))
+
+
+def _strip_leading_html_fence(text: str) -> str:
+    if not text:
+        return ""
+    return _OPENING_HTML_FENCE_RE.sub("", text, count=1)
+
+
+def _find_continuation_overlap(
+    existing: str,
+    continuation: str,
+    *,
+    min_overlap: int = _CONTINUATION_OVERLAP_MIN,
+    max_overlap: int = _CONTINUATION_OVERLAP_MAX,
+) -> int:
+    if not existing or not continuation:
+        return 0
+    limit = min(len(existing), len(continuation), max_overlap)
+    for size in range(limit, min_overlap - 1, -1):
+        if existing.endswith(continuation[:size]):
+            return size
+    return 0
+
+
+def _merge_template_continuation(existing: str, continuation: str) -> Tuple[str, str, bool]:
+    """Merge a length-continuation chunk onto existing partial template output.
+
+    Returns ``(merged_text, appended_delta, replaced_whole)``.
+    """
+    if not continuation or not continuation.strip():
+        return existing, "", False
+
+    cleaned = _strip_leading_html_fence(continuation)
+    if not cleaned.strip():
+        return existing, "", False
+
+    # If the model ignored "continue" and restarted from <!DOCTYPE html> / <html>,
+    # never concatenate two documents into one broken HTML string.
+    if _TEMPLATE_HTML_START_RE.match(cleaned.lstrip()):
+        if "</html>" in cleaned.lower():
+            return cleaned, cleaned, True
+        if len(cleaned) > len(existing):
+            return cleaned, cleaned, True
+        return existing, "", False
+
+    overlap = _find_continuation_overlap(existing, cleaned)
+    if overlap:
+        delta = cleaned[overlap:]
+        return existing + delta, delta, False
+
+    # Models often emit a leading newline before repeating the last line.
+    trimmed = cleaned.lstrip("\r\n")
+    if trimmed != cleaned:
+        trimmed_existing = existing.rstrip("\r\n")
+        trimmed_overlap = _find_continuation_overlap(trimmed_existing, trimmed)
+        if trimmed_overlap:
+            delta = trimmed[trimmed_overlap:]
+            return trimmed_existing + delta, delta, False
+
+    return existing + cleaned, cleaned, False
 
 
 def _image_capability(image_generator) -> Optional[Dict[str, Any]]:
@@ -559,9 +651,40 @@ class GlobalMasterTemplateService:
             template_kind=template_kind, outline_text=outline_text,
             image_capability=_image_capability(image_generator),
         )
-        response = await self._chat_completion(messages=messages)
+        conversation_id = get_current_ai_conversation_id() or new_ai_conversation_id("template")
+        response = await self._chat_completion(
+            messages=messages,
+            conversation_id=conversation_id,
+        )
+        content = response.content or ""
+        continuation_round = 0
+        while (
+            getattr(response, "finish_reason", None) == "length"
+            and _has_partial_template_html(content)
+            and not _has_complete_template_html(content)
+            and continuation_round < MAX_TEMPLATE_LENGTH_CONTINUATIONS
+        ):
+            continuation_round += 1
+            logger.info(
+                "Template completion hit length limit; continuing round=%d/%d partial_len=%d",
+                continuation_round,
+                MAX_TEMPLATE_LENGTH_CONTINUATIONS,
+                len(content),
+            )
+            continuation_messages = [
+                *messages,
+                AIMessage(role=MessageRole.ASSISTANT, content=content),
+                AIMessage(role=MessageRole.USER, content=_TEMPLATE_CONTINUATION_PROMPT),
+            ]
+            response = await self._chat_completion(
+                messages=continuation_messages,
+                conversation_id=conversation_id,
+            )
+            content, delta, _ = _merge_template_continuation(content, response.content or "")
+            if not delta.strip():
+                break
         result = self._template_generation_result(
-            response.content, prompt, template_name, description, tags,
+            content, prompt, template_name, description, tags,
         )
         if template_kind == TEMPLATE_KIND_SUPER:
             await self._finalize_super_result(result, image_generator)
@@ -779,6 +902,8 @@ class GlobalMasterTemplateService:
         from .template_selection_service import TemplateSelectionService
         from ..template_package.reply_stream import stream_replies
 
+        # Keep the identity local to this generation, even when another task drains the stream.
+        conversation_id = get_current_ai_conversation_id() or new_ai_conversation_id("template")
         try:
             yield {'type': 'status', 'message': '正在准备模板和参考资料…'}
             template_kind = normalize_template_kind(template_kind)
@@ -827,11 +952,175 @@ class GlobalMasterTemplateService:
                 # stream on failure/cancellation instead of accepting a partial EOF.
                 log_stream("started")
                 outcome = "error"
+                final_content = ""
                 try:
-                    response = await provider.collect_streamed_chat_completion(
-                        messages=messages, model=model, on_chunk=on_chunk,
-                        on_first_packet=lambda: log_stream("first_packet"),
-                    )
+                    accumulated = ""
+                    current_messages = messages
+                    continuation_round = 0
+                    last_length_error: Optional[IncompleteStreamError] = None
+
+                    while True:
+                        is_continuation = continuation_round > 0
+                        prefix_buf = ""
+                        prefix_flushed = not is_continuation
+                        restart_detected = False
+
+                        async def flush_prefix() -> None:
+                            nonlocal prefix_flushed, prefix_buf, restart_detected
+                            if prefix_flushed or not prefix_buf:
+                                prefix_flushed = True
+                                return
+                            cleaned_prefix = _strip_leading_html_fence(prefix_buf)
+                            if _TEMPLATE_HTML_START_RE.match(cleaned_prefix.lstrip()):
+                                # Model may be restarting the full HTML from scratch; wait for round end.
+                                restart_detected = True
+                                prefix_flushed = True
+                                return
+                            _, delta, _ = _merge_template_continuation(accumulated, prefix_buf)
+                            prefix_flushed = True
+                            prefix_buf = ""
+                            if delta:
+                                await on_chunk(delta)
+
+                        async def round_on_chunk(chunk: str) -> None:
+                            nonlocal prefix_buf
+                            if not is_continuation:
+                                await on_chunk(chunk)
+                                return
+                            if not prefix_flushed:
+                                prefix_buf += chunk
+                                if len(prefix_buf) >= _CONTINUATION_PREFIX_BUFFER:
+                                    await flush_prefix()
+                                return
+                            if not restart_detected:
+                                await on_chunk(chunk)
+
+                        call_kwargs: Dict[str, Any] = {
+                            "messages": current_messages,
+                            "model": model,
+                            "on_chunk": round_on_chunk,
+                            "conversation_id": conversation_id,
+                        }
+                        if not is_continuation:
+                            call_kwargs["on_first_packet"] = lambda: log_stream("first_packet")
+
+                        try:
+                            response = await provider.collect_streamed_chat_completion(**call_kwargs)
+                        except IncompleteStreamError as exc:
+                            if is_continuation and not prefix_flushed:
+                                await flush_prefix()
+                            if exc.finish_reason != "length":
+                                raise
+                            last_length_error = exc
+                            round_text = exc.partial_content or (
+                                full_response if not is_continuation else ""
+                            )
+                            if not is_continuation:
+                                accumulated = round_text
+                                delta = round_text
+                            else:
+                                accumulated, delta, replaced = _merge_template_continuation(
+                                    accumulated, round_text
+                                )
+                                if replaced:
+                                    full_response = accumulated
+                                    await emit({'type': 'thinking', 'content': '\n'})
+                                    html = TemplateSelectionService._extract_free_template_preview_html(
+                                        full_response
+                                    )
+                                    if html and html != last_preview:
+                                        last_preview, last_render = html, time.monotonic()
+                                        await emit({
+                                            'type': 'preview',
+                                            'html_template': html,
+                                            'template_name': template_name,
+                                        })
+                                else:
+                                    full_response = accumulated
+
+                            if _has_complete_template_html(accumulated):
+                                logger.info(
+                                    "Template continuation run=%s already contains complete HTML after length finish (len=%d)",
+                                    run_id, len(accumulated),
+                                )
+                                final_content = accumulated
+                                last_length_error = None
+                                break
+                            if not _has_partial_template_html(accumulated):
+                                raise
+                            if is_continuation and not delta.strip():
+                                logger.warning(
+                                    "Template continuation run=%s round=%d produced no new HTML progress",
+                                    run_id, continuation_round,
+                                )
+                                break
+                            if continuation_round >= MAX_TEMPLATE_LENGTH_CONTINUATIONS:
+                                break
+
+                            continuation_round += 1
+                            logger.info(
+                                "Template continuation run=%s round=%d/%d partial_len=%d usage=%s",
+                                run_id,
+                                continuation_round,
+                                MAX_TEMPLATE_LENGTH_CONTINUATIONS,
+                                len(accumulated),
+                                exc.usage,
+                            )
+                            await emit({
+                                'type': 'status',
+                                'message': (
+                                    f'模板内容较长，正在自动续写剩余部分'
+                                    f'（{continuation_round}/{MAX_TEMPLATE_LENGTH_CONTINUATIONS}）…'
+                                ),
+                            })
+                            current_messages = [
+                                *messages,
+                                AIMessage(role=MessageRole.ASSISTANT, content=accumulated),
+                                AIMessage(role=MessageRole.USER, content=_TEMPLATE_CONTINUATION_PROMPT),
+                            ]
+                            continue
+
+                        if is_continuation and not prefix_flushed:
+                            await flush_prefix()
+                        if not is_continuation:
+                            final_content = response.content
+                        else:
+                            accumulated, _, replaced = _merge_template_continuation(
+                                accumulated, response.content
+                            )
+                            final_content = accumulated
+                            if replaced:
+                                full_response = accumulated
+                                html = TemplateSelectionService._extract_free_template_preview_html(
+                                    full_response
+                                )
+                                if html and html != last_preview:
+                                    last_preview, last_render = html, time.monotonic()
+                                    await emit({
+                                        'type': 'preview',
+                                        'html_template': html,
+                                        'template_name': template_name,
+                                    })
+                        last_length_error = None
+                        break
+
+                    if last_length_error is not None:
+                        recovered_super = None
+                        if template_kind == TEMPLATE_KIND_SUPER and _has_partial_template_html(accumulated):
+                            candidate_html = self._extract_html_from_response(accumulated)
+                            repaired = repair_truncated_template(candidate_html)
+                            if is_super_template(repaired):
+                                recovered_super = repaired
+                        if recovered_super is not None:
+                            logger.warning(
+                                "Template continuation run=%s remained truncated after %d rounds; "
+                                "recovered complete super-template layouts (len=%d)",
+                                run_id, continuation_round, len(recovered_super),
+                            )
+                            final_content = recovered_super
+                        else:
+                            raise last_length_error
+
                     outcome = "completed"
                 except asyncio.CancelledError:
                     outcome = "cancelled"
@@ -839,7 +1128,7 @@ class GlobalMasterTemplateService:
                 finally:
                     log_stream("ended", outcome)
                 result = self._template_generation_result(
-                    response.content, prompt, template_name, description, tags,
+                    final_content, prompt, template_name, description, tags,
                 )
                 if template_kind == TEMPLATE_KIND_SUPER:
                     async def on_status(message):
@@ -895,12 +1184,14 @@ class GlobalMasterTemplateService:
 
         try:
             provider, template_settings = await self._get_template_role_provider_async()
+            conversation_id = get_current_ai_conversation_id() or new_ai_conversation_id("template-adjust")
 
             if hasattr(provider, 'stream_text_completion'):
                 full_response = ""
                 async for chunk in provider.stream_text_completion(
                     prompt=ai_prompt,
                     temperature=0.7,
+                    conversation_id=conversation_id,
                     model=template_settings.get('model')
                 ):
                     full_response += chunk
@@ -937,6 +1228,7 @@ class GlobalMasterTemplateService:
                 response = await provider.text_completion(
                     prompt=ai_prompt,
                     temperature=0.7,
+                    conversation_id=conversation_id,
                     model=template_settings.get('model')
                 )
 
@@ -2125,8 +2417,8 @@ class GlobalMasterTemplateService:
             logger.info(f"Extracted HTML from generic code block. Length: {len(extracted)}")
             return extracted
 
-        # Try to extract DOCTYPE HTML directly
-        doctype_match = re.search(r'<!DOCTYPE html.*?</html>', response_content, re.DOTALL | re.IGNORECASE)
+        # Try to extract DOCTYPE or <html>...</html> directly
+        doctype_match = re.search(r'(?:<!DOCTYPE html|<html\b).*?</html>', response_content, re.DOTALL | re.IGNORECASE)
         if doctype_match:
             extracted = doctype_match.group(0).strip()
             logger.info(f"Extracted HTML from direct match. Length: {len(extracted)}")
@@ -2137,6 +2429,17 @@ class GlobalMasterTemplateService:
         if content_stripped.lower().startswith('<!doctype html') and content_stripped.lower().endswith('</html>'):
             logger.info(f"Content appears to be direct HTML. Length: {len(content_stripped)}")
             return content_stripped
+
+        # Handle unclosed markdown HTML fence (e.g. recovered after length truncation)
+        unclosed_fence_match = re.search(
+            r'```(?:html)?\s*(<!DOCTYPE html.*|<html\b.*)',
+            response_content,
+            re.DOTALL | re.IGNORECASE,
+        )
+        if unclosed_fence_match:
+            extracted = re.sub(r'\s*```\s*$', '', unclosed_fence_match.group(1)).strip()
+            logger.info(f"Extracted HTML from unclosed code block. Length: {len(extracted)}")
+            return extracted
 
         # Return original content as last resort
         logger.warning(f"Could not extract HTML from response, returning original content. Preview: {response_content[:200]}")

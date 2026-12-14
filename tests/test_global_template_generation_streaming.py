@@ -102,6 +102,7 @@ async def test_model_chunks_and_preview_arrive_before_completion_for_all_modes(
     assert events[-1]["template_name"] == "流式母版"
     assert events[-1]["tags"] == ["商务"]
     assert len(calls) == 1 and calls[0]["model"] == "template-test"
+    assert calls[0]["conversation_id"]
     assert closed == [True]
     content = calls[0]["messages"][-1].content
     prompt = (
@@ -121,6 +122,47 @@ async def test_model_chunks_and_preview_arrive_before_completion_for_all_modes(
     assert [args[3] for args in timing] == ["started", "first_packet", "first_text", "ended"]
     assert len({args[0] for args in timing}) == 1
     assert timing[-1][5] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_template_sessions_are_per_operation_and_inherit_parent(monkeypatch):
+    from landppt.services.runtime.ai_execution import ai_conversation_context
+
+    service = GlobalMasterTemplateService(user_id=42)
+    result = SimpleNamespace(content=HTML)
+    provider = SimpleNamespace(
+        collect_streamed_chat_completion=AsyncMock(return_value=result),
+        chat_completion=AsyncMock(return_value=result),
+    )
+    monkeypatch.setattr(
+        service, "_get_template_role_provider_async", AsyncMock(return_value=(provider, {}))
+    )
+
+    async def generate():
+        events = [
+            event async for event in service.generate_template_with_ai_stream(
+                "设计", "自由模板", prompt_is_ready=True
+            )
+        ]
+        assert events[-1]["type"] == "complete"
+
+    await asyncio.gather(generate(), generate())
+    calls = provider.collect_streamed_chat_completion.await_args_list
+    first, second = [call.kwargs["conversation_id"] for call in calls]
+    assert first and second and first != second
+    with ai_conversation_context("existing-template-session"):
+        await generate()
+        await service.generate_template_with_ai("设计", "母版")
+    assert calls[-1].kwargs["conversation_id"] == "existing-template-session"
+    assert provider.chat_completion.await_args.kwargs["conversation_id"] == "existing-template-session"
+
+    async def adjust(**kwargs):
+        assert kwargs["conversation_id"] not in (None, "", first, second, "existing-template-session")
+        yield HTML
+
+    provider.stream_text_completion = adjust
+    async with aclosing(service.adjust_template_with_ai_stream(HTML, "调整字号")) as stream:
+        assert (await anext(stream))["type"] == "thinking"
 
 
 @pytest.mark.asyncio
@@ -384,3 +426,247 @@ async def test_failed_generations_are_not_billed(generation_api, failure):
     else:
         assert '"type": "error"' in response.text
         assert '"type": "complete"' not in response.text
+
+
+def _make_sse_text(chunks, *, finish="stop", usage=None):
+    base = {"id": "c1", "object": "chat.completion.chunk", "created": 1, "model": "deepseek-v4.1-flash"}
+    frames = []
+    for part in chunks:
+        frames.append(
+            "data: " + json.dumps({
+                **base,
+                "choices": [{"index": 0, "delta": {"content": part}, "finish_reason": None}],
+            }) + "\n\n"
+        )
+    if finish is not None:
+        frames.append(
+            "data: " + json.dumps({
+                **base,
+                "choices": [{"index": 0, "delta": {}, "finish_reason": finish}],
+            }) + "\n\n"
+        )
+    if usage is not None:
+        frames.append("data: " + json.dumps({**base, "choices": [], "usage": usage}) + "\n\n")
+    frames.append("data: [DONE]\n\n")
+    return "".join(frames)
+
+
+@pytest.mark.asyncio
+async def test_length_truncated_template_stream_continues_and_deduplicates_overlap(monkeypatch):
+    from unittest.mock import patch
+    from openai import AsyncOpenAI
+    from landppt.ai.providers import OpenAIProvider
+
+    requests = []
+    responses = [
+        _make_sse_text(
+            ["```html\n<!DOCTYPE html><html><head><title>母版</title></head>", "<body><h1>{{title}}</h1>"],
+            finish="length",
+            usage={"prompt_tokens": 100, "completion_tokens": 8192, "total_tokens": 8292},
+        ),
+        _make_sse_text(
+            ["```html\n<body><h1>{{title}}</h1>", "<p>续写正文</p></body></html>\n```"],
+            finish="stop",
+            usage={"prompt_tokens": 8300, "completion_tokens": 40, "total_tokens": 8340},
+        ),
+    ]
+
+    async def handle(request):
+        requests.append(json.loads(request.content))
+        body = responses[min(len(requests) - 1, len(responses) - 1)]
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+
+    service = GlobalMasterTemplateService(user_id=42)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        async with AsyncOpenAI(api_key="test", base_url="https://model.test/v1", http_client=client) as sdk:
+            with patch("openai.AsyncOpenAI", return_value=sdk):
+                provider = OpenAIProvider({
+                    "model": "deepseek-v4.1-flash",
+                    "use_responses_api": False,
+                    "enable_reasoning": True,
+                    "reasoning_effort": "none",
+                })
+            monkeypatch.setattr(
+                service,
+                "_get_template_role_provider_async",
+                AsyncMock(return_value=(provider, {"provider": "openai", "model": "deepseek-v4.1-flash"})),
+            )
+            events = [
+                event
+                async for event in service.generate_template_with_ai_stream("设计", "母版")
+            ]
+
+    assert len(requests) == 2
+    assert requests[0]["max_tokens"] == 32768
+    assert requests[1]["messages"][-2]["role"] == "assistant"
+    assert requests[1]["messages"][-1]["role"] == "user"
+    assert any(event["type"] == "status" and "自动续写" in event["message"] for event in events)
+    assert events[-1]["type"] == "complete"
+    assert (
+        events[-1]["html_template"]
+        == "<!DOCTYPE html><html><head><title>母版</title></head><body><h1>{{title}}</h1><p>续写正文</p></body></html>"
+    )
+
+
+@pytest.mark.asyncio
+async def test_length_truncated_stream_with_complete_html_finishes_without_extra_request(monkeypatch):
+    from unittest.mock import patch
+    from openai import AsyncOpenAI
+    from landppt.ai.providers import OpenAIProvider
+
+    requests = []
+
+    async def handle(request):
+        requests.append(json.loads(request.content))
+        body = _make_sse_text(["```html\n" + HTML], finish="length")
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+
+    service = GlobalMasterTemplateService(user_id=42)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        async with AsyncOpenAI(api_key="test", base_url="https://model.test/v1", http_client=client) as sdk:
+            with patch("openai.AsyncOpenAI", return_value=sdk):
+                provider = OpenAIProvider({"model": "test", "use_responses_api": False})
+            monkeypatch.setattr(
+                service,
+                "_get_template_role_provider_async",
+                AsyncMock(return_value=(provider, {"provider": "openai", "model": "test"})),
+            )
+            events = [
+                event
+                async for event in service.generate_template_with_ai_stream("设计", "母版")
+            ]
+
+    assert len(requests) == 1
+    assert events[-1]["type"] == "complete"
+    assert events[-1]["html_template"] == HTML
+
+
+@pytest.mark.asyncio
+async def test_super_template_recovers_complete_layouts_when_continuations_exhausted(monkeypatch):
+    from unittest.mock import patch
+    from openai import AsyncOpenAI
+    from landppt.ai.providers import OpenAIProvider
+    from landppt.services.template.super_template import is_super_template, parse_super_template
+
+    partial_super = (
+        "```html\n<!DOCTYPE html><html><head><style>.slide-container{width:1280px;height:720px;}</style></head>"
+        "<body><main class='deck-wrapper'>"
+        "<section class='slide-frame'><article class='slide-container' data-layout='cover' data-layout-role='cover'><h1>封面</h1></article></section>"
+        "<section class='slide-frame'><article class='slide-container' data-layout='content' data-layout-role='content'><h2>正文</h2></article></section>"
+        "<section class='slide-frame'><article class='slide-container' data-layout='closing'>未闭合"
+    )
+    requests = []
+
+    async def handle(request):
+        requests.append(json.loads(request.content))
+        if len(requests) == 1:
+            body = _make_sse_text([partial_super], finish="length")
+        else:
+            # Continuation fails to close </html> and produces no new useful completion.
+            body = _make_sse_text(["   "], finish="length")
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+
+    service = GlobalMasterTemplateService(user_id=42)
+    monkeypatch.setattr(service, "_super_image_generator", AsyncMock(return_value=None))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        async with AsyncOpenAI(api_key="test", base_url="https://model.test/v1", http_client=client) as sdk:
+            with patch("openai.AsyncOpenAI", return_value=sdk):
+                provider = OpenAIProvider({"model": "test", "use_responses_api": False})
+            monkeypatch.setattr(
+                service,
+                "_get_template_role_provider_async",
+                AsyncMock(return_value=(provider, {"provider": "openai", "model": "test"})),
+            )
+            events = [
+                event
+                async for event in service.generate_template_with_ai_stream(
+                    "设计", "超级母版", template_kind="super"
+                )
+            ]
+
+    assert events[-1]["type"] == "complete"
+    html = events[-1]["html_template"]
+    assert html.endswith("</html>")
+    assert is_super_template(html)
+    assert [layout.layout_id for layout in parse_super_template(html).layouts] == ["cover", "content"]
+
+
+@pytest.mark.asyncio
+async def test_single_template_still_errors_when_continuations_never_close_html(monkeypatch):
+    from unittest.mock import patch
+    from openai import AsyncOpenAI
+    from landppt.ai.providers import OpenAIProvider
+
+    requests = []
+
+    async def handle(request):
+        requests.append(json.loads(request.content))
+        if len(requests) == 1:
+            body = _make_sse_text(["<!DOCTYPE html><html><body><div>截断1"], finish="length")
+        else:
+            body = _make_sse_text([f"<span>段{len(requests)}</span>"], finish="length")
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+
+    service = GlobalMasterTemplateService(user_id=42)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        async with AsyncOpenAI(api_key="test", base_url="https://model.test/v1", http_client=client) as sdk:
+            with patch("openai.AsyncOpenAI", return_value=sdk):
+                provider = OpenAIProvider({"model": "test", "use_responses_api": False})
+            monkeypatch.setattr(
+                service,
+                "_get_template_role_provider_async",
+                AsyncMock(return_value=(provider, {"provider": "openai", "model": "test"})),
+            )
+            events = [
+                event
+                async for event in service.generate_template_with_ai_stream("设计", "母版")
+            ]
+
+    assert len(requests) == 4  # 1 initial + 3 continuation rounds
+    assert events[-1]["type"] == "error"
+    assert "length" in events[-1]["message"]
+    assert not any(event["type"] == "complete" for event in events)
+
+
+@pytest.mark.asyncio
+async def test_non_streaming_generate_template_with_ai_continues_on_length(monkeypatch):
+    service = GlobalMasterTemplateService(user_id=42)
+    chat = AsyncMock(
+        side_effect=[
+            SimpleNamespace(
+                content="```html\n<!DOCTYPE html><html><head><title>母版</title></head>",
+                finish_reason="length",
+            ),
+            SimpleNamespace(
+                content="<body><h1>{{title}}</h1></body></html>\n```",
+                finish_reason="stop",
+            ),
+        ]
+    )
+    monkeypatch.setattr(service, "_chat_completion", chat)
+
+    result = await service.generate_template_with_ai(prompt="设计", template_name="母版")
+
+    assert chat.await_count == 2
+    assert result["html_template"] == HTML
+
+
+def test_merge_template_continuation_handles_full_restart():
+    from landppt.services.template.global_master_template_service import (
+        _merge_template_continuation,
+    )
+
+    partial = "<!DOCTYPE html><html><head><title>旧</title></head><body><div>截断"
+    restarted_complete = "```html\n" + HTML + "\n```"
+    merged, _, replaced = _merge_template_continuation(partial, restarted_complete)
+    assert replaced is True
+    assert merged.startswith("<!DOCTYPE html>") and "</html>" in merged
+
+    restarted_shorter_incomplete = "<!DOCTYPE html><html><body>短"
+    merged_short, delta_short, replaced_short = _merge_template_continuation(
+        partial, restarted_shorter_incomplete
+    )
+    assert replaced_short is False
+    assert delta_short == ""
+    assert merged_short == partial
+

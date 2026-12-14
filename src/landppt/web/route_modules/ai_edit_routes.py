@@ -33,6 +33,7 @@ from ...services.enhanced_ppt_service import EnhancedPPTService
 from ...services.pdf_to_pptx_converter import get_pdf_to_pptx_converter
 from ...services.prompts.system_prompts import SystemPrompts
 from ...services.pyppeteer_pdf_converter import get_pdf_converter
+from ...services.runtime.ai_execution import scoped_ai_conversation
 from ...utils.thread_pool import run_blocking_io, to_thread
 from ...services.image.visual_style import IMAGE_PROMPT_GUIDE, extract_visual_style, style_digest
 from .support import (
@@ -1732,6 +1733,7 @@ AI生成图片可选尺寸（只能从中选择）：
 
 
 @router.post("/api/ai/enhance-bullet-point")
+@scoped_ai_conversation("bullet-enhance")
 async def ai_enhance_bullet_point(
     request: AIBulletPointEnhanceRequest,
     user: User = Depends(get_current_user_required)
@@ -1841,6 +1843,7 @@ async def ai_enhance_bullet_point(
 
 
 @router.post("/api/ai/enhance-all-bullet-points")
+@scoped_ai_conversation("bullets-enhance")
 async def ai_enhance_all_bullet_points(
     request: AIBulletPointEnhanceRequest,
     user: User = Depends(get_current_user_required)
