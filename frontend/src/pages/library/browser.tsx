@@ -34,7 +34,20 @@ export default function LibraryBrowser({ collection, pageSize, action, href, emp
   const [opening, setOpening] = useState('');
   const locked = useRef(false);
   const refresh = () => setRevision(value => value + 1);
-  const { menuItems, renameDialog } = useProjectActions(refresh, async () => refresh());
+  function applySaved(keys: Set<string>, fields: Record<string, string | boolean>) {
+    setLibrary(previous => {
+      if (!previous) return previous;
+      const items = previous.items.map(row => keys.has(assetKey(row)) ? { ...row, ...fields } : row)
+        .filter(row => (collection !== 'favorites' || row.is_favorite) && (!filters.folder || row.folder === filters.folder));
+      return { ...previous, items, total: previous.total - (previous.items.length - items.length) };
+    });
+    setSelected(previous => previous.filter(row => !keys.has(assetKey(row))));
+    refresh();
+  }
+  const { menuItems, renameDialog } = useProjectActions(
+    (id, title) => applySaved(new Set(['landppt:' + id]), { title }),
+    async (id, flags) => applySaved(new Set(['landppt:' + id]), { is_pinned: !!flags.is_pinned, is_favorite: !!flags.is_favorite }),
+  );
   const rows = library?.items || [];
   const filtered = !!(filters.folder || filters.status || filters.search);
 
@@ -94,8 +107,7 @@ export default function LibraryBrowser({ collection, pageSize, action, href, emp
     try {
       await request('/api/workspace/assets', 'PATCH', { items: items.map(({ id, kind }) => ({ id, kind })), ...fields });
       setDestination(null);
-      setSelected([]);
-      refresh();
+      applySaved(new Set(items.map(assetKey)), fields);
       message.success('作品整理已保存');
     } catch (error) { message.error((error as Error).message); }
     finally { locked.current = false; setSaving(false); }
@@ -108,11 +120,14 @@ export default function LibraryBrowser({ collection, pageSize, action, href, emp
     catch (error) { message.error((error as Error).message); }
     finally { locked.current = false; setOpening(''); }
   }
+  const allFilters = new URLSearchParams(location.search);
+  allFilters.delete('page');
+  const actionHref = collection === 'favorites' && allFilters.size ? href + '?' + allFilters : href;
   return <div className="projects-page library-browser">
     <div className="page-heading">
       <div><a className="library-parent" href="/projects">作品库</a>
         <h1>{entry.title}{library && <span className="library-total">共 {library.total} 件</span>}</h1></div>
-      <Button type="primary" href={href}>{action}</Button>
+      <Button type="primary" href={actionHref}>{action}</Button>
     </div>
     <div className="projects-toolbar">
       <Input.Search className="projects-search" role="searchbox" aria-label="搜索项目" maxLength={255} placeholder="搜索标题、主题或编号"
@@ -154,8 +169,7 @@ export default function LibraryBrowser({ collection, pageSize, action, href, emp
           checked={selected.some(row => assetKey(row) === key)}
           toggle={checked => setSelected(previous => checked ? [...previous, item] : previous.filter(row => assetKey(row) !== key))}
           projectMenu={menuItems} organize={fields => void organize([item], fields)} openImage={openImage} />;
-      })}</div> : library ? <Empty description={filters.search ? '没有找到匹配的作品' : filtered ? '没有符合当前筛选的作品' : empty}>
-        {!filtered && <Button href={href}>{action}</Button>}</Empty> : loading && <div className="cw-wait" />}
+      })}</div> : library ? <Empty description={filters.search ? '没有找到匹配的作品' : filtered ? '没有符合当前筛选的作品' : empty} /> : loading && <div className="cw-wait" />}
     </Spin>
     {library && library.total > pageSize && <div className="projects-pagination"><Pagination current={library.page}
       pageSize={pageSize} total={library.total} showSizeChanger={false} showLessItems onChange={page => change({ page })} /></div>}

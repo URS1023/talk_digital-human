@@ -70,6 +70,7 @@ export function AssetCard({ item, cards, checked, saving, opening, toggle, organ
     { key: 'pin', icon: item.is_pinned ? <PushpinFilled aria-hidden /> : <PushpinOutlined aria-hidden />,
       label: item.is_pinned ? '取消置顶' : '置顶', onClick: () => organize({ is_pinned: !item.is_pinned }) },
   );
+  const projectSaving = items.some(option => option && 'disabled' in option && option.disabled);
   const description = [details(item), item.folder].filter(Boolean).join(' · ');
   return <article className={'cw-asset project-library-card' + (checked ? ' cw-asset-selected' : '')}>
     {cards && <a className="project-cover-link" href={href} onClick={open} aria-label={'打开项目 ' + item.title}>
@@ -88,7 +89,7 @@ export function AssetCard({ item, cards, checked, saving, opening, toggle, organ
     <div className="cw-actions">
       <Button type="link" href={href} onClick={open} loading={completeImage && opening === item.id}
         disabled={completeImage && !!opening}>{primary}</Button>
-      <MoreMenu label={item.title + ' 更多操作'} type="text" items={items} disabled={saving || !!opening} />
+      <MoreMenu label={item.title + ' 更多操作'} type="text" items={items} disabled={saving || projectSaving || !!opening} />
     </div>
   </article>;
 }

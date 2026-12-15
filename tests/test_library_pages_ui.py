@@ -11,7 +11,7 @@ from test_app_ui import browser, ui_page  # noqa: F401
 
 
 @pytest.fixture
-def catalogue(ui_page):
+def library_ui(ui_page):
     page, load = ui_page
     build = os.environ.get("LANDPPT_TEST_ANTD_DIR")
     if build:
@@ -19,6 +19,13 @@ def catalogue(ui_page):
             target = Path(build) / urlsplit(route.request.url).path.split("/static/antd/")[-1]
             route.fulfill(path=target, content_type="text/css" if target.suffix == ".css" else "application/javascript")
         page.route("**/static/antd/**", serve)
+
+    return page, load
+
+
+@pytest.fixture
+def catalogue(library_ui):
+    page, load = library_ui
 
     def visit(slug="", query=""):
         load("pages/project/projects_list.html", path=("/library/" + slug if slug else "/projects") + query,

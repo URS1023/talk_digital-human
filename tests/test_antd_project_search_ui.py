@@ -6,7 +6,7 @@ import pytest
 from playwright.sync_api import expect
 
 from test_app_ui import browser, ui_page  # noqa: F401
-from test_library_pages_ui import asset, catalogue, response  # noqa: F401
+from test_library_pages_ui import asset, catalogue, library_ui, response  # noqa: F401
 
 SIZES = [(1920, 1080), (1440, 900), (1024, 768), (390, 844), (320, 568), (844, 390)]
 
