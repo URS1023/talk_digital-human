@@ -62,11 +62,11 @@ def anthropic_requests(monkeypatch):
     return requests
 
 
-async def _post(path, body):
+async def _post(path, body, *, admin):
     app = FastAPI()
     app.include_router(config_routes.router)
     app.dependency_overrides[get_current_user_required] = lambda: SimpleNamespace(
-        id=17, username="tester", is_admin=False
+        id=17, username="tester", is_admin=admin
     )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -82,7 +82,11 @@ async def _post(path, body):
     ],
 )
 async def test_anthropic_connection_test_sends_max_tokens(anthropic_requests, path, body):
-    response = await _post(path, body)
+    denied = await _post(path, body, admin=False)
+    assert denied.status_code == 403
+    assert not anthropic_requests
+
+    response = await _post(path, body, admin=True)
 
     assert response.status_code == 200
     assert response.json()["success"] is True
