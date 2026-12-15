@@ -133,7 +133,9 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
       if (linkedProject) {
         const slide = new URLSearchParams(location.search).get('slide');
         const target = '/projects/' + encodeURIComponent(linkedProject) + '/edit';
-        location.assign(target + (slide ? '?slide=' + encodeURIComponent(slide) : ''));
+        const href = target + (slide ? '?slide=' + encodeURIComponent(slide) : '');
+        if (replace) location.replace(href);
+        else location.assign(href);
       } else await openImageDeck(activeProject.id, 'edit_url', replace);
     } catch (reason) {
       setOpeningError((reason as Error).message || '打开课件失败，请重试。');

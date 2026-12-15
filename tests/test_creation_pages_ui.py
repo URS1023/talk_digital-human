@@ -173,3 +173,17 @@ def test_failed_autosave_blocks_drawing_and_keeps_changes_for_retry(workspace):
     expect(page.get_by_text("1 页修改未保存，请重试后再继续。")).not_to_be_visible()
     assert calls == [("PATCH", {"title": "修改的课题"})] * 2
     assert requests == ["PATCH", "PATCH"]
+
+def test_completed_linked_artwork_does_not_trap_browser_back(workspace):
+    page, load = workspace
+    writes = []
+    page.on("request", lambda r: writes.append(r.url) if r.method != "GET" else None)
+    page.route("**/library/images", lambda r: r.fulfill(body="<h1>Library</h1>", content_type="text/html"))
+    page.goto("http://ui.test/library/images")
+    page.route("**/projects/deck/edit?slide=main-page", lambda r: r.fulfill(body="<h1>Editor</h1>", content_type="text/html"))
+    load("pages/banana_slides/index.html", path="/courseware/artwork/art?slide=main-page",
+         artwork=artwork(complete=True), linked_project="deck")
+    expect(page).to_have_url("http://ui.test/projects/deck/edit?slide=main-page")
+    page.go_back(wait_until="networkidle")
+    expect(page).to_have_url("http://ui.test/library/images")
+    assert not writes
