@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 import pytest
 from playwright.sync_api import expect
 
+from editor_palette import assert_primary_action
 from test_app_ui import browser, ui_page  # noqa: F401
 
 SIZES = [(1440, 900), (1024, 768), (390, 844), (320, 568), (844, 390)]
@@ -510,9 +511,12 @@ def test_editor_empty_state_has_clear_counter_and_disabled_actions(ui_page):
     assert not state["writes"] and not state["errors"]
 
 
-def test_editor_ant_select_keeps_visible_value_and_primary_action_light(ui_page):
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_editor_ant_select_keeps_visible_value_and_readable_primary_action(ui_page, theme):
     page, load = ui_page
+    page.add_init_script(f"localStorage.setItem('landppt-theme', '{theme}')")
     state = setup(page, load)
+    expect(page.locator("html")).to_have_attribute("data-theme", theme)
     original = page.locator("#slideFrame").get_attribute("srcdoc")
     dialog = open_scene(page, "outline")
     field = dialog.get_by_role("combobox", name="类型：", exact=True)
@@ -523,10 +527,7 @@ def test_editor_ant_select_keeps_visible_value_and_primary_action_light(ui_page)
     )
     assert field.evaluate("node => getComputedStyle(node).borderTopWidth") == "0px"
     save = dialog.get_by_role("button", name="保存大纲", exact=True)
-    assert (
-        save.evaluate("node => getComputedStyle(node).backgroundColor")
-        == "rgb(245, 245, 245)"
-    )
+    assert_primary_action(save)
     field.click()
     page.locator(".ant-select-dropdown .ant-select-item-option-content").filter(
         has_text="内容页"

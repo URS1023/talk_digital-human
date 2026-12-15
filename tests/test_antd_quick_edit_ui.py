@@ -5,6 +5,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
+from editor_palette import assert_primary_action
 from test_app_ui import browser, ui_page  # noqa: F401
 import test_antd_editor_ui as editor
 
@@ -24,37 +25,14 @@ def quick_editor(page, load, monkeypatch):
     return state, original, heading
 
 
-def styles(locator):
-    return locator.evaluate(
-        "e => {const s=getComputedStyle(e);return {color:s.color,background:s.backgroundColor}}"
-    )
-
-
-def contrast(colors):
-    def luminance(color):
-        channels = [int(value) / 255 for value in re.findall(r"\d+", color)[:3]]
-        linear = [
-            (
-                channel / 12.92
-                if channel <= 0.04045
-                else ((channel + 0.055) / 1.055) ** 2.4
-            )
-            for channel in channels
-        ]
-        return sum(
-            value * weight for value, weight in zip(linear, [0.2126, 0.7152, 0.0722])
-        )
-
-    values = sorted([luminance(colors["color"]), luminance(colors["background"])])
-    return (values[1] + 0.05) / (values[0] + 0.05)
-
-
 @pytest.mark.parametrize("width,height", SIZES)
 @pytest.mark.parametrize("scene", ["idle", "loading", "result"])
+@pytest.mark.parametrize("theme", ["light", "dark"])
 def test_quick_controls_and_ai_states_fit_and_keep_contrast(
-    ui_page, monkeypatch, width, height, scene
+    ui_page, monkeypatch, width, height, scene, theme
 ):
     page, load = ui_page
+    page.add_init_script(f"localStorage.setItem('landppt-theme', '{theme}')")
     page.set_viewport_size(dict(width=width, height=height))
     state, original, _ = quick_editor(page, load, monkeypatch)
     toolbar = page.get_by_role("toolbar", name="元素快速编辑", exact=True)
@@ -69,9 +47,7 @@ def test_quick_controls_and_ai_states_fit_and_keep_contrast(
     bold = page.locator("#boldBtn")
     bold.scroll_into_view_if_needed()
     bold.hover()
-    expect(bold).to_have_css("background-color", "rgb(245, 245, 245)")
-    expect(bold).to_have_css("color", "rgb(11, 11, 12)")
-    assert contrast(styles(bold)) >= 4.5
+    assert_primary_action(bold)
     assert bold.bounding_box()["height"] >= (44 if width <= 700 else 32)
     page.locator("#quickAiEditToggleBtn").click()
     popup = page.get_by_role("dialog", name="AI雕琢", exact=True)
@@ -98,15 +74,11 @@ def test_quick_controls_and_ai_states_fit_and_keep_contrast(
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     vision = page.locator("#quickAiVisionToggleBtn")
     vision.hover()
-    expect(vision).to_have_css("background-color", "rgb(245, 245, 245)")
-    expect(vision).to_have_css("color", "rgb(11, 11, 12)")
-    assert contrast(styles(vision)) >= 4.5
+    assert_primary_action(vision)
     if scene != "loading":
         apply = popup.get_by_role("button", name="应用", exact=True)
         apply.hover()
-        expect(apply).to_have_css("background-color", "rgb(245, 245, 245)")
-        expect(apply).to_have_css("color", "rgb(11, 11, 12)")
-        assert contrast(styles(apply)) >= 4.5
+        assert_primary_action(apply)
     for button in popup.get_by_role("button").all():
         button.scroll_into_view_if_needed()
         assert button.bounding_box()["height"] >= (44 if width <= 700 else 32)

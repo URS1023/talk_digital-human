@@ -5,7 +5,7 @@
 
 :root,
 :root[data-theme="light"] {
-  --ac-primary: #6366f1;
+  --ac-primary: var(--lp-primary, #6265f0);
   --ac-primary-strong: #4f46e5;
   --ac-primary-link: #4b67ff;
   --ac-primary-soft: #eef2ff;
@@ -31,7 +31,7 @@
   --ac-ink-strong: #212121;
   --ac-ink-nav-active: #343d54;
   --ac-ink-secondary: #606983;
-  --ac-ink-muted: #7e88a1;
+  --ac-ink-muted: var(--lp-muted, #65708a);
   --ac-ink-subtle: #86898f;
   --ac-ink-faint: #9ca3af;
 
@@ -82,7 +82,7 @@
 }
 
 :root[data-theme="dark"] {
-  --ac-primary: #818cf8;
+  --ac-primary: var(--lp-primary, #818cf8);
   --ac-primary-strong: #6366f1;
   --ac-primary-link: #93c5fd;
   --ac-primary-soft: rgba(99, 102, 241, 0.18);
@@ -103,7 +103,7 @@
   --ac-ink-strong: #ffffff;
   --ac-ink-nav-active: #ffffff;
   --ac-ink-secondary: #cbd5e1;
-  --ac-ink-muted: #94a3b8;
+  --ac-ink-muted: var(--lp-muted, #94a3b8);
   --ac-ink-subtle: #94a3b8;
   --ac-ink-faint: #64748b;
 

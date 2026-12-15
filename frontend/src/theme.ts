@@ -23,7 +23,8 @@ export const appearanceStorageKey = storageKey;
 export function buildTheme(mode: Appearance = currentAppearance()): ThemeConfig {
   const palette = getComputedStyle(document.documentElement);
   const color = (name: string) => palette.getPropertyValue(`--lp-${name}`).trim();
-  const primary = color('primary') || (mode === 'dark' ? '#818cf8' : '#6366f1');
+  const primary = color('primary') || (mode === 'dark' ? '#818cf8' : '#6265f0');
+  const onPrimary = color('on-primary') || (mode === 'dark' ? '#0b1120' : '#ffffff');
   return {
     algorithm: mode === 'light' ? theme.defaultAlgorithm : theme.darkAlgorithm,
     cssVar: { key: 'landppt' },
@@ -49,7 +50,7 @@ export function buildTheme(mode: Appearance = currentAppearance()): ThemeConfig 
       colorBorder: color('border'),
       colorBorderSecondary: color('border'),
       colorBgMask: color('mask'),
-      colorTextLightSolid: color('on-primary') || '#ffffff',
+      colorTextLightSolid: onPrimary,
       fontSize: 14,
       borderRadius: 10,
       borderRadiusLG: 16,
@@ -68,14 +69,14 @@ export function buildTheme(mode: Appearance = currentAppearance()): ThemeConfig 
         contentFontSize: 13,
         paddingInline: 14,
         paddingInlineSM: 10,
-        primaryColor: '#ffffff',
+        primaryColor: onPrimary,
         primaryShadow: '0 4px 14px rgba(99, 102, 241, 0.28)',
         defaultShadow: 'none',
         defaultHoverBg: color('hover'),
         defaultHoverBorderColor: primary,
         colorPrimary: primary,
-        colorPrimaryHover: mode === 'dark' ? '#6366f1' : '#4f46e5',
-        colorPrimaryActive: '#4338ca',
+        colorPrimaryHover: mode === 'dark' ? '#a5b4fc' : '#4f46e5',
+        colorPrimaryActive: mode === 'dark' ? '#7b87eb' : '#4338ca',
       },
       Card: {
         borderRadiusLG: 16,
