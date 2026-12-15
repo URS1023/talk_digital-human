@@ -62,3 +62,17 @@
   .app-header .app-account .ant-btn:not(a) { min-width: 40px; width: 40px; }
   .app-header .cw-guest-actions a.ant-btn { padding-inline: 9px; }
 }
+
+/* Ant Design mounts dialogs under body. Keep actions visible when a form scrolls. */
+body:has(.lp-admin) .ant-modal-wrap:not(.ant-modal-centered) .ant-modal {
+  --admin-dialog-inset: clamp(12px, 4dvh, 40px);
+  top: var(--admin-dialog-inset);
+  padding-bottom: var(--admin-dialog-inset);
+}
+body:has(.lp-admin) .ant-modal-container {
+  max-height: calc(100dvh - 2 * var(--admin-dialog-inset, 12px));
+  display: flex;
+  flex-direction: column;
+}
+body:has(.lp-admin) :is(.ant-modal-header, .ant-modal-footer) { flex: none; }
+body:has(.lp-admin) .ant-modal-body { min-height: 0; max-height: none; overflow-y: auto; }

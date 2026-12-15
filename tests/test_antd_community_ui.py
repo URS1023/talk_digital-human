@@ -515,8 +515,14 @@ def test_invite_create_failure_preserves_fields_and_success_resets(ui_page):
 def test_invite_toggle_uses_patch_and_used_delete_is_blocked(ui_page):
     page, load = ui_page
     reads, writes = community(page, load, "invites")
-    assert page.get_by_role("button", name="删除 INVITE-USED", exact=True).is_disabled()
-    page.get_by_role("button", name="停用 INVITE-UNUSED", exact=True).click()
+    page.get_by_role("button", name="INVITE-USED 更多操作", exact=True).click()
+    expired = page.get_by_role("menuitem", name="删除（已使用，不可删除）", exact=True)
+    expect(expired).to_be_disabled()
+    page.keyboard.press("Escape")
+    expect(expired).not_to_be_visible()
+    assert not writes
+    page.get_by_role("button", name="INVITE-UNUSED 更多操作", exact=True).click()
+    page.get_by_role("menuitem", name="停用", exact=True).click()
     page.get_by_text("邀请码状态已更新", exact=True).wait_for()
     assert writes == [("PATCH", "/admin/api/invite-codes/1", {"is_active": False})]
 
@@ -524,7 +530,7 @@ def test_invite_toggle_uses_patch_and_used_delete_is_blocked(ui_page):
 @pytest.mark.parametrize(
     "tab,button,title,endpoint",
     [
-        ("invites", "删除 INVITE-UNUSED", "删除邀请码", "/admin/api/invite-codes/1"),
+        ("invites", "INVITE-UNUSED 更多操作", "删除邀请码", "/admin/api/invite-codes/1"),
         ("sponsors", "删除 示例赞助者", "删除赞助信息", "/admin/api/sponsors/1"),
     ],
 )
@@ -545,6 +551,8 @@ def test_delete_confirmation_failure_keeps_dialog_for_retry(
     page.route("**" + endpoint, remove)
     trigger = page.get_by_role("button", name=button, exact=True)
     trigger.click()
+    if tab == "invites":
+        page.get_by_role("menuitem", name="删除", exact=True).click()
     dialog = page.get_by_role("dialog", name=title, exact=True)
     dialog.get_by_role("button", name="确认", exact=True).click()
     page.get_by_text("删除暂时失败", exact=True).first.wait_for()
@@ -693,9 +701,9 @@ def test_disabled_credits_keeps_operating_controls_and_hides_credit_navigation(u
         "积分系统未启用，签到奖励与邀请码赠分暂不生效。", exact=True
     ).is_visible()
     assert page.get_by_label("赠送积分", exact=True).is_visible()
-    page.get_by_role("button", name="账户菜单").click()
-    expect(page.locator('.app-account-menu a[href="/credits"]')).to_have_count(0)
-    expect(page.get_by_role("link", name="返回管理后台")).to_have_attribute("href", "/admin")
+    expect(page.locator('.lp-admin-links a[href="/admin/credits"]')).to_have_count(0)
+    expect(page.locator('.lp-admin-links a[aria-current="page"]')).to_have_attribute("href", "/admin/community")
+    expect(page.get_by_role("link", name="返回创作空间")).to_have_attribute("href", "/dashboard")
     assert not writes
 
 
@@ -737,109 +745,90 @@ def test_admin_can_preview_sponsors_before_publishing(ui_page, enabled):
     assert not writes
 
 
-def check_account_sponsors(page, text):
-    page.get_by_role("button", name="账户菜单").click()
-    account = page.locator(".app-account-menu")
-    expect(account).to_be_visible()
-    link = account.locator('a[href="/sponsors"]')
-    if text is None:
-        expect(link).to_have_count(0)
-    else:
-        expect(link).to_be_visible()
-        expect(link).to_have_text(text)
-        if page.viewport_size["width"] == 320:
-            assert link.bounding_box()["height"] >= 44
-    page.keyboard.press("Escape")
-    expect(account).not_to_be_visible()
+def watch_settings_events(page):
+    page.evaluate("""() => {
+        window.savedSettingsEvents = 0;
+        window.adminHeader = document.querySelector('.lp-admin-header');
+        window.addEventListener('landppt:community-settings-saved', () => window.savedSettingsEvents++);
+    }""")
 
 
 @pytest.mark.parametrize("enabled", [False, True])
-def test_saved_sponsor_visibility_updates_footer_without_reload(ui_page, enabled):
+def test_sponsor_visibility_publishes_once_after_success_without_reload(ui_page, enabled):
     page, load = ui_page
-    public = {"sponsor_page_enabled": not enabled, "site_notice": None}
-    page.route("**/api/community/public-settings", lambda route: route.fulfill(json=public))
-    community(page, load, "sponsors", settings={**SETTINGS, "sponsor_page_enabled": not enabled})
-    check_account_sponsors(page, "赞助预览" if enabled else "赞助感谢")
-    page.evaluate("window.sponsorHeader = document.querySelector('.app-header')")
-    page.get_by_label("公开赞助感谢页", exact=True).set_checked(enabled)
-    check_account_sponsors(page, "赞助预览" if enabled else "赞助感谢")
-    writes = []
-
-    def save(route):
-        body = route.request.post_data_json
-        writes.append(body)
-        public["sponsor_page_enabled"] = body["sponsor_page_enabled"]
-        route.fulfill(json={"success": True, "settings": body})
-
-    page.route("**/admin/api/community/settings", save)
+    _, writes = community(page, load, "sponsors", settings={**SETTINGS, "sponsor_page_enabled": not enabled})
+    watch_settings_events(page)
+    expect(page.get_by_text("开启并保存后，任何人都可以通过感谢页地址访问。关闭时仅管理员可预览。")).to_be_visible()
+    toggle = page.get_by_label("公开赞助感谢页", exact=True)
+    toggle.set_checked(enabled)
+    assert page.evaluate("window.savedSettingsEvents") == 0
+    assert not writes
     page.get_by_role("button", name="保存全部运营配置", exact=True).click()
-    check_account_sponsors(page, "赞助感谢" if enabled else "赞助预览")
-    assert len(writes) == 1 and writes[0]["sponsor_page_enabled"] is enabled
-    assert page.evaluate("window.sponsorHeader === document.querySelector('.app-header')")
+    expect(page.get_by_text("运营配置已保存", exact=True)).to_be_visible()
+    assert len(writes) == 1
+    method, url, payload = writes[0]
+    assert (method, url) == ("POST", "/admin/api/community/settings")
+    assert payload["sponsor_page_enabled"] is enabled
+    assert toggle.is_checked() is enabled
+    assert page.evaluate("window.savedSettingsEvents") == 1
+    assert page.evaluate("window.adminHeader === document.querySelector('.lp-admin-header')")
+    expect(page.get_by_role("link", name="预览感谢页")).to_have_attribute("href", "/sponsors")
 
 
-def test_failed_sponsor_visibility_save_keeps_footer_and_draft(ui_page):
+def test_failed_sponsor_visibility_save_keeps_draft_without_publishing(ui_page):
     page, load = ui_page
-    reads = []
-
-    def public_settings(route):
-        reads.append(route.request.url)
-        route.fulfill(json={"sponsor_page_enabled": False})
-
-    page.route("**/api/community/public-settings", public_settings)
     community(page, load, "sponsors", settings={**SETTINGS, "sponsor_page_enabled": False})
-    check_account_sponsors(page, "赞助预览")
+    watch_settings_events(page)
     page.get_by_label("公开赞助感谢页", exact=True).check()
     page.route("**/admin/api/community/settings", lambda route: route.fulfill(status=500, json={"detail": "展示设置保存失败"}))
-    count = len(reads)
     page.get_by_role("button", name="保存全部运营配置", exact=True).click()
     expect(page.get_by_text("展示设置保存失败", exact=True)).to_be_visible()
     expect(page.get_by_label("公开赞助感谢页", exact=True)).to_be_checked()
-    check_account_sponsors(page, "赞助预览")
-    assert len(reads) == count
+    assert page.evaluate("window.savedSettingsEvents") == 0
 
 
-def test_older_public_settings_response_cannot_replace_saved_visibility(ui_page):
+def test_older_public_settings_response_cannot_replace_saved_notice(ui_page):
     page, load = ui_page
     page.add_init_script("""
       const originalFetch = window.fetch;
-      window.sponsorSettingsReads = [];
+      window.settingsReads = [];
       window.fetch = (url, options) => url === '/api/community/public-settings'
-        ? new Promise(resolve => window.sponsorSettingsReads.push(value =>
+        ? new Promise(resolve => window.settingsReads.push(value =>
           resolve(new Response(JSON.stringify(value)))))
         : originalFetch(url, options);
     """)
-    community(page, load, "sponsors")
-    page.wait_for_function("window.sponsorSettingsReads.length === 1")
+    load("pages/home/index.html", path="/home", user=None, sponsors=[])
+    page.wait_for_function("window.settingsReads.length === 1")
     page.evaluate("window.dispatchEvent(new Event('landppt:community-settings-saved'))")
-    page.wait_for_function("window.sponsorSettingsReads.length === 2")
-    page.evaluate("window.sponsorSettingsReads[1]({sponsor_page_enabled: true})")
-    check_account_sponsors(page, "赞助感谢")
+    page.wait_for_function("window.settingsReads.length === 2")
+    page.evaluate("window.settingsReads[1]({site_notice: {active: true, title: '新公告'}})")
+    expect(page.locator(".app-announcement")).to_have_text("新公告")
     page.evaluate("""async () => {
-      window.sponsorSettingsReads[0]({sponsor_page_enabled: false});
+      window.settingsReads[0]({site_notice: {active: true, title: '旧公告'}});
       await new Promise(requestAnimationFrame);
     }""")
-    check_account_sponsors(page, "赞助感谢")
+    expect(page.locator(".app-announcement")).to_have_text("新公告")
 
 
 @pytest.mark.parametrize("width", [1440, 320])
 @pytest.mark.parametrize("role", ["guest", "user", "admin"])
 @pytest.mark.parametrize("enabled", [False, True])
-def test_sponsor_footer_visibility_follows_public_setting_and_role(ui_page, width, role, enabled):
+def test_public_home_and_account_keep_sponsor_preview_in_admin_only(ui_page, width, role, enabled):
     page, load = ui_page
     page.set_viewport_size(dict(width=width, height=900))
     page.route("**/api/community/public-settings", lambda route: route.fulfill(json={"sponsor_page_enabled": enabled}))
     user = None if role == "guest" else dict(username="sponsor-user", is_admin=role == "admin")
     load("pages/home/index.html", path="/home", user=user, sponsors=[])
-    footer = page.locator("#footerSponsorLink")
-    if enabled or role == "admin":
-        expect(footer).to_be_visible()
-        expect(footer).to_have_text("赞助感谢" if enabled else "赞助预览")
-        assert footer.get_attribute("href") == "/sponsors"
-    else:
-        expect(footer).to_have_count(0)
+    expect(page.locator(".home-shell")).to_be_visible()
+    expect(page.locator('#footerSponsorLink, a[href="/sponsors"]')).to_have_count(0)
     if role != "guest":
-        check_account_sponsors(page, "赞助感谢" if enabled else "赞助预览" if role == "admin" else None)
+        page.get_by_role("button", name="账户菜单").click()
+        account = page.locator(".app-account-menu")
+        expect(account).to_be_visible()
+        expect(account.locator('a[href="/sponsors"]')).to_have_count(0)
+        expect(account.locator('a[href="/admin"]')).to_have_count(int(role == "admin"))
+        page.keyboard.press("Escape")
+        expect(account).not_to_be_visible()
     else:
         expect(page.get_by_role("button", name="账户菜单")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth") <= width
