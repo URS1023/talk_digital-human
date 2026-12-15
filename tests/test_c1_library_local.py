@@ -233,3 +233,49 @@ def test_sync_migrates_only_own_legacy_uploads_and_admin_presets(local, monkeypa
     assert client.delete("admin/library/avatars/preset").status_code == 200
     assert client.post("library/sync").json()["imported"] == 0
     assert client.get("avatars").json()["items"] == []
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_avatar_patch_preserves_unspecified_fields_and_can_clear_binding(local, shared):
+    client, user, _ = local
+    user.is_admin = shared
+    voice = _upload(client, "voices")
+    avatar = _upload(client, "avatars", public=shared)
+    path = f"avatars/{avatar}"
+    config = {"name": "讲师", "green_screen": True, "default_voice_id": voice,
+              "gender": "女", "description": "课程导入"}
+    assert client.patch(path, json=config).status_code == 200
+    named = client.patch(path, json={"name": "新名称"}).json()["item"]
+    for key, value in {**config, "name": "新名称"}.items():
+        assert named[key] == value
+    assert client.patch(path, json={"green_screen": False}).status_code == 200
+    saved = client.get("avatars").json()["items"][0]
+    assert not saved["green_screen"] and saved["default_voice_id"] == voice
+    assert client.patch(path, json={"default_voice_id": ""}).json()["item"]["default_voice_id"] == ""
+    assert client.patch(path, json={"name": ""}).status_code == 422
+    assert client.patch(path, json={}).status_code == 422
+    if shared:
+        original = client.get("admin/library/avatars").json()["items"][0]
+        assert original["name"] == "测试" and not original["default_voice_id"]
+
+
+def test_admin_media_links_work_even_after_personal_hide(local):
+    client, user, _ = local
+    user.is_admin = True
+    for kind, filename, content in (("voices", "sample.wav", _audio()), ("avatars", "image.png", _png())):
+        item = client.post(
+            f"admin/library/{kind}/upload", files={"file": (filename, content)},
+            data={"name": "公共", "authorized": True, "ref_text": "欢迎试听"},
+        ).json()["item"]
+        endpoint = f"admin/library/{kind}/{item['id']}"
+        preview = f"/api/digital-human/{endpoint}/preview"
+        assert item["preview_url"] == preview
+        if kind == "avatars":
+            assert client.request("DELETE", "avatars", json={"ids": [item["id"]]}).status_code == 200
+            assert client.get(f"avatars/{item['id']}/preview").status_code == 404
+        updated = client.patch(endpoint, json={"name": "改名"}).json()["item"]
+        assert updated["preview_url"] == preview
+        assert client.get("http://testserver" + updated["preview_url"]).content == content
+        user.is_admin = False
+        assert client.get("http://testserver" + preview).status_code == 403
+        user.is_admin = True

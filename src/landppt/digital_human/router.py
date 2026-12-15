@@ -25,19 +25,11 @@ class MiMoConfigBody(BaseModel):
     enabled: bool
 
 
-class AvatarConfigBody(BaseModel):
-    name: str = Field(..., min_length=1, max_length=80)
-    gender: Literal["", "男", "女"] = ""
-    description: str = Field(default="", max_length=240)
-    default_voice_id: str = Field(default="", max_length=100)
-    green_screen: bool = False
-
-
 class VoiceNameBody(BaseModel):
     name: str = Field(..., min_length=1, max_length=80)
 
 
-class PublicAssetBody(BaseModel):
+class AssetPatchBody(BaseModel):
     name: str = Field(default="", max_length=80)
     gender: Literal["", "男", "女"] = ""
     description: str = Field(default="", max_length=240)
@@ -307,12 +299,12 @@ async def upload_dh_voice(
 @router.patch("/api/digital-human/avatars/{item_id}")
 async def update_dh_avatar(
     item_id: str,
-    body: AvatarConfigBody,
+    body: AssetPatchBody,
     user: User = Depends(get_current_user_required),
 ):
     try:
         updated = await asyncio.to_thread(
-            digital_human_service.configure_avatar, user.id, item_id, body.model_dump()
+            digital_human_service.configure_avatar, user.id, item_id, body.model_dump(exclude_unset=True)
         )
         return {"success": True, "item": updated}
     except Exception as exc:
@@ -392,7 +384,7 @@ async def upload_public_asset(
 
 
 @router.patch("/api/digital-human/admin/library/{kind}/{item_id}")
-async def update_public_asset(kind: Literal["avatars", "voices"], item_id: str, body: PublicAssetBody,
+async def update_public_asset(kind: Literal["avatars", "voices"], item_id: str, body: AssetPatchBody,
                               user: User = Depends(get_current_admin_user)):
     try:
         item = await asyncio.to_thread(

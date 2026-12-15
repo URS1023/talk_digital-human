@@ -215,7 +215,7 @@ def store(*, user_id, kind, filename, raw, name, authorized, ref_text="", descri
                 row.duration_sec = duration
             db.add(row)
             db.flush()
-            result = _item(row, kind)
+            result = _item(row, kind, public_only=user_id is None)
             db.commit()
         return result
     except Exception:
@@ -241,6 +241,8 @@ def configure(user_id, kind, item_id, config, *, public_only=False):
         row = _get(db, user_id, kind, item_id, public_only=public_only)
         fields = _AVATAR_FIELDS if kind == "avatars" else {"name", "description", "gender"}
         values = {k: v for k, v in config.items() if k in fields}
+        if not values:
+            raise DigitalHumanError(422, "empty_asset_patch", "请指定要修改的素材信息。")
         if "name" in values:
             values["name"] = _name(values["name"])
         if values.get("default_voice_id"):
@@ -261,7 +263,7 @@ def configure(user_id, kind, item_id, config, *, public_only=False):
                     db.delete(legacy)
             for key, value in values.items():
                 setattr(row, key, value)
-        result = _item(row, kind, values)
+        result = _item(row, kind, values, public_only=public_only)
         db.commit()
         return result
 
