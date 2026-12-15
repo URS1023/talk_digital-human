@@ -124,7 +124,7 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
 
   const completedCount = pages.filter(page => Boolean(page.image_url)).length;
   const taskRunning = activeProject.active_task?.status === 'running';
-  const ready = pages.length > 0 && completedCount === pages.length && !taskRunning;
+  const ready = pages.length > 0 && completedCount === pages.length && !taskRunning && !pages.some(page => page.status === 'GENERATING');
   const autoOpen = ready && !maintenance;
   const openDeck = async (replace = false) => {
     setOpeningError('');
@@ -385,15 +385,17 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
   };
 
   const handleCancelDeckTask = async () => {
-    if (!activeProject) return;
+    if (!taskRunning || busyAction) return;
+    setBusyAction('stopping');
     try {
-      await bananaApi.cancelTask(activeProject.id);
+      const result = await bananaApi.cancelTask(activeProject.id);
       const res = await bananaApi.pollTask(activeProject.id);
       setActiveProject(res.project);
-      message.warning('已请求取消批量生图');
+      if (result.cancelled) message.info('绘制已取消，已完成的原图会保留。');
+      else message.info('本次绘制已经结束。');
     } catch (err) {
       message.error((err as Error).message || '取消失败');
-    }
+    } finally { setBusyAction(''); }
   };
 
   const handleGenerateSinglePage = async (pageId: string) => {
@@ -539,8 +541,10 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
           for (const id of failedPatches.current.keys()) void handleInlinePagePatch(id, {});
         }}>重试保存</Button>} />}
       {pollError && taskRunning && <Alert type="warning" showIcon title="暂时无法读取绘图进度，正在重试。无需重新提交。" />}
-      {activeTask && activeTask.status === 'failed' && <Alert type="warning" showIcon
-        title={activeTask.current_message || '部分页面未能生成，请检查出错页面并重试。'} />}
+      {activeTask?.status === 'failed' && !ready && <Alert type="warning" showIcon
+        title={activeTask.current_message || '部分页面未能生成，请检查出错页面并重试。'}
+        action={completedCount < pages.length && <Button type="primary" disabled={!!busyAction}
+          onClick={() => void handleStartDeckGeneration(true)}>仅重试缺失页</Button>} />}
 
       {activeTask && activeTask.status === 'running' && (
         <Card size="small">
@@ -550,7 +554,7 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
                 <Spin size="small" style={{ marginRight: 8 }} />
                 <strong>{activeTask.current_message || '正在并发生成幻灯片图片…'}</strong>
               </span>
-              <Button size="small" danger icon={<StopOutlined />} onClick={() => void handleCancelDeckTask()}>
+              <Button size="small" danger loading={busyAction === 'stopping'} icon={<StopOutlined />} onClick={() => void handleCancelDeckTask()}>
                 停止任务
               </Button>
             </Space>

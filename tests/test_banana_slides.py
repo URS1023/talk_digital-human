@@ -426,3 +426,70 @@ def test_banana_slides_http_routes_and_auth(tmp_path: Path, monkeypatch):
             db.query(UserSession).filter(UserSession.session_id == session_id).delete()
             db.commit()
 
+
+
+def test_interrupted_artwork_restores_page_status_and_retries_only_missing(tmp_path, monkeypatch):
+    from landppt.database.database import AsyncSessionLocal, init_db
+    from landppt.database.models import User
+    from sqlalchemy import select
+
+    monkeypatch.setenv("LANDPPT_BANANA_SLIDES_DIR", str(tmp_path / "interrupted"))
+    cfg = GPTImageRuntimeConfig(api_key="sk-test", api_base="https://mock.local/v1", model="gpt-image-2.6")
+    png = _make_sample_png_bytes((15, 25, 45), (640, 360))
+
+    async def exercise():
+        await init_db(bootstrap_admin=True)
+        async with AsyncSessionLocal() as db:
+            uid = await db.scalar(select(User.id).limit(1))
+        svc = BananaSlidesService()
+        pid = (await svc.create_project(uid, {"idea_prompt": "课堂练习"}))["id"]
+        first = await svc.add_page(uid, pid, {"title": "第一课"})
+        second = await svc.add_page(uid, pid, {"title": "第二课"})
+        started = asyncio.Event()
+
+        async def hold(**kwargs):
+            started.set()
+            await asyncio.Event().wait()
+
+        with patch("landppt.banana_slides.service.resolve_gpt_image_config", new=AsyncMock(return_value=cfg)):
+            with patch.object(GPTImageClient, "generate_slide_image", new=AsyncMock(side_effect=hold)):
+                current = await svc.start_deck_image_generation(uid, pid, concurrency=1)
+                await asyncio.wait_for(started.wait(), timeout=5)
+                duplicate = await svc.start_deck_image_generation(uid, pid, concurrency=1)
+                assert current["task_id"] == duplicate["task_id"]
+                with pytest.raises(KeyError):
+                    await svc.start_deck_image_generation(uid + 555, pid, concurrency=1)
+                assert not await svc.stop_drawing(uid + 555, pid)
+                assert await svc.stop_drawing(uid, pid)
+            stopped = await svc.get_project(uid, pid)
+            assert stopped["active_task"]["status"] == "cancelled"
+            assert all(page["status"] != "GENERATING" for page in stopped["pages"])
+
+            with patch.object(GPTImageClient, "generate_slide_image", new=AsyncMock(
+                side_effect=[(png, (640, 360)), RuntimeError("绘制失败")],
+            )):
+                await svc.start_deck_image_generation(uid, pid, concurrency=1)
+                await svc._tasks[pid].async_task
+            partial = await svc.get_project(uid, pid)
+            assert partial["status"] == "FAILED" and partial["active_task"]["status"] == "failed"
+            assert partial["completed_image_count"] == 1
+            assert partial["pages"][1]["status"] == "FAILED"
+
+            with patch.object(GPTImageClient, "generate_slide_image", new=AsyncMock(return_value=(png, (640, 360)))):
+                retry = await svc.start_deck_image_generation(uid, pid, only_missing=True, concurrency=1)
+                assert retry["total"] == 1
+                await svc._tasks[pid].async_task
+                assert (await svc.get_project(uid, pid))["status"] == "COMPLETED"
+                with patch.object(svc, "_persist_new_page_version", new=AsyncMock(side_effect=OSError("写入失败"))):
+                    with pytest.raises(OSError):
+                        await svc.generate_single_page_image(uid, pid, first["id"])
+                    with pytest.raises(OSError):
+                        await svc.edit_page_image(uid, pid, second["id"], edit_instruction="修改")
+                with pytest.raises(ValueError, match="框选"):
+                    await svc.edit_page_image(uid, pid, second["id"], edit_instruction="", edit_mode="erase")
+            restored = await svc.get_project(uid, pid)
+            assert all(page["status"] == "COMPLETED" and page["current_version_number"] == 1
+                       and page["error_message"] == "写入失败" for page in restored["pages"])
+            await svc.delete_project(uid, pid)
+
+    asyncio.run(exercise())

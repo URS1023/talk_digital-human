@@ -477,7 +477,7 @@ async def cancel_task(
     project_id: str,
     user: User = Depends(get_current_user_required),
 ):
-    cancelled = banana_slides_service.cancel_project_task(user.id, project_id)
+    cancelled = await banana_slides_service.stop_drawing(user.id, project_id)
     return {"success": True, "cancelled": cancelled}
 
 

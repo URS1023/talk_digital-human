@@ -777,11 +777,21 @@ class BananaSlidesService:
         if task and task.user_id == user_id and task.status == "running":
             task.cancel_requested = True
             task.status = "cancelled"
+            task.current_message = "绘制已取消，可继续制作。"
             task.finished_at = time.time()
             if task.async_task and not task.async_task.done():
                 task.async_task.cancel()
             return True
         return False
+
+    async def stop_drawing(self, user_id: int, project_id: str) -> bool:
+        task = self._tasks.get(project_id)
+        if not task or not self.cancel_project_task(user_id, project_id):
+            return False
+        if task.async_task:
+            # Let cancelled page workers persist their final state before the UI refreshes.
+            await asyncio.gather(task.async_task, return_exceptions=True)
+        return True
 
     async def start_deck_image_generation(
         self,
@@ -798,12 +808,11 @@ class BananaSlidesService:
                 "尚未配置 OpenAI 图像生成（GPT-Image）API Key，请前往「系统配置 → 图片服务」完成配置。"
             )
 
-        existing = self._tasks.get(project_id)
-        if existing and existing.status == "running":
-            return existing.to_dict()
-
         async with AsyncSessionLocal() as session:
             project = await self._load_project(session, user_id, project_id)
+            existing = self.get_latest_task(user_id, project_id)
+            if existing and existing["status"] == "running":
+                return existing
             if not project.pages:
                 raise ValueError("当前项目尚无页面，请先生成大纲")
             target_pages = [
@@ -825,6 +834,10 @@ class BananaSlidesService:
         else:
             concurrency = max(1, min(6, int(concurrency)))
 
+        # A concurrent submission can arrive while configuration is being read.
+        existing = self.get_latest_task(user_id, project_id)
+        if existing and existing["status"] == "running":
+            return existing
         state = BananaTaskState(
             task_id=str(uuid.uuid4()),
             project_id=project_id,
@@ -832,7 +845,7 @@ class BananaSlidesService:
             task_type="generate_images",
             status="running",
             total=len(target_pages),
-            current_message=f"正在启动 GPT-Image ({img_cfg.model}) 并发生成 {len(target_pages)} 页幻灯片…",
+            current_message=f"正在准备绘制 {len(target_pages)} 页…",
         )
         self._tasks[project_id] = state
         state.async_task = asyncio.create_task(
@@ -916,19 +929,19 @@ class BananaSlidesService:
             if state.cancel_requested:
                 state.status = "cancelled"
                 state.current_message = "任务已取消"
-            elif state.completed == 0 and state.failed > 0:
+            elif state.failed:
                 state.status = "failed"
-                state.current_message = f"全部页面生成失败：{state.error or '请检查 GPT-Image 配置'}"
+                state.current_message = f"已绘制 {state.completed} 页，失败 {state.failed} 页。可保留已完成页面，单独重试失败页。"
             else:
                 state.status = "completed"
-                state.current_message = (
-                    f"生成完成：成功 {state.completed} 页"
-                    + (f"，失败 {state.failed} 页（可点击单页重试）" if state.failed else "")
-                )
+                state.current_message = f"已绘制 {state.completed} 页"
 
             async with AsyncSessionLocal() as session:
                 project = await self._load_project(session, state.user_id, state.project_id)
-                project.status = "COMPLETED" if state.completed > 0 else project.status
+                if project.pages and all(page.current_image_path for page in project.pages):
+                    project.status = "COMPLETED"
+                elif state.failed:
+                    project.status = "FAILED"
                 project.updated_at = time.time()
                 await session.commit()
 
@@ -942,6 +955,28 @@ class BananaSlidesService:
             state.current_message = f"任务异常终止：{exc}"
         finally:
             state.finished_at = time.time()
+
+    async def _finish_interrupted_page(
+        self, user_id: int, project_id: str, page_id: str, reason: BaseException,
+    ) -> None:
+        """Restore a usable page even after cancellation or a failed version write."""
+        async with AsyncSessionLocal() as session:
+            page = await session.scalar(select(BananaPage).join(BananaProject).where(
+                BananaProject.user_id == user_id, BananaPage.project_id == project_id,
+                BananaPage.id == page_id, BananaPage.status == "GENERATING",
+            ))
+            if page is None:
+                return
+            cancelled = isinstance(reason, asyncio.CancelledError)
+            if page.current_image_path:
+                page.status = "COMPLETED"
+            elif cancelled:
+                page.status = "DESCRIPTION_GENERATED" if page.description_text else "DRAFT"
+            else:
+                page.status = "FAILED"
+            page.error_message = "绘制已取消，可继续制作。" if cancelled else str(reason)
+            page.updated_at = time.time()
+            await session.commit()
 
     async def generate_single_page_image(
         self,
@@ -1020,39 +1055,26 @@ class BananaSlidesService:
             extra_requirements=extra_req,
         )
 
-        ref_images = await asyncio.to_thread(self._load_pil_images, ref_paths)
+        ref_images = []
         try:
+            ref_images = await asyncio.to_thread(self._load_pil_images, ref_paths)
             png_bytes, _dims = await client.generate_slide_image(
-                prompt=prompt,
-                aspect_ratio=aspect_ratio,
-                resolution=resolution,
-                ref_images=ref_images or None,
-                mask=None,
+                prompt=prompt, aspect_ratio=aspect_ratio, resolution=resolution,
+                ref_images=ref_images or None, mask=None,
                 fallback_to_generation_on_edit_unsupported=True,
             )
-        except Exception as exc:
-            async with AsyncSessionLocal() as session:
-                project = await self._load_project(session, user_id, project_id)
-                page = next((p for p in project.pages if p.id == page_id), None)
-                if page:
-                    page.status = "FAILED"
-                    page.error_message = str(exc)
-                    page.updated_at = time.time()
-                    await session.commit()
+            return await self._persist_new_page_version(
+                user_id=user_id, project_id=project_id, page_id=page_id,
+                png_bytes=png_bytes, prompt_used=prompt,
+                edit_instruction=extra_instruction.strip() if extra_instruction else "",
+                mask_bboxes=None,
+            )
+        except (Exception, asyncio.CancelledError) as exc:
+            await self._finish_interrupted_page(user_id, project_id, page_id, exc)
             raise
         finally:
             for im in ref_images:
                 im.close()
-
-        return await self._persist_new_page_version(
-            user_id=user_id,
-            project_id=project_id,
-            page_id=page_id,
-            png_bytes=png_bytes,
-            prompt_used=prompt,
-            edit_instruction=extra_instruction.strip() if extra_instruction else "",
-            mask_bboxes=None,
-        )
 
     async def edit_page_image(
         self,
@@ -1069,6 +1091,9 @@ class BananaSlidesService:
             edit_mode = "redraw"
         if edit_mode == "redraw" and not (edit_instruction or "").strip():
             raise ValueError("请输入修改指令")
+        cleaned_bboxes = self._normalize_normalized_bboxes(mask_bboxes)
+        if edit_mode == "erase" and not cleaned_bboxes:
+            raise ValueError("请先在原图上框选要擦除的区域")
 
         img_cfg = await resolve_gpt_image_config(user_id)
         client = GPTImageClient(img_cfg)
@@ -1105,7 +1130,6 @@ class BananaSlidesService:
                         if mp.is_file():
                             mat_paths.append(mp)
 
-        cleaned_bboxes = self._normalize_normalized_bboxes(mask_bboxes)
         prompt = build_slide_edit_prompt(
             edit_instruction=edit_instruction,
             original_description=orig_desc,
@@ -1117,54 +1141,41 @@ class BananaSlidesService:
             language=language,
         )
 
-        ref_images = await asyncio.to_thread(self._load_pil_images, [current_img_path, *mat_paths])
+        ref_images = []
         mask_image: Optional[Image.Image] = None
-        if cleaned_bboxes and ref_images:
-            mask_image = await asyncio.to_thread(
-                build_alpha_mask_from_normalized_bboxes,
-                ref_images[0].size,
-                cleaned_bboxes,
-            )
-
         try:
+            ref_images = await asyncio.to_thread(self._load_pil_images, [current_img_path])
+            if not ref_images:
+                raise ValueError("无法读取原始图片，请检查原图并重试")
+            if mat_paths:
+                ref_images.extend(await asyncio.to_thread(self._load_pil_images, mat_paths))
+            if cleaned_bboxes:
+                mask_image = await asyncio.to_thread(
+                    build_alpha_mask_from_normalized_bboxes, ref_images[0].size, cleaned_bboxes,
+                )
             png_bytes, _dims = await client.generate_slide_image(
-                prompt=prompt,
-                aspect_ratio=aspect_ratio,
-                resolution=resolution,
-                ref_images=ref_images,
-                mask=mask_image,
+                prompt=prompt, aspect_ratio=aspect_ratio, resolution=resolution,
+                ref_images=ref_images, mask=mask_image,
                 fallback_to_generation_on_edit_unsupported=False,
             )
-        except Exception as exc:
-            async with AsyncSessionLocal() as session:
-                project = await self._load_project(session, user_id, project_id)
-                page = next((p for p in project.pages if p.id == page_id), None)
-                if page:
-                    page.status = "COMPLETED" if page.current_image_path else "FAILED"
-                    page.error_message = str(exc)
-                    page.updated_at = time.time()
-                    await session.commit()
+            label = (
+                f"[智能擦除] {edit_instruction.strip() or '擦除框选区域'}"
+                if edit_mode == "erase"
+                else (f"[框选重绘] {edit_instruction.strip()}" if cleaned_bboxes else edit_instruction.strip())
+            )
+            return await self._persist_new_page_version(
+                user_id=user_id, project_id=project_id, page_id=page_id,
+                png_bytes=png_bytes, prompt_used=prompt, edit_instruction=label,
+                mask_bboxes=cleaned_bboxes or None,
+            )
+        except (Exception, asyncio.CancelledError) as exc:
+            await self._finish_interrupted_page(user_id, project_id, page_id, exc)
             raise
         finally:
             for im in ref_images:
                 im.close()
             if mask_image is not None:
                 mask_image.close()
-
-        label = (
-            f"[智能擦除] {edit_instruction.strip() or '擦除框选区域'}"
-            if edit_mode == "erase"
-            else (f"[框选重绘] {edit_instruction.strip()}" if cleaned_bboxes else edit_instruction.strip())
-        )
-        return await self._persist_new_page_version(
-            user_id=user_id,
-            project_id=project_id,
-            page_id=page_id,
-            png_bytes=png_bytes,
-            prompt_used=prompt,
-            edit_instruction=label,
-            mask_bboxes=cleaned_bboxes or None,
-        )
 
     async def list_page_versions(self, user_id: int, project_id: str, page_id: str) -> List[Dict[str, Any]]:
         async with AsyncSessionLocal() as session:
