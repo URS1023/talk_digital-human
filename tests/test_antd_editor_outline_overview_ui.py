@@ -216,9 +216,10 @@ def test_hiding_directory_closes_its_portal_without_stealing_focus(ui_page):
     state = navigation_setup(page, load)
     panel(page, "目录")
     dialog = overview(page)
-    page.locator(".editor-document-tabs").get_by_text("幻灯片", exact=True).evaluate(
-        "e=>e.click()"
-    )
+    # Simulate a host action changing the document type behind the open modal.
+    picker = page.locator(".workspace-files-heading .ant-select")
+    picker.dispatch_event("mousedown", {"button": 0})
+    page.locator(".ant-select-dropdown:visible").get_by_text("幻灯片", exact=True).dispatch_event("click")
     expect(dialog).not_to_be_visible()
     expect(directory(page)).not_to_be_visible()
     assert not state["document_reads"] and not state["writes"] and not state["errors"]

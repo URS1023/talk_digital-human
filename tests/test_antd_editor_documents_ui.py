@@ -109,7 +109,12 @@ def document_setup(page, load, svg=False, empty=False, slide_count=2):
 def panel(page, name):
     if page.locator(".editor-container").evaluate("node=>node.classList.contains('sidebar-collapsed')"):
         page.get_by_role("button", name="展开或收起幻灯片列表").click()
-    page.locator(".editor-document-tabs").get_by_text(name, exact=True).click()
+    picker = page.get_by_role("combobox", name="页面内容", exact=True)
+    picker.click()
+    label = "多语言讲稿" if name == "讲稿" else name
+    page.locator(".ant-select-dropdown:visible").get_by_text(label, exact=True).click()
+    expect(picker).to_have_attribute("aria-expanded", "false")
+    expect(page.locator(".workspace-files-heading")).to_contain_text(label)
 
 
 def next_page(page):
@@ -170,7 +175,7 @@ def test_sidebar_layout_modes_and_artwork_unchanged(ui_page, size, svg):
 
 @pytest.mark.parametrize("size", SIZES)
 @pytest.mark.parametrize("svg", [False, True])
-def test_long_slide_list_and_documents_scroll_with_fixed_tabs_and_footer(
+def test_long_slide_list_and_documents_scroll_with_fixed_picker_and_footer(
     ui_page, size, svg
 ):
     page, load = ui_page
@@ -181,8 +186,8 @@ def test_long_slide_list_and_documents_scroll_with_fixed_tabs_and_footer(
     ]
     state["scripts"][0, "zh"]["script_content"] = "长讲稿需要可以滚动阅读。\n" * 100
     panel(page, "幻灯片")
-    tabs = page.locator(".editor-document-tabs")
-    tabs_box = tabs.bounding_box()
+    picker = page.locator(".workspace-files-heading")
+    picker_box = picker.bounding_box()
     sidebar = page.locator("#slidesSidebar")
     sidebar_box = sidebar.bounding_box()
     slides = page.locator(".slides-container")
@@ -194,7 +199,7 @@ def test_long_slide_list_and_documents_scroll_with_fixed_tabs_and_footer(
     )
     last = page.locator(".slide-thumbnail").last.bounding_box()
     assert last["y"] + last["height"] <= size[1] + 1
-    assert tabs.bounding_box() == tabs_box
+    assert picker.bounding_box() == picker_box
     assert page.evaluate("currentSlideIndex") == 0
     scrolled = slides.evaluate("node => node.scrollTop")
 
@@ -211,7 +216,7 @@ def test_long_slide_list_and_documents_scroll_with_fixed_tabs_and_footer(
         page.wait_for_function(
             "() => {const node=document.querySelector('.editor-document-body');return node.scrollTop > 100 && node.scrollTop + node.clientHeight >= node.scrollHeight - 2}"
         )
-        assert tabs.bounding_box() == tabs_box
+        assert picker.bounding_box() == picker_box
         assert sidebar.bounding_box() == sidebar_box
         assert footer.bounding_box() == footer_box
         assert footer_box["y"] + footer_box["height"] <= size[1] + 1
@@ -226,7 +231,7 @@ def test_long_slide_list_and_documents_scroll_with_fixed_tabs_and_footer(
     )
 
 
-def test_outline_drafts_follow_pages_tabs_and_save_without_artwork_requests(ui_page):
+def test_outline_drafts_follow_page_and_panel_changes_without_artwork_requests(ui_page):
     page, load = ui_page
     state = document_setup(page, load)
     panel(page, "大纲")
@@ -373,7 +378,7 @@ def test_loading_error_retry_empty_editor_and_existing_generation_entry(ui_page)
     assert state["errors"] == []
 
 
-def test_empty_editor_document_tabs_are_safe(ui_page):
+def test_empty_editor_document_panels_are_safe(ui_page):
     page, load = ui_page
     state = document_setup(page, load, empty=True)
     panel(page, "大纲")

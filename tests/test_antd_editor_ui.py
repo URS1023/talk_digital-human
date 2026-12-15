@@ -152,7 +152,8 @@ def setup(
     page.route("**/api/**", api)
     load(
         "pages/project/project_slides_editor.html",
-        path="/projects/ui-editor/edit",
+        path="/projects/ui-editor/page-tools?tool=design",
+        native_tool="design",
         project=project,
         has_speech_scripts=True,
         narration_languages=["zh", "en"],
@@ -169,7 +170,7 @@ def setup(
         page.locator(".main-editor").evaluate(
             "node => { node.dataset.workspaceView = 'slides'; node.dataset.continuous = 'false'; }"
         )
-    # The mounted toolbar is hidden when the merged workspace starts outside editing.
+    # Wait for the real native design controls to mount before testing them.
     page.locator("#slideFrame" if native else ".editor-ant-toolbar").wait_for(
         state="visible" if native else "attached"
     )
