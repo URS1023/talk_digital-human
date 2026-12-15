@@ -64,9 +64,12 @@ async def web_project_todo_editor(
             })
 
         has_outline = bool(project and isinstance(project.outline, dict) and project.outline.get("slides"))
-        template_name = "pages/project/todo_board_with_editor.html" if has_outline else "pages/project/todo_board.html"
+        if has_outline:
+            from urllib.parse import quote
+            query = "?auto_start=true" if auto_start else ""
+            return RedirectResponse(f"/projects/{quote(project_id, safe='')}/edit{query}", status_code=303)
 
-        return templates.TemplateResponse(template_name, {
+        return templates.TemplateResponse("pages/project/todo_board.html", {
             "request": request,
             "user": user,
             "todo_board": project.todo_board,

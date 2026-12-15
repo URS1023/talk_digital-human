@@ -70,6 +70,7 @@ type NavEntry = {
 // Standalone full-screen creation & studio pages: NO portal sidebar, NO right dock.
 const STANDALONE_PAGES = new Set([
   'create-project',
+  'template-selection',
   'eduslide',
   'textbook-jobs',
   'banana-slides',
@@ -279,6 +280,12 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
   ] : [];
 
   const backTarget = (() => {
+    if (data.page === 'template-selection') {
+      const m = location.pathname.match(/^\/projects\/([^/]+)\/template-selection/);
+      return m
+        ? { href: `/projects/${m[1]}/todo?view=planning`, label: '返回大纲', homeHref: '/dashboard' }
+        : { href: '/projects', label: '我的课件', homeHref: '/dashboard' };
+    }
     if (data.page === 'video-studio') return { href: '/library/videos', label: '我的视频', homeHref: '/dashboard' };
     if (data.page === 'eduslide' || data.page === 'textbook-jobs') return { href: '/library/textbooks', label: '教材与资料', homeHref: '/dashboard' };
     if (data.page === 'banana-slides') return { href: '/projects', label: '我的课件', homeHref: '/dashboard' };

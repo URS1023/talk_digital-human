@@ -111,5 +111,45 @@
             const selector = document.getElementById('speechLanguage'); if (selector) selector.value = language;
             if (preview) showCurrentSpeechScripts(); else showSpeechScriptDialog();
         },
+        applyLiveSlides(incoming) {
+            if (!Array.isArray(incoming) || !incoming.length) return;
+            const hadSlides = Array.isArray(slidesData) && slidesData.length > 0;
+            const existingByPage = new Map();
+            (slidesData || []).forEach((item, idx) => {
+                const num = Number(item?.page_number || idx + 1);
+                if (Number.isFinite(num) && num > 0) existingByPage.set(num, item);
+            });
+            incoming.forEach((slide, idx) => {
+                if (!slide || typeof slide.html_content !== 'string' || !slide.html_content) return;
+                const num = Number(slide.page_number || idx + 1);
+                if (!Number.isFinite(num) || num <= 0) return;
+                const prev = existingByPage.get(num);
+                if (prev && prev.is_user_edited && !slide.is_user_edited) return;
+                existingByPage.set(num, { ...prev, ...slide, page_number: num });
+            });
+            const merged = Array.from(existingByPage.entries())
+                .sort((a, b) => a[0] - b[0])
+                .map(([, item]) => item);
+            if (!merged.length) return;
+            slidesData = merged;
+            window.slidesData = slidesData;
+            hasSlidesData = true;
+            slidesData.forEach((slide, idx) => {
+                if (slide?.html_content && typeof setInitialSlideState === 'function' && !getInitialSlideState(idx)) {
+                    setInitialSlideState(idx, slide.html_content, { overwrite: false });
+                }
+            });
+            if (typeof refreshSidebar === 'function') refreshSidebar();
+            if (!hadSlides) {
+                currentSlideIndex = 0;
+                if (typeof updateMainPreviewArea === 'function') updateMainPreviewArea();
+                if (typeof selectSlide === 'function') selectSlide(0);
+                if (typeof setSingleSlideSelection === 'function') setSingleSlideSelection(0);
+            } else if (typeof applyThumbnailPreviewScaleToAll === 'function') {
+                applyThumbnailPreviewScaleToAll();
+            }
+            if (typeof updateFunctionButtonsState === 'function') updateFunctionButtonsState();
+            changed();
+        },
     };
 })();

@@ -653,7 +653,7 @@
     <link rel="stylesheet" href="/static/css/template-packages.css?v=20261013-workspace-grid">
     <script defer src="/static/js/template-packages.js?v=20261022-editor-port"></script>
     <script defer src="/static/js/pages/project/slides_editor/projectSlidesEditor.workspace.js?v=20261023-workspace"></script>
-    <script defer src="/static/js/pages/project/slides_editor/projectSlidesEditor.engine.js?v=20261208-chat-keep"></script>
+    <script defer src="/static/js/pages/project/slides_editor/projectSlidesEditor.engine.js?v=20261215-live-editor"></script>
     <script defer src="/static/js/pages/project/slides_editor/projectSlidesEditor.antBridge.js?v=20261022-editor-final"></script>
     {% import "components/project/workspace_state.html" as ws with context %}
     <script id="antdData" type="application/json">{{ {
@@ -662,6 +662,19 @@
         'autoRepair': enable_auto_layout_repair | default(false),
         'workspace': ws.state,
         'nativeTool': native_tool | default('design'),
+        'autoStart': auto_start | default(false),
+        'unattendedActive': unattended_active | default(false),
+        'generationMode': (project.project_metadata.get('generation_mode', 'freeform') if project and project.project_metadata else 'freeform'),
+        'slideTitles': (project.outline.slides | map(attribute='title', default='未命名页面') | list if project and project.outline and project.outline.slides else []),
+        'templateInitial': {
+            'topic': (project.topic if project else ''),
+            'templateMode': (project.project_metadata.get('template_mode', '') if project and project.project_metadata else '')
+        },
+        'generationInitial': {
+            'slides': (project.slides_data if project and project.slides_data else []),
+            'total': (project.outline.slides | length if project and project.outline and project.outline.slides else 0),
+            'status': (project.status if project else 'draft')
+        },
         'user': {'username': user.username, 'is_admin': user.is_admin} if user is defined and user else none,
         'creditsEnabled': credits_enabled | default(false)
     } | tojson }}

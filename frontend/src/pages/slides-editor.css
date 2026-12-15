@@ -338,3 +338,50 @@
 .cw-export-dialog small { display:block; font-size:12px; color:var(--lp-secondary); }
 .landppt-editor .cw-standalone.workspace-shell .app-main { padding:0; }
 .landppt-editor .workspace-files-heading .ant-select { min-width:110px; }
+
+.editor-live-gen-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  background: linear-gradient(90deg, rgba(238, 242, 255, 0.96) 0%, rgba(245, 243, 255, 0.96) 100%);
+  border-bottom: 1px solid rgba(99, 102, 241, 0.22);
+  font-size: 13.5px;
+}
+:root[data-theme="dark"] .editor-live-gen-bar {
+  background: linear-gradient(90deg, rgba(30, 41, 59, 0.96) 0%, rgba(49, 46, 129, 0.45) 100%);
+  border-bottom-color: rgba(129, 140, 248, 0.3);
+}
+.editor-live-gen-bar__left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.editor-live-gen-bar__icon {
+  color: #6366f1;
+  font-size: 16px;
+}
+.editor-live-gen-bar__icon.is-done {
+  color: #16a34a;
+}
+.editor-live-gen-bar__msg {
+  color: var(--lp-text);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.editor-live-gen-bar__progress {
+  flex: 1 1 180px;
+  max-width: 320px;
+  min-width: 140px;
+}
+.editor-live-gen-bar__progress .ant-progress {
+  margin: 0;
+}
+.editor-live-gen-bar__actions {
+  flex-shrink: 0;
+}

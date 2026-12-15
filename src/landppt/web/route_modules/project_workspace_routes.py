@@ -163,9 +163,15 @@ async def web_project_todo_board(
             and (ppt_creation_running or has_slides or has_selected_template or auto_start)
         )
 
-        template = "todo_board_with_editor.html" if use_integrated_editor else "todo_board.html"
-        return _legacy_workspace(request, project_id) or _apply_no_store_headers(templates.TemplateResponse(
-            "pages/project/" + template,
+        legacy = _legacy_workspace(request, project_id)
+        if legacy:
+            return legacy
+        if use_integrated_editor:
+            query = "?auto_start=true" if (auto_start or not has_slides) else ""
+            return RedirectResponse(f"/projects/{quote(project_id, safe='')}/edit{query}", status_code=303)
+
+        return _apply_no_store_headers(templates.TemplateResponse(
+            "pages/project/todo_board.html",
             {"request": request, "project": project, "user": user, "todo_board": todo_board,
              "auto_start": auto_start, "unattended_active": await has_active_unattended_run(project_id, user.id)},
         ))
@@ -177,13 +183,46 @@ async def web_project_todo_board(
 async def edit_project_ppt(
     request: Request,
     project_id: str,
+    auto_start: bool = False,
     user: User = Depends(get_current_user_required),
 ):
-    """One authoring destination for all courseware, including historical studio links."""
+    """Primary AI-editable slides editor (with optional live streaming generation)."""
     project = await ppt_service.project_manager.get_project(project_id, user_id=user.id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
-    return _legacy_workspace(request, project_id) or _apply_no_store_headers(templates.TemplateResponse(
+    legacy = _legacy_workspace(request, project_id)
+    if legacy:
+        return legacy
+    has_scripts, languages = await _resolve_project_narration_state(project_id, user.id)
+    return _apply_no_store_headers(templates.TemplateResponse(
+        "pages/project/project_slides_editor.html",
+        {
+            "request": request,
+            "user": user,
+            "project": project,
+            "native_tool": "design",
+            "auto_start": auto_start,
+            "unattended_active": await has_active_unattended_run(project_id, user.id),
+            "standard_pptx_export_enabled": await _is_standard_pptx_export_enabled(),
+            "enable_auto_layout_repair": ai_config.enable_auto_layout_repair,
+            "narration_video_tools_enabled": bool(getattr(user, "is_admin", False)) and getattr(app_config, "narration_video_tools_enabled", True),
+            "has_speech_scripts": has_scripts,
+            "narration_languages": languages,
+        },
+    ))
+
+
+@router.get("/projects/{project_id}/studio", response_class=HTMLResponse)
+async def courseware_proofreading_studio(
+    request: Request,
+    project_id: str,
+    user: User = Depends(get_current_user_required),
+):
+    """Proofreading and narration studio for image-based or mixed courseware."""
+    project = await ppt_service.project_manager.get_project(project_id, user_id=user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return _apply_no_store_headers(templates.TemplateResponse(
         "pages/project/courseware_studio.html", {"request": request, "user": user, "project": project}
     ))
 

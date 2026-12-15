@@ -57,7 +57,7 @@ export default function Templates({ data }: { data: ApiData }) {
       if (!data.projectId) throw new Error('无法获取项目 ID，请从项目列表重新进入。');
       const project = encodeURIComponent(data.projectId);
       await request(`/api/projects/${project}/${pkg ? 'template-package' : 'select-template'}`, 'POST', pkg ? { version_id: pkg.id, options } : { project_id: data.projectId, selected_template_id: template?.id ?? null, template_mode: template?.free ? 'free' : template ? 'global' : 'default', ...(template?.free ? { free_template_kind: template.kind === 'super' ? 'super' : 'single' } : {}) });
-      location.href = `/projects/${project}/todo-editor?auto_start=true`;
+      location.href = `/projects/${project}/edit?auto_start=true`;
     } catch (reason) { setError((reason as Error).message); locked.current = false; setBusy(false); }
   }
   return <div className="templates-page">

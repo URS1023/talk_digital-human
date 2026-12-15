@@ -136,7 +136,7 @@ async def template_selection_page(
             package_notice = await _apply_preferred_package(project, preference, user.id)
             if not package_notice:
                 return RedirectResponse(
-                    f"/projects/{project_id}/todo-editor?auto_start=true", status_code=303
+                    f"/projects/{project_id}/edit?auto_start=true", status_code=303
                 )
 
         return templates.TemplateResponse(

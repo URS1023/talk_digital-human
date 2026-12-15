@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Alert, App, Button, Drawer, Dropdown, Grid, Modal, Segmented, Space, Splitter, Tag, Tooltip } from 'antd';
-import { BarsOutlined, CodeOutlined, ColumnHeightOutlined, DoubleRightOutlined, EditOutlined, EllipsisOutlined, EyeOutlined, LayoutOutlined, PictureOutlined, PlayCircleOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, SplitCellsOutlined, UnorderedListOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, BarsOutlined, CodeOutlined, ColumnHeightOutlined, DoubleRightOutlined, EditOutlined, EllipsisOutlined, EyeOutlined, LayoutOutlined, PictureOutlined, PlayCircleOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, SplitCellsOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import type { ApiData } from '../api';
 import { useNativeFeedback } from '../components/native-feedback';
 import { modalFocus } from '../components/modal-focus';
@@ -18,6 +18,7 @@ import { ProjectAgentPanel } from '../components/project-agent';
 import { AgentContextControl } from '../components/agent-context';
 import { ContinuousPreview } from '../components/continuous-preview';
 import { EditorStartup } from '../components/editor-startup';
+import { EditorLiveGeneration } from '../components/editor-live-generation';
 import '../components/native-surfaces.css';
 import './slides-editor.css';
 
@@ -233,8 +234,8 @@ export default function SlidesEditor({ data }: { data: ApiData }) {
     {state.commandError && createPortal(<Alert type="error" showIcon title={state.commandError} />, document.getElementById('editorAntToolbar')!)}
     {createPortal(<EditorDocumentSidebar projectId={String(data.projectId)} pages={state.documentPages} current={state.current} selected={state.selected} dialogCount={state.dialogs.length} bridge={controller} onNavigate={() => setContinuous(false)} />, document.getElementById('editorAntSidebar')!)}
     <EditorThumbnailMenu state={state.contextMenu} run={controller.runContextAction} dismiss={controller.dismissContextMenu} />
-    {createPortal(<header className="editor-ant-header"><Button aria-label="展开或收起幻灯片列表" aria-expanded={state.sidebar} aria-controls="slidesSidebar" icon={<BarsOutlined aria-hidden />} onClick={() => controller.call('toggleSidebar')} /><div className="editor-ant-title"><h1 title={data.title}>{data.title}</h1><span>{state.count ? `第 ${state.current + 1} / ${state.count} 页` : "暂无幻灯片"}{state.svg && <Tag>SVG</Tag>}</span></div></header>, document.getElementById('editorAntHeader')!)}
-    {createPortal(toolbar, document.getElementById('editorAntToolbar')!)}
+    {createPortal(<header className="editor-ant-header">{window.parent === window && <Tooltip title="返回我的课件"><Button type="text" aria-label="返回我的课件" href="/projects" icon={<ArrowLeftOutlined aria-hidden />} /></Tooltip>}<Button aria-label="展开或收起幻灯片列表" aria-expanded={state.sidebar} aria-controls="slidesSidebar" icon={<BarsOutlined aria-hidden />} onClick={() => controller.call('toggleSidebar')} /><div className="editor-ant-title"><h1 title={data.title}>{data.title}</h1><span>{state.count ? `第 ${state.current + 1} / ${state.count} 页` : "暂无幻灯片"}{state.svg && <Tag>SVG</Tag>}</span></div></header>, document.getElementById('editorAntHeader')!)}
+    {createPortal(<><EditorLiveGeneration data={data} />{toolbar}</>, document.getElementById('editorAntToolbar')!)}
     {continuous && createPortal(<ContinuousPreview pages={state.previewPages || []} onEdit={index => { setContinuous(false); call('selectSlide', index); }} />, document.getElementById('editorWorkspacePage')!)}
     {!desktop && <Drawer title={<Space>AI 编辑助手<Tag>第 {state.current + 1} 页</Tag></Space>} open={editing && state.aiOpen} onClose={() => call('closeAIEditSidebar')} zIndex={1500} size={screens.xs ? '100%' : Math.min(state.aiWidth || 480, window.innerWidth)} className="editor-ant-assistant" forceRender
       extra={<Space size={4}><Button aria-label="查看当前页大纲" onClick={() => call('showSlideOutline')}>大纲</Button>{data.autoRepair && <Button disabled={!state.count} onClick={() => call('autoRepairSlideLayout')}>修复排版</Button>}<Button disabled={!state.count} aria-label="一键配图" onClick={() => call('autoGenerateSlideImages')}>配图</Button></Space>}>
