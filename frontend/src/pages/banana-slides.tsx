@@ -130,8 +130,11 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
     setOpeningError('');
     setBusyAction('unify');
     try {
-      if (linkedProject) location.assign('/projects/' + encodeURIComponent(linkedProject) + '/edit');
-      else await openImageDeck(activeProject.id, 'edit_url', replace);
+      if (linkedProject) {
+        const slide = new URLSearchParams(location.search).get('slide');
+        const target = '/projects/' + encodeURIComponent(linkedProject) + '/edit';
+        location.assign(target + (slide ? '?slide=' + encodeURIComponent(slide) : ''));
+      } else await openImageDeck(activeProject.id, 'edit_url', replace);
     } catch (reason) {
       setOpeningError((reason as Error).message || '打开课件失败，请重试。');
       setBusyAction('');

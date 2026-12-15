@@ -100,7 +100,7 @@ def test_original_artwork_keeps_page_and_never_triggers_generation(workspace, wi
     writes = []
     page.on("request", lambda r: writes.append(r.url) if r.method != "GET" else None)
     page.route("**/versions", lambda r: r.fulfill(json={"versions": []}))
-    load("pages/banana_slides/index.html", path="/courseware/artwork/art?source=1&page=page2",
+    load("pages/banana_slides/index.html", path="/courseware/artwork/art?source=1&page=page2&slide=main-page",
          artwork=artwork(complete=True), linked_project="deck")
     expect(page.locator(".banana-thumb-item.is-active")).to_contain_text("第2课")
     expect(page.get_by_role("button", name="返回课件")).to_be_visible()
@@ -112,6 +112,9 @@ def test_original_artwork_keeps_page_and_never_triggers_generation(workspace, wi
     query = parse_qs(urlsplit(page.url).query)
     assert query["source"] == ["1"] and query["page"] == ["page1"] and query["step"] == ["studio"]
     assert writes == []
+    page.route("**/projects/deck/edit?slide=main-page", lambda r: r.fulfill(body="editor", content_type="text/html"))
+    page.get_by_role("button", name="返回课件").click()
+    expect(page).to_have_url("http://ui.test/projects/deck/edit?slide=main-page")
 
 
 @pytest.mark.parametrize("running", [False, True])
