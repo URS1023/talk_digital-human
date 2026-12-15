@@ -559,14 +559,17 @@ async function saveSingleSlideToServer(slideIndex, htmlContent, options = {}) {
         });
 
         if (!response.ok) {
-            const errorText = await response.text();
-            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            const failure = await response.json().catch(() => ({}));
+            throw new Error(failure.detail || `HTTP ${response.status}: ${response.statusText}`);
         }
 
         const data = await response.json();
 
         // 验证保存是否成功
         if (data.success === true) {
+            if (data.canvas_digest && slidesData[slideIndex]?.slide_id === sourceSlide.slide_id) {
+                slidesData[slideIndex].canvas_digest = data.canvas_digest;
+            }
             return true;
         } else {
             throw new Error(data.error || 'Unknown error occurred');

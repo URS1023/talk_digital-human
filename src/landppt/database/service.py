@@ -2,6 +2,7 @@
 Database service layer for converting between database models and API models
 """
 
+import hashlib
 import time
 import uuid
 import logging
@@ -195,6 +196,7 @@ class DatabaseService:
                     "title": slide.title,
                     "content_type": slide.content_type,
                     "html_content": slide.html_content,
+                    "canvas_digest": hashlib.sha256((slide.html_content or "").encode()).hexdigest(),
                     "metadata": slide.slide_metadata or {},
                     "is_user_edited": slide.is_user_edited,
                     "created_at": slide.created_at,
@@ -999,6 +1001,8 @@ class DatabaseService:
                 slide_data["page_number"] = index + 1
 
         project.slides_data = slides_json
+        project.slides_html = None
+        project.version = (project.version or 1) + 1
         project.updated_at = time.time()
         await self.session.commit()
         return True

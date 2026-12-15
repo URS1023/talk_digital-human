@@ -540,6 +540,32 @@ class SlideDataRepository:
                 logger.info(f"⏭️ 跳过更新用户编辑的幻灯片: 项目ID={project_id}, 索引={slide_index}")
                 return existing_slide
             
+            if (not skip_if_user_edited and slide_data.get("is_user_edited") and
+                    existing_slide.html_content and existing_slide.html_content != slide_data.get("html_content")):
+                # The original code/SVG/AI editors and the mixed studio share one history.
+                from .models import SpeechScript
+
+                new_version = await self.session.scalar(
+                    update(Project).where(Project.project_id == project_id)
+                    .values(version=Project.version + 1, slides_html=None, updated_at=time.time())
+                    .returning(Project.version)
+                )
+                note = await self.session.scalar(
+                    select(SpeechScript.script_content).filter_by(project_id=project_id, slide_index=slide_index)
+                    .order_by((SpeechScript.language == "zh").desc(), SpeechScript.updated_at.desc(),
+                              SpeechScript.id.desc()).limit(1)
+                )
+                previous = existing_slide.slide_metadata or {}
+                self.session.add(PageRevision(
+                    project_id=project_id, slide_id=existing_slide.slide_id, version=new_version - 1,
+                    label="编辑画面", snapshot={"html": existing_slide.html_content,
+                                              "metadata": previous, "script": note or ""},
+                ))
+                slide_data["slide_id"] = existing_slide.slide_id
+                metadata = {**previous, **(slide_data.get("slide_metadata") or {})}
+                metadata.pop("ocr_regions", None)
+                slide_data["slide_metadata"] = metadata
+
             # Update existing slide
             logger.info(f"📝 更新现有幻灯片: 数据库ID={existing_slide.id}, 项目ID={project_id}, 索引={slide_index}")
             slide_data['updated_at'] = time.time()

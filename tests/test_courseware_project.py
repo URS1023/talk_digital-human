@@ -242,3 +242,25 @@ def test_script_preview_uses_the_speech_role_without_overwriting_or_uploading_im
     assert result.json()["script"] == "新的建议"
     assert client.get(base).json() == summary
     assert client.post(url, json={**body, "version": 2}).status_code == 409
+
+
+def test_original_editor_and_studio_share_history_and_block_stale_writes(owner):
+    from landppt.courseware.editing import hash_markup
+
+    client, uid = owner
+    pid = service.create_deck(uid, "编辑历史", [{"html": "<p>初稿</p>", "script": "讲稿"}],
+                              source_kind="test", source_id=uuid.uuid4().hex)
+    base = "/api/courseware/projects/" + pid
+    slide = client.get(base).json()["slides"][0]
+    url = base + "/slides/" + slide["id"]
+    old = f"/api/projects/{pid}/slides/0/save"
+    body = {"html_content": "<p>编辑器修订</p>", "is_user_edited": True,
+            "slide_data": {"slide_id": slide["id"], "canvas_digest": slide["digest"]}}
+    response = client.post(old, json=body)
+    assert response.is_success and response.json()["canvas_digest"] == hash_markup(body["html_content"])
+    entry = client.get(url).json()
+    assert entry["version"] == 2 and entry["history"][0]["version"] == 1
+    assert client.patch(url, json={"version": 1, "script": "旧窗口改稿"}).status_code == 409
+    assert client.post(old, json={**body, "html_content": "过期修改"}).status_code == 409
+    assert client.patch(url, json={"version": 2, "restore": 1}).is_success
+    assert client.get(url).json()["html"] == "<p>初稿</p>"

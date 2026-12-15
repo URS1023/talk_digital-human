@@ -629,6 +629,17 @@ async def save_single_slide_content(
         # 获取当前幻灯片数据（如果存在）
         existing_slide = await db_manager.get_single_slide(project_id, slide_index)
         
+        from ...courseware.editing import hash_markup
+
+        expected_id = incoming_slide_data.get("slide_id")
+        expected_hash = incoming_slide_data.pop("canvas_digest", None)
+        current_html = (existing_slide or {}).get("html_content") or ""
+        if is_user_edited and (
+            (expected_id and existing_slide and existing_slide.get("slide_id") != expected_id)
+            or (expected_hash and current_html != html_content and hash_markup(current_html) != expected_hash)
+        ):
+            raise HTTPException(409, "页面已在其他窗口修改或移动，请保留当前内容并重新载入课件")
+
         # 构建要保存的幻灯片数据
         # 保留现有数据的其他字段，只更新html_content和is_user_edited
         if existing_slide:
@@ -678,6 +689,7 @@ async def save_single_slide_content(
             return {
                 "success": True,
                 "message": f"Slide {slide_index + 1} saved successfully to database",
+                "canvas_digest": hash_markup(html_content),
                 "slide_data": slide_data,
                 "database_saved": True
             }
