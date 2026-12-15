@@ -127,6 +127,7 @@ interface DHJobItem {
     subtitles?: boolean;
     presenter_mode?: 'realtime_dh' | 'fast_2d' | string;
     fast_2d_avatar?: string;
+    edge_fallback?: string;
     pointer_enabled?: boolean;
     pointer_shape?: string;
     pointer_color?: string;
@@ -147,6 +148,14 @@ const FAST_2D_OPTIONS = [
   { value: 'boy', label: '小明（清爽科普 · 2D 头像）' },
   { value: 'robot', label: '小智（AI 助教 · 2D 头像）' },
 ];
+
+const EDGE_OPTIONS = [
+  { value: 'edge-xiaoxiao', label: '晓晓 · 中文女声（微软在线）' },
+  { value: 'edge-yunxi', label: '云希 · 中文男声（微软在线）' },
+  { value: 'edge-jenny', label: 'Jenny · 英语女声（微软在线）' },
+];
+
+const isOnlineVoice = (voiceId: string) => EDGE_OPTIONS.some(voice => voice.value === voiceId);
 
 const POINTER_SHAPE_OPTIONS = [
   { value: 'hand', label: '大号指向手势（推荐）' },
@@ -263,6 +272,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
     ? [{ key: 'custom-1', title: '开场讲解', script: '', selected: true }] : []);
   const [chosenAvatarId, setChosenAvatarId] = useState('');
   const [chosenVoiceId, setChosenVoiceId] = useState('');
+  const [edgeFallback, setEdgeFallback] = useState<string>();
   const [presenterMode, setPresenterMode] = useState<'realtime_dh' | 'fast_2d'>('realtime_dh');
   const [fast2dAvatar, setFast2dAvatar] = useState<'girl' | 'pro' | 'boy' | 'robot'>('girl');
   const [backgroundMode, setBackgroundMode] = useState<'original' | 'green'>('green');
@@ -326,7 +336,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
           return preferred?.id || '';
         });
         setChosenVoiceId(prev => {
-          if (prev && nextVoices.some(v => v.id === prev)) return prev;
+          if (isOnlineVoice(prev) || (prev && nextVoices.some(v => v.id === prev))) return prev;
           const preferred = nextVoices.find(v => v.tts_provider !== MIMO_PROVIDER) || nextVoices[0];
           return preferred?.id || '';
         });
@@ -402,6 +412,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
         if (options.fast_2d_avatar) setFast2dAvatar(options.fast_2d_avatar as typeof fast2dAvatar);
         if (job.avatar_id && options.presenter_mode !== 'fast_2d') setChosenAvatarId(job.avatar_id);
         setChosenVoiceId(job.voice_id);
+        setEdgeFallback(options.edge_fallback);
         setSpeechRate(options.speech_rate || 1);
         setBackgroundMode(options.background || 'original');
         setBurnSubtitles(options.subtitles ?? true);
@@ -439,6 +450,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
   const useAvatar = (avatar: DHAvatarItem) => {
     setChosenAvatarId(avatar.id);
     setPresenterMode('realtime_dh');
+    if (isOnlineVoice(chosenVoiceId)) setChosenVoiceId(voices[0]?.id || '');
     setBackgroundMode(avatar.green_screen ? 'green' : 'original');
     if (avatar.default_voice_id && voices.some(voice => voice.id === avatar.default_voice_id)) {
       setChosenVoiceId(avatar.default_voice_id);
@@ -707,6 +719,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
         title: videoTitle.trim() || '数字人讲解视频',
         presenter_mode: presenterMode,
         fast_2d_avatar: fast2dAvatar,
+        edge_fallback: presenterMode === 'fast_2d' && !isOnlineVoice(chosenVoiceId) ? edgeFallback : undefined,
         avatar_id: presenterMode === 'realtime_dh' ? chosenAvatarId : '',
         voice_id: chosenVoiceId,
         background: backgroundMode,
@@ -797,7 +810,10 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
           type="error"
           showIcon
           title="真人讲解服务暂时不可用"
-          description={admin && activeTab === 'models' ? modelsInfo.error : '可以先编辑讲稿，稍后刷新重试。'}
+          description={admin && activeTab === 'models' ? modelsInfo.error : '可以先编辑讲稿，也可选轻量 2D 讲师和微软在线音色继续制片。'}
+          action={activeTab === 'video' && presenterMode !== 'fast_2d' ? (
+            <Button onClick={() => { setPresenterMode('fast_2d'); setChosenVoiceId(''); }}>切换到 2D</Button>
+          ) : undefined}
         />
       )}
 
@@ -1181,7 +1197,10 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                         <Space wrap align="center" style={{ justifyContent: 'space-between', width: '100%' }}>
                           <Segmented
                             value={presenterMode}
-                            onChange={val => setPresenterMode(val as 'realtime_dh' | 'fast_2d')}
+                            onChange={val => {
+                              setPresenterMode(val as 'realtime_dh' | 'fast_2d');
+                              if (val === 'realtime_dh' && isOnlineVoice(chosenVoiceId)) setChosenVoiceId(voices[0]?.id || '');
+                            }}
                             options={[
                               { label: '真人讲师', value: 'realtime_dh' },
                               { label: '轻量 2D 讲师', value: 'fast_2d' },
@@ -1232,13 +1251,27 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                               style={{ width: '100%' }}
                               value={chosenVoiceId || undefined}
                               onChange={setChosenVoiceId}
-                              options={voices.map(v => ({
-                                value: v.id,
-                                label: v.name,
-                              }))}
+                              placeholder="选择配音"
+                              options={[
+                                ...voices.map(v => ({ value: v.id, label: v.name })),
+                                ...(presenterMode === 'fast_2d' ? EDGE_OPTIONS : []),
+                              ]}
                             />
                           </div>
                         </Space>
+
+                        {presenterMode === 'fast_2d' && <Space orientation="vertical" size={6}>
+                          {!isOnlineVoice(chosenVoiceId) && <Space wrap>
+                            <Checkbox checked={!!edgeFallback} onChange={event =>
+                              setEdgeFallback(event.target.checked ? 'edge-xiaoxiao' : undefined)}>
+                              工作区配音不可用时，改用微软在线音色
+                            </Checkbox>
+                            {edgeFallback && <Select options={EDGE_OPTIONS} value={edgeFallback}
+                              style={{ minWidth: 220 }} onChange={setEdgeFallback} />}
+                          </Space>}
+                          {(isOnlineVoice(chosenVoiceId) || edgeFallback) && <Alert type="info" showIcon
+                            title="使用在线配音时，会将需要朗读的讲稿发送给微软语音服务。不会上传你的形象和录音。" />}
+                        </Space>}
 
                         <Space wrap size={16}>
                           {presenterMode === 'realtime_dh' && (

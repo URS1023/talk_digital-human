@@ -37,6 +37,7 @@ from .fast_2d import FAST_2D_AVATARS, compose_fast_2d_page
 from .frames import capture_sources, get_regions, job_frame, source_page
 from .pointer import match_narration
 from .models import DigitalHumanAsset, DigitalHumanAvatarSetting, DigitalHumanJob
+from .speech import EDGE_VOICES, edge_audio
 from .video_composition import check_ffmpeg_tools, compose_page, join_pages, render_html_slide_to_png
 
 logger = logging.getLogger(__name__)
@@ -351,6 +352,8 @@ class DigitalHumanService:
     def synthesize_voice_preview(
         self, user_id: int, voice_id: str, text: str, speech_rate: float = 1.0
     ) -> bytes:
+        if voice_id in EDGE_VOICES:
+            return edge_audio((text or "你好，欢迎试听这段课件讲解。").strip()[:300], voice_id, speech_rate)
         with AvatarStudioClient() as studio:
             voice = self._find_library_item(studio, user_id, "voices", voice_id)
             tts_model = resolve_voice_tts_model(studio, voice)
@@ -584,16 +587,31 @@ class DigitalHumanService:
 
         avatar_id = str(payload.get("avatar_id") or "").strip()
         voice_id = str(payload.get("voice_id") or "").strip()
-        with AvatarStudioClient() as studio:
-            if presenter_mode == "fast_2d":
-                avatar_id = f"fast2d:{fast_2d_avatar}"
-            else:
-                self._find_library_item(studio, user_id, "avatars", avatar_id)
-            voice = self._find_library_item(studio, user_id, "voices", voice_id)
-            tts_model = resolve_voice_tts_model(studio, voice)
+        edge_fallback = payload.get("edge_fallback") if presenter_mode == "fast_2d" else None
+        if edge_fallback and edge_fallback not in EDGE_VOICES:
+            raise DigitalHumanError(422, "invalid_edge_voice", "请选择可用的备用音色。")
+        if presenter_mode == "fast_2d":
+            avatar_id = f"fast2d:{fast_2d_avatar}"
+        if voice_id in EDGE_VOICES:
+            if presenter_mode != "fast_2d":
+                raise DigitalHumanError(422, "invalid_voice_track", "在线配音仅适用于轻量 2D 讲师。")
+            tts_model = "edge_tts"
+            edge_fallback = None
+        else:
+            try:
+                with AvatarStudioClient() as studio:
+                    if presenter_mode != "fast_2d":
+                        self._find_library_item(studio, user_id, "avatars", avatar_id)
+                    voice = self._find_library_item(studio, user_id, "voices", voice_id)
+                    tts_model = resolve_voice_tts_model(studio, voice)
+            except DigitalHumanError as exc:
+                if not edge_fallback or exc.status_code < 500:
+                    raise
+                voice_id, tts_model = edge_fallback, "edge_tts"
 
         options = {
             "presenter_mode": presenter_mode,
+            "edge_fallback": edge_fallback,
             "fast_2d_avatar": fast_2d_avatar,
             "background": "green" if payload.get("background") == "green" else "original",
             "speech_rate": max(0.7, min(1.3, float(payload.get("speech_rate") or 1.0))),
@@ -801,11 +819,22 @@ class DigitalHumanService:
         image = self._prepare_frame(user_id, source_type, source_project_id, page, folder, options)
         audio = folder / f"audio-{pos:02d}.wav"
         if not audio.is_file():
-            with AvatarStudioClient() as studio:
-                voice = studio.request("voices/preview", "POST", json={
-                    "voice_id": settings["voice_id"], "text": page["script"],
-                    "speech_rate": settings["speech_rate"], "tts_model_id": settings["tts_model_id"],
-                }).content
+            voice_id = settings["voice_id"]
+            if voice_id in EDGE_VOICES:
+                voice = edge_audio(page["script"], voice_id, settings["speech_rate"])
+            else:
+                try:
+                    with AvatarStudioClient() as studio:
+                        voice = studio.request("voices/preview", "POST", json={
+                            "voice_id": voice_id, "text": page["script"],
+                            "speech_rate": settings["speech_rate"], "tts_model_id": settings["tts_model_id"],
+                        }).content
+                except DigitalHumanError as exc:
+                    if not options.get("edge_fallback") or exc.status_code < 500:
+                        raise
+                    voice_id = options["edge_fallback"]
+                    voice = edge_audio(page["script"], voice_id, settings["speech_rate"])
+            page["rendered_voice_id"] = voice_id
             temporary = audio.with_suffix(".pending.wav")
             temporary.write_bytes(voice)
             # Reject broken responses before caching them across retries.
@@ -821,7 +850,12 @@ class DigitalHumanService:
             pointer_color=str(options.get("pointer_color") or "auto"),
             pointer_waypoints=page.get("waypoints"),
         )
-        page.update(status="completed", duration=round(duration, 2), detail=page.get("pointer_warning"))
+        details = []
+        if options.get("edge_fallback") and page.get("rendered_voice_id") == options["edge_fallback"]:
+            details.append("已使用备用在线配音。")
+        if page.get("pointer_warning"):
+            details.append(page["pointer_warning"])
+        page.update(status="completed", duration=round(duration, 2), detail="".join(details) or None)
         return page
 
     def _render_fast_pages(self, job_id, pages, folder, sync, *context) -> bool:

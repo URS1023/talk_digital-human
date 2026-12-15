@@ -67,6 +67,7 @@ class CreateVideoJobBody(BaseModel):
     source_project_id: Optional[str] = None
     title: str = Field(default="数字人讲解视频", max_length=200)
     presenter_mode: Literal["realtime_dh", "fast_2d"] = "realtime_dh"
+    edge_fallback: Optional[Literal["edge-xiaoxiao", "edge-yunxi", "edge-jenny"]] = None
     fast_2d_avatar: Literal["girl", "pro", "boy", "robot"] = "girl"
     avatar_id: str = Field(default="", max_length=100)
     voice_id: str = Field(..., min_length=1, max_length=100)

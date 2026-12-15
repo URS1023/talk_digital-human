@@ -879,3 +879,50 @@ def test_bounded_page_queue_and_cancellation(tmp_path, monkeypatch):
         unblock.set()
         for pool in (service._pool, service._fast_queue, service._fast_pages):
             pool.shutdown(wait=True)
+
+def test_edge_voice_is_an_explicit_choice_and_accepts_no_studio(tmp_path):
+    from landppt.digital_human.service import DigitalHumanService
+
+    service = DigitalHumanService()
+    wav = _make_sample_wav(tmp_path / "voice.wav", 0.4).read_bytes()
+    source = {"voice_id": "voice-qwen-1", "speech_rate": 1.0, "tts_model_id": TTS_MODEL}
+    page = dict(script="配音测试", position=1)
+    unavailable = DigitalHumanError(503, "offline", "工作区配音不可用")
+    with (
+        patch("landppt.digital_human.service.AvatarStudioClient", side_effect=unavailable) as studio,
+        patch("landppt.digital_human.service.edge_audio", return_value=wav) as online,
+        patch("landppt.digital_human.service.compose_fast_2d_page", return_value=0.4),
+    ):
+        assert service.synthesize_voice_preview(1, "edge-yunxi", "试听", 1.05) == wav
+        studio.assert_not_called()
+        online.reset_mock()
+        with pytest.raises(DigitalHumanError):
+            service._render_fast_page(page.copy(), tmp_path, 1, "custom", None, {}, source)
+        online.assert_not_called()
+        result = service._render_fast_page(page.copy(), tmp_path, 1, "custom", None,
+                                           {"edge_fallback": "edge-xiaoxiao"}, source)
+        assert result["status"] == "completed" and "备用" in result["detail"]
+        online.assert_called_once_with("配音测试", "edge-xiaoxiao", 1.0)
+        assert (tmp_path / "audio-01.wav").read_bytes() == wav
+
+
+def test_edge_speech_decodes_to_wav_and_sanitizes_failures(tmp_path):
+    from landppt.digital_human.speech import edge_audio
+
+    mp3 = tmp_path / "sample.mp3"
+    subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "sine=duration=0.25", str(mp3)],
+                   capture_output=True, check=True)
+
+    class Stub:
+        def __init__(self, **kwargs):
+            assert kwargs == {"text": "测试", "voice": "zh-CN-YunxiNeural", "rate": "+15%"}
+
+        async def save(self, path):
+            Path(path).write_bytes(mp3.read_bytes())
+
+    with patch("edge_tts.Communicate", Stub):
+        assert edge_audio("测试", "edge-yunxi", 1.15).startswith(b"RIFF")
+    with patch("edge_tts.Communicate", side_effect=RuntimeError("private endpoint")):
+        with pytest.raises(DigitalHumanError) as failure:
+            edge_audio("测试", "edge-yunxi", 1.0)
+        assert "private" not in str(failure.value)
