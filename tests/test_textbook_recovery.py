@@ -24,3 +24,39 @@ def test_missing_optional_figure_in_new_and_previously_saved_plans(tmp_path):
     plan.slides[1].image = "../outside.png"
     with pytest.raises(ValueError, match="教材配图文件不存在或路径无效"):
         build_ppt(plan, pptx, tmp_path, tmp_path / "slides", "academic")
+
+def test_recovery_is_explicit_local_and_preserves_completed_lessons(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from importlib import import_module
+    routes = import_module("landppt.eduslide.router")
+    from landppt.eduslide.recovery import recoverable_lesson, failure_message
+
+    monkeypatch.setenv("LANDPPT_EDUSLIDE_ROOT", str(tmp_path))
+    user = SimpleNamespace(id=7)
+    book, job = "a" * 32, "b" * 32
+    work = tmp_path / "7" / book / job
+    lesson = work / "lesson-002"
+    lesson.mkdir(parents=True)
+    (work.parent / "project.json").write_text("{}")
+    state = {"id": job, "project_id": book, "status": "failed", "done": 1, "total": 3,
+             "results": [{"project_id": "keep"}], "units": [{"minutes": 5, "title": "课程"}] * 3}
+    routes._save_json(work / "job.json", state)
+    assert recoverable_lesson(work, state) is None
+    write_lesson_json(Lesson("lesson", "测试", [Slide("讲解", ["要点"], "保留讲稿")]), lesson / "lesson.json")
+    monkeypatch.setattr(routes, "register_lesson", lambda *a: "restored")
+    monkeypatch.setattr(routes, "plan", lambda *a, **kw: pytest.fail("unexpected AI request"))
+    assert recoverable_lesson(work, state) == 2
+    assert routes.recover_lesson(book, job, 2, user)["done"] == 2
+    after = json.loads((work / "job.json").read_text(encoding="utf-8"))
+    assert [row["project_id"] for row in after["results"]] == ["keep", "restored"]
+    assert "保留讲稿" in (lesson / "script.txt").read_text(encoding="utf-8")
+    assert (lesson / "lesson.pptx").is_file() and after["status"] == "interrupted"
+    with pytest.raises(HTTPException) as conflict:
+        routes.recover_lesson(book, job, 2, user)
+    assert conflict.value.status_code == 409
+    with pytest.raises(HTTPException) as missing:
+        routes.recover_lesson(book, job, 2, SimpleNamespace(id=8))
+    assert missing.value.status_code == 404
+    message = failure_message(RuntimeError("private upstream details"), "渲染课件", 3, True)
+    assert "第 3 课" in message and "private" not in message and "讲稿已保留" in message

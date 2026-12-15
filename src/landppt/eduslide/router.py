@@ -36,6 +36,7 @@ from .mineru_http import check_mineru_health, get_mineru_web_url
 from .library import list_figures, read_figure
 from .courseware import register_lesson
 from .delivery import branded_lesson
+from .recovery import failure_message, recoverable_lesson, render_saved_lesson
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -154,15 +155,19 @@ async def _resolve_user_model_defaults(user_id: int) -> Dict[str, Any]:
 # ------------------------------------------------------------------
 
 
+@router.get("/eduslide/jobs", response_class=HTMLResponse)
 @router.get("/eduslide", response_class=HTMLResponse)
 async def eduslide_shell_page(
     request: Request,
     user: User = Depends(get_current_user_required),
 ):
+    jobs = request.url.path.endswith("/jobs")
+    if not jobs and request.query_params.get("job"):
+        return RedirectResponse("/eduslide/jobs?" + request.url.query, status_code=307)
     response = templates.TemplateResponse(
         request,
         "pages/eduslide/index.html",
-        {"user": user},
+        {"user": user, "jobs_page": jobs},
     )
     return _apply_no_store_headers(response)
 
@@ -584,6 +589,7 @@ async def eduslide_generate(
             "units": [u.model_dump() for u in body.units],
             "options": {
                 "template": body.template,
+                "draft": body.draft, "video": body.video,
                 "subtitles": body.subtitles,
                 "teaching_style": body.teaching_style,
                 "voice": body.tts.voice,
@@ -622,9 +628,11 @@ def _generate_worker(
         update(message=msg)
 
     results = []
+    stage, number = "准备教材", 1
     try:
         update(status="running")
         for i, unit in enumerate(body.units):
+            stage, number = "准备教材", i + 1
             lesson_dir = work / f"lesson-{i + 1:03}"
             lesson_dir.mkdir()
             progress(f"第 {i + 1} 课：准备教材")
@@ -636,6 +644,7 @@ def _generate_worker(
                 if body.use_figures
                 else []
             )
+            stage = "编写课件"
             lesson = plan(
                 unit,
                 source,
@@ -652,11 +661,13 @@ def _generate_worker(
                 "\n\n".join(f"{s.title}\n{s.narration}" for s in lesson.slides),
                 encoding="utf-8",
             )
+            stage = "渲染课件"
             progress(f"第 {i + 1} 课：渲染 PPT 与画面")
             images = build_ppt(lesson, lesson_dir / "lesson.pptx", work, lesson_dir / "slides", template=body.template)
             duration = 0.0
             captions = []
             if body.video:
+                stage = "合成配音"
                 audios = []
                 for n, slide in enumerate(lesson.slides):
                     progress(f"第 {i + 1} 课：配音 {n + 1}/{len(lesson.slides)}")
@@ -673,6 +684,7 @@ def _generate_worker(
                         captions.extend(dict(c, start=c["start"] + duration, end=c["end"] + duration) for c in cues)
                     duration += seconds
                     audios.append(audio)
+                stage = "合成视频"
                 progress(f"第 {i + 1} 课：合成视频")
                 compose_video(images, audios, lesson_dir / "lesson.mp4", lesson_dir, cues=captions if body.subtitles else None)
 
@@ -704,6 +716,7 @@ def _generate_worker(
             results.append(result)
             update(done=i + 1, results=results)
 
+        stage = "打包文件"
         progress("打包课程文件")
         with zipfile.ZipFile(work / "course.zip", "w", zipfile.ZIP_DEFLATED) as archive:
             for path in work.glob("lesson-*/**/*"):
@@ -720,14 +733,10 @@ def _generate_worker(
     except InterruptedError:
         update(status="cancelled", message="已取消，已完成课件仍可下载")
     except Exception as error:
-        msg = str(error)
-        for prov in (body.llm, body.tts):
-            secret = prov.api_key.get_secret_value()
-            if secret:
-                msg = msg.replace(secret, "[已隐藏]")
-        msg = re.sub(r"sk-[A-Za-z0-9_-]+", "[已隐藏]", msg)
-        update(status="failed", message=msg[:500] if isinstance(error, ValueError) and "://" not in msg
-               else "课件生成失败，已保留完成的课次。请稍后重试或联系管理员。")
+        saved = (work / f"lesson-{number:03}" / "lesson.json").is_file()
+        logger.warning("Textbook job %s lesson %d %s failed (%s)", work.name, number, stage, type(error).__name__)
+        update(status="failed", failed_lesson=number, failed_stage=stage,
+               message=failure_message(error, stage, number, saved))
     finally:
         with _LOCK:
             _ACTIVE_JOBS.discard(key)
@@ -748,7 +757,44 @@ async def eduslide_get_job(
         if value["status"] in ("queued", "running") and key not in _ACTIVE_JOBS:
             value.update(status="interrupted", message="服务重启中断了任务，请重新生成；已完成结果仍可下载。")
             _save_json(path, value)
+        value["recoverable_lesson"] = recoverable_lesson(path.parent, value)
     return value
+
+
+@router.post("/api/eduslide/projects/{project_id}/jobs/{job_id}/recover/{number}")
+def recover_lesson(project_id: str, job_id: str, number: int, user: User = Depends(get_current_user_required)):
+    """Explicitly recover one cached lesson. Never start a model request or replace a completed result."""
+    work = _job_path(user.id, project_id, job_id)
+    key = (user.id, project_id)
+    with _LOCK:
+        state = _read_json(work / "job.json")
+        if key in _PARSING_PROJECTS or key in _ACTIVE_JOBS or recoverable_lesson(work, state) != number:
+            raise HTTPException(409, "当前任务无法恢复此课，请刷新后查看最新记录。")
+        _ACTIVE_JOBS.add(key)
+    try:
+        try:
+            result = render_saved_lesson(work, state, number)
+        except Exception as exc:
+            logger.warning("Textbook recovery %s failed (%s)", job_id, type(exc).__name__)
+            raise HTTPException(422, failure_message(exc, "渲染课件", number, True)) from None
+        try:
+            result["project_id"] = register_lesson(user.id, project_id, work, number)
+        except Exception as exc:
+            logger.warning("Recovered lesson registration failed (%s)", type(exc).__name__)
+            result["registration_error"] = "课件已恢复，请重试存入作品库。"
+        with _LOCK:
+            state = _read_json(work / "job.json")
+            state["results"].append(result)
+            remaining = state["total"] - number
+            state.update(done=number, status="interrupted" if remaining else "completed",
+                         message=f"第 {number} 课已从讲稿恢复。" + (f"还有 {remaining} 课未生成。" if remaining else "全部课件可单独下载。"))
+            state.pop("failed_lesson", None)
+            state.pop("failed_stage", None)
+            _save_json(work / "job.json", state)
+        return {"success": True, "done": number}
+    finally:
+        with _LOCK:
+            _ACTIVE_JOBS.discard(key)
 
 
 @router.post("/api/eduslide/projects/{project_id}/jobs/{job_id}/lessons/{number}/register")

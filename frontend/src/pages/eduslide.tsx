@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, App, Button, Checkbox, Collapse, Empty, Image, Input, InputNumber, Pagination, Popconfirm, Progress, Select, Space, Spin, Tabs, Tag, Upload } from 'antd';
+import { Alert, App, Button, Checkbox, Collapse, Empty, Image, Input, InputNumber, Pagination, Popconfirm, Select, Space, Spin, Tabs, Tag, Upload } from 'antd';
 import { BookOutlined, DeleteOutlined, FilePdfOutlined, PlusOutlined, ReloadOutlined, SoundOutlined } from '@ant-design/icons';
 import { errorText, request, type ApiData } from '../api';
+import type { Job } from './textbook-jobs';
 import './eduslide.css';
 
 const base = '/api/eduslide';
@@ -10,16 +11,14 @@ const active = (status?: string) => status === 'queued' || status === 'running';
 const errorMessage = (err: unknown) => (err as Error).message || '操作失败，请稍后重试';
 type Summary = { id: string; name: string; page_count: number };
 type Chapter = { title: string; start: number; end: number };
-type Unit = Chapter & { slide_count: number; minutes: number; instructions: string };
+export type Unit = Chapter & { slide_count: number; minutes: number; instructions: string };
 type Book = Summary & { units: Unit[]; jobs: string[]; chapters: Chapter[]; parse?: { status: string; message: string }; warnings?: string[] };
 type Figure = { id: string; url: string; caption: string; page: number };
 type Option = { id: string; name: string };
-type Result = { title: string; slides: number; seconds: number; pptx: string; script: string; plan: string; video: string; subtitles: string; preview: string; project_id?: string; warning?: string; registration_error?: string };
-type Job = { id: string; project_id: string; status: string; done: number; total: number; message: string; results: Result[]; archive?: string; cancel_requested: boolean };
 const optionItems = (options: Option[]) => options.map(o => ({ label: o.name, value: o.id }));
 const asUnit = (chapter: Chapter): Unit => ({ ...chapter, slide_count: 0, minutes: 35, instructions: '' });
 function remember(book: string, job = '') {
-  const url = new URL(location.href);
+  const url = new URL(location.href); url.searchParams.delete('retry');
   if (book) url.searchParams.set('project', book); else url.searchParams.delete('project');
   if (job) url.searchParams.set('job', job); else url.searchParams.delete('job');
   history.replaceState(history.state, '', url);
@@ -55,7 +54,7 @@ function Reader({ book, add, disabled }: { book: Book; add: (chapter: Chapter) =
       {!!book.chapters.length && <div className="book-chapters">{book.chapters.map((chapter, i) =>
         <div key={i}><Button type="text" title={chapter.title} onClick={() => setPage(chapter.start)}>{chapter.title}</Button>
           <Button size="small" type="link" disabled={disabled} onClick={() => add(chapter)}>加入课次</Button></div>)}</div>}
-      <Pagination simple size="small" current={page} pageSize={1} total={book.page_count} onChange={setPage} />
+      <Pagination simple showSizeChanger={false} size="small" current={page} pageSize={1} total={book.page_count} onChange={setPage} />
       <div className="book-excerpt" tabIndex={0}>{text || '正在读取原文…'}</div>
     </> },
     { key: 'figures', label: '原书插图 (' + count + ')', children: <>
@@ -65,39 +64,16 @@ function Reader({ book, add, disabled }: { book: Book; add: (chapter: Chapter) =
         <figure key={f.id}><Image src={f.url} alt={f.caption || '教材第 ' + f.page + ' 页插图'} loading="lazy" />
           <figcaption>第 {f.page} 页 {f.caption}</figcaption></figure>)}</div></Image.PreviewGroup>
         : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={search ? '没有匹配插图' : '完成深度解析后可查阅原书插图'} />}
-      <Pagination simple size="small" hideOnSinglePage current={sheet} total={count} pageSize={6} onChange={setSheet} />
+      <Pagination simple showSizeChanger={false} size="small" hideOnSinglePage current={sheet} total={count} pageSize={6} onChange={setSheet} />
     </> },
   ]} />;
 }
 
-function JobOutput({ job, onRefresh, run, working }: { job: Job; onRefresh: () => void; run: (task: () => Promise<void>) => void; working: boolean }) {
-  const api = booksApi + '/' + job.project_id + '/jobs/' + job.id;
-  return <div className="book-output" aria-live="polite">
-    <div className="book-line"><strong>{job.message || '正在准备'}</strong>
-      {active(job.status) && <Button disabled={job.cancel_requested || working} danger onClick={() => run(async () => { await request(api + '/cancel', 'POST'); onRefresh(); })}>{job.cancel_requested ? '取消中' : '取消任务'}</Button>}
-      {job.archive && <Button href={job.archive}>下载整套课程</Button>}
-    </div>
-    <Progress percent={Math.round(100 * job.done / Math.max(job.total, 1))} status={job.status === 'failed' ? 'exception' : active(job.status) ? 'active' : undefined} />
-    {job.results.map((result, i) => <article className="book-result" key={i}>
-      <Image width={144} src={result.preview} alt={result.title + ' 封面'} />
-      <div><strong>{result.title}</strong> <span className="subtle">{result.slides} 页{result.seconds > 0 && ' · ' + result.seconds + ' 秒'}</span>
-        {result.warning && <p>{result.warning}</p>}{result.registration_error && <p>{result.registration_error}</p>}
-        <div><Space wrap size={4}>
-          {result.project_id && <>
-            <Button type="primary" size="small" href={'/projects/' + result.project_id + '/edit?workspace=studio'}>精修课件</Button>
-            <Button size="small" href={'/digital-human?tab=video&source=landppt&project=' + result.project_id}>转视频</Button>
-            <Button size="small" href={'/distribution?kind=landppt&id=' + result.project_id}>发布</Button>
-          </>}
-          {!active(job.status) && <Button type="link" size="small" disabled={working} onClick={() => run(async () => {
-            await request(api + '/lessons/' + (i + 1) + '/register', 'POST'); onRefresh();
-          })}>{result.project_id ? '恢复到作品库' : '存入作品库'}</Button>}
-        </Space></div>
-        <Space wrap size={12}><a href={result.pptx}>下载原始 PPTX</a><a href={result.script}>讲稿</a><a href={result.plan}>课程方案</a>
-          {result.video && <><a href={result.video} target="_blank" rel="noopener">播放</a><a href={result.video} download>下载视频</a></>}
-          {result.subtitles && <a href={result.subtitles}>字幕</a>}</Space>
-      </div>
-    </article>)}
-  </div>;
+async function getJobForRetry(api: string, id: string, signal: AbortSignal) {
+  const value = await request(api + '/jobs/' + encodeURIComponent(id), 'GET', undefined, signal) as Job;
+  if (active(value.status) || value.recoverable_lesson || !value.units?.length || value.done >= value.units.length)
+    throw new Error('原任务状态已变化，请从生成记录重新选择。');
+  return value;
 }
 
 export default function EduSlidePage({ embedded = false }: { data?: ApiData; embedded?: boolean }) {
@@ -105,7 +81,9 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
   const [books, setBooks] = useState<Summary[]>([]);
   const [bookId, setBookId] = useState(() => new URLSearchParams(location.search).get('project') || '');
   const [book, setBook] = useState<Book | null>(null);
-  const [jobId, setJobId] = useState(() => new URLSearchParams(location.search).get('job') || '');
+  const retryId = new URLSearchParams(location.search).get('retry');
+  const [jobId, setJobId] = useState('');
+  const [retry, setRetry] = useState<Job>();
   const [job, setJob] = useState<Job | null>(null);
   const [revision, setRevision] = useState(0);
   const [jobRevision, setJobRevision] = useState(0);
@@ -132,7 +110,7 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
   const api = booksApi + '/' + encodeURIComponent(bookId);
   const parsing = active(book?.parse?.status);
   const disabled = working || parsing;
-  const generating = active(job?.status);
+  const generating = !!jobId && (!job || active(job.status));
   const refresh = () => setRevision(n => n + 1);
   const refreshJob = () => setJobRevision(n => n + 1);
   function run(task: () => Promise<void>) {
@@ -145,12 +123,12 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
   }
   function openBook(id: string) {
     initiallyLoaded.current = ''; setDirty(false); setError(''); setBookId(id); setBook(null); setUnits([]); setSelected([]);
-    setJob(null); setJobId(''); remember(id); refresh();
+    setJob(null); setJobId(''); setRetry(undefined); remember(id); refresh();
   }
   function loadUnits(items: Unit[]) {
     setUnits(items); setSelected(items.map((_, i) => i)); setDirty(false);
   }
-  function chooseJob(id: string) { setJob(null); setJobId(id); remember(bookId, id); }
+
   useEffect(() => {
     const controller = new AbortController();
     const get = (url: string) => request(url, 'GET', undefined, controller.signal);
@@ -172,9 +150,18 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
         setBook(item);
         if (initiallyLoaded.current !== item.id) {
           initiallyLoaded.current = item.id; loadUnits(item.units || []);
-          const fromUrl = new URLSearchParams(location.search).get('job') || '';
-          if (fromUrl && !item.jobs.includes(fromUrl)) setError('所选任务不存在或无权访问。');
-          else setJobId(fromUrl || item.jobs.at(-1) || '');
+          setJobId(item.jobs.at(-1) || '');
+          if (retryId && new URLSearchParams(location.search).has('retry')) {
+            if (!item.jobs.includes(retryId)) throw new Error('找不到原任务，请重新选择。');
+            const past = await getJobForRetry(api, retryId, controller.signal);
+            if (controller.signal.aborted) return;
+            setRetry(past);
+            const opts = past.options || {};
+            setTemplate(opts.template || 'academic'); setDraft(!!opts.draft);
+            setUseFigures(opts.use_figures !== false); setStyle(opts.teaching_style || 'explain');
+            setVideo(!!opts.video); setSubtitles(opts.subtitles !== false); setVoice(opts.voice || '茉莉');
+            loadUnits(past.units!.slice(past.done));
+          }
           setMode(item.chapters.length ? 'chapters' : 'pages');
         }
         if (active(item.parse?.status)) timer = window.setTimeout(load, 2500);
@@ -232,11 +219,12 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
     await request(api + '/units', 'PUT', units); setDirty(false);
   }
   async function generate() {
-    await save();
+    if (!retry) await save();
     const value = await request(api + '/generate', 'POST', { units: units.filter((_, i) => selected.includes(i)), template,
       teaching_style: style, subtitles, draft, video: video && capabilities.tts?.configured !== false, tts: { voice }, use_figures: useFigures });
     setBook(prev => prev ? { ...prev, jobs: [...prev.jobs, value.id] } : null);
-    chooseJob(value.id); setJob(value as Job); message.success('已开始生成，离开页面后可在教材中查看结果。');
+    setDirty(false);
+    window.location.assign('/eduslide/jobs?project=' + encodeURIComponent(bookId) + '&job=' + encodeURIComponent(value.id));
   }
   async function preview() {
     const response = await fetch(base + '/voice-preview', { method: 'POST', credentials: 'same-origin',
@@ -247,7 +235,8 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
   return <div className={'book-workspace' + (embedded ? ' book-embedded' : '')}>
     <div className="book-line">
       <div>{embedded ? <h2>教材拆章</h2> : <h1>教材拆章</h1>}<span className="subtle">按章节或页码编排课程，每节课单独保存到作品库。</span></div>
-      <Space wrap><Button href="/projects?tab=textbooks" icon={<BookOutlined />}>我的教材</Button>
+      <Space wrap>{book && book.jobs.length > 0 && <Button href={'/eduslide/jobs?project=' + encodeURIComponent(book.id)}>生成记录 · {book.jobs.length}</Button>}
+        <Button href="/library/textbooks"  icon={<BookOutlined />}>我的教材</Button>
         <Button disabled={working} icon={<ReloadOutlined />} onClick={() => { setError(''); refresh(); refreshJob(); }}>刷新</Button></Space>
     </div>
     {error && <Alert type="error" showIcon title={error} closable onClose={() => setError('')} />}
@@ -278,18 +267,20 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
       <section className="book-content">
         {!book ? <div className="book-panel book-empty"><Spin spinning={working || (!!bookId && !error)}>
           <Empty description={bookId ? error ? '无法打开这本教材，请重新选择。' : '正在读取教材…' : '先上传或选择一本教材，再划分课次。'} /></Spin></div> : <>
+          {retry && <Alert type="info" title={'仅准备原任务未完成的 ' + (retry.total - retry.done) + ' 课'} description="核对后再生成。不会覆盖教材的课次安排或原任务，智能编写和配音可能产生费用。" />}
+          {generating && <Alert type="info" title={job?.message || '正在核对最近任务'} action={<Button href={'/eduslide/jobs?project=' + book.id}>查看进度</Button>} />}
           <div className="book-panel">
             <div className="book-line"><h3>{book.name}</h3>{dirty && <Tag color="warning">课次尚未保存</Tag>}</div>
             <Space wrap><Select aria-label="课次划分方式" value={mode} onChange={setMode} disabled={disabled}
               options={[{ value: 'chapters', label: '每课章节数', disabled: !book.chapters.length }, { value: 'pages', label: '每课页数' }, { value: 'count', label: '平均分课数' }]} />
               <InputNumber aria-label="划分数量" min={1} max={2000} precision={0} value={size} onChange={v => setSize(v || 1)} />
-              <Button type="primary" disabled={disabled} onClick={split}>{units.length ? '重新划分' : '划分课次'}</Button>
+              <Button type="primary" disabled={disabled || !!retry} onClick={split}>{units.length ? '重新划分' : '划分课次'}</Button>
               <Button icon={<PlusOutlined />} disabled={disabled || units.length >= 300} onClick={() => add({ title: '第 ' + (units.length + 1) + ' 课', start: 1, end: book.page_count })}>手动添加</Button>
             </Space>
             {units.length > 0 && <>
               <div className="book-line"><Checkbox checked={selected.length === units.length} indeterminate={!!selected.length && selected.length < units.length}
                 onChange={e => setSelected(e.target.checked ? units.map((_, i) => i) : [])}>选中 {selected.length} / {units.length} 课</Checkbox>
-                <Button disabled={disabled} onClick={() => run(async () => { await save(); message.success('课次已保存'); })}>保存课次</Button></div>
+                <Button disabled={disabled || !!retry} onClick={() => run(async () => { await save(); message.success('课次已保存'); })}>保存课次</Button></div>
               <div className="book-units"><Collapse size="small" defaultActiveKey={['0']} items={units.map((u, i) => ({
                 key: String(i), label: u.title + ' · 第 ' + u.start + '–' + u.end + ' 页',
                 extra: <Checkbox aria-label={'选择第 ' + (i + 1) + ' 课'} checked={selected.includes(i)} onClick={e => e.stopPropagation()}
@@ -322,12 +313,7 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
               <Button disabled={working} icon={<SoundOutlined />} onClick={() => run(preview)}>试听</Button>
               <Checkbox checked={subtitles} onChange={e => setSubtitles(e.target.checked)}>生成字幕</Checkbox>
               {audio && <audio controls autoPlay src={audio} />}</Space>}
-            <Button type="primary" size="large" loading={working} disabled={disabled || generating || !selected.length} onClick={() => run(generate)}>生成选中的 {selected.length} 节课</Button>
-          </div>}
-          {book.jobs.length > 0 && <div className="book-panel">
-            <div className="book-line"><h3>生成记录</h3><Select aria-label="选择生成任务" value={jobId || undefined} onChange={chooseJob}
-              options={book.jobs.map((id, i) => ({ label: '第 ' + (i + 1) + ' 次生成', value: id })).reverse()} /></div>
-            {job && <JobOutput job={job} working={working} run={run} onRefresh={refreshJob} />}
+            <Button type="primary" size="large" loading={working} disabled={disabled || generating || !selected.length || (!!retryId && !retry && new URLSearchParams(location.search).has('retry')) || (!draft && capabilities.llm?.configured === false)} onClick={() => run(generate)}>生成选中的 {selected.length} 节课</Button>
           </div>}
         </>}
       </section>

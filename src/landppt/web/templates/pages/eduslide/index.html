@@ -1,5 +1,5 @@
 {% extends "antd_base.html" %}
-{% block title %}教材拆章 · 云智课件{% endblock %}
+{% block title %}{{ "生成记录" if jobs_page else "教材拆章" }} · 云智课件{% endblock %}
 {% block page_data %}
-"page": "eduslide"
+"page": "{{ 'textbook-jobs' if jobs_page else 'eduslide' }}"
 {% endblock %}
