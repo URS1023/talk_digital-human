@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   App,
@@ -6,44 +6,33 @@ import {
   Card,
   Empty,
   Input,
-  InputNumber,
-  Popconfirm,
   Progress,
   Segmented,
   Select,
   Space,
   Spin,
-  Switch,
   Tabs,
   Tag,
   Tooltip,
 } from 'antd';
 import {
-  ArrowDownOutlined,
-  ArrowLeftOutlined,
-  ArrowUpOutlined,
-  CheckCircleOutlined,
-  DeleteOutlined,
   DownloadOutlined,
   FilePdfOutlined,
   FilePptOutlined,
   FullscreenOutlined,
   HistoryOutlined,
-  PictureOutlined,
   PlayCircleOutlined,
   PlusOutlined,
   ReloadOutlined,
   SaveOutlined,
   SendOutlined,
   StopOutlined,
-  ThunderboltOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
 import type { ApiData } from '../api';
 import { MaskCanvas, SlideshowOverlay } from '../components/banana-slides/mask-canvas';
 import {
   bananaApi,
-  type BananaModuleStatus,
   type BananaPageItem,
   type BananaPageVersionItem,
   type BananaProjectItem,
@@ -51,7 +40,11 @@ import {
 } from '../components/banana-slides/types';
 import '../components/banana-slides/banana-slides.css';
 
-type WorkspaceStep = 'config' | 'outline' | 'descriptions' | 'studio';
+const stages = { config: '原稿设置', outline: '编排大纲', descriptions: '逐页描述', studio: '绘制原图' };
+type WorkspaceStep = keyof typeof stages;
+const ArtworkSettings = lazy(() => import('./artwork/settings'));
+const ArtworkOutline = lazy(() => import('./artwork/outline'));
+const ArtworkDescriptions = lazy(() => import('./artwork/descriptions'));
 
 import { openImageDeck } from '../components/courseware/import-pptx';
 
@@ -64,6 +57,9 @@ const QUICK_EDIT_CHIPS = [
 ];
 
 function inferInitialStep(project: BananaProjectItem): WorkspaceStep {
+  if (project.active_task?.status === 'running') return 'studio';
+  const requested = new URLSearchParams(location.search).get('step');
+  if (requested && Object.hasOwn(stages, requested)) return requested as WorkspaceStep;
   const pages = project.pages || [];
   if (pages.some(p => p.image_url || p.status === 'GENERATING' || p.status === 'COMPLETED')) {
     return 'studio';
@@ -77,50 +73,28 @@ function inferInitialStep(project: BananaProjectItem): WorkspaceStep {
   return 'config';
 }
 
-export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
-  const { message } = App.useApp();
+export default function ArtworkPage({ data }: { data: ApiData }) {
+  if (!data.artwork?.id) return <Alert type="error" showIcon title="没有找到这份视觉原稿"
+    action={<Button href="/library/images">查看图像课件</Button>} />;
+  return <ArtworkSession key={data.artwork.id} initial={data.artwork} linkedProject={data.linkedProject} />;
+}
 
-  // Global status & projects list
-  const [status, setStatus] = useState<BananaModuleStatus | null>(null);
-  const [projects, setProjects] = useState<BananaProjectItem[]>([]);
-  const [loadingHub, setLoadingHub] = useState(true);
-
-  // Active project workspace state
-  const [activeProject, setActiveProject] = useState<BananaProjectItem | null>(null);
-  const [step, setStep] = useState<WorkspaceStep>('outline');
-  const [selectedPageId, setSelectedPageId] = useState<string>('');
-  const [busyAction, setBusyAction] = useState<string>('');
-
-  // New project creation form (Hub)
-  const [creationType, setCreationType] = useState<'idea' | 'outline' | 'descriptions'>('idea');
-  const [newIdea, setNewIdea] = useState('');
-  const [newOutlineText, setNewOutlineText] = useState('');
-  const [newDescText, setNewDescText] = useState('');
-  const [newPresetId, setNewPresetId] = useState('business-simple');
-  const [newStylePrompt, setNewStylePrompt] = useState('');
-  const [newAspectRatio, setNewAspectRatio] = useState('16:9');
-  const [newResolution, setNewResolution] = useState('2K');
-  const [newPageCount, setNewPageCount] = useState(8);
-  const [newLanguage, setNewLanguage] = useState('zh');
-
-  // Project config editor (Step 1)
-  const [cfgTitle, setCfgTitle] = useState('');
-  const [cfgPresetId, setCfgPresetId] = useState('business-simple');
-  const [cfgStylePrompt, setCfgStylePrompt] = useState('');
-  const [cfgAspectRatio, setCfgAspectRatio] = useState('16:9');
-  const [cfgResolution, setCfgResolution] = useState('2K');
-  const [cfgDetailLevel, setCfgDetailLevel] = useState('default');
-  const [cfgExtraReq, setCfgExtraReq] = useState('');
-
-  // Vibe refine bars
-  const [outlineRefineText, setOutlineRefineText] = useState('');
-  const [descRefineText, setDescRefineText] = useState('');
+function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem; linkedProject?: string }) {
+  const { message, modal } = App.useApp();
+  const [activeProject, setActiveProject] = useState(initial);
+  const [step, setStep] = useState<WorkspaceStep>(() => inferInitialStep(initial));
+  const [selectedPageId, setSelectedPageId] = useState(() => new URLSearchParams(location.search).get('page') || initial.pages?.[0]?.id || '');
+  const [busyAction, setBusyAction] = useState('');
+  const [openingError, setOpeningError] = useState('');
+  const [pollError, setPollError] = useState(false);
+  const [maintenance, setMaintenance] = useState(() => new URLSearchParams(location.search).get('source') === '1');
+  const autoOpened = useRef(false);
 
   // Deck generation toggles
   const [useCoverAsRef, setUseCoverAsRef] = useState(true);
   const [onlyMissing, setOnlyMissing] = useState(true);
 
-  // Studio canvas + inspector state
+  // Original image tools
   const [selectMode, setSelectMode] = useState(false);
   const [maskBBoxes, setMaskBBoxes] = useState<MaskBBox[]>([]);
   const [editMode, setEditMode] = useState<'redraw' | 'erase'>('redraw');
@@ -130,80 +104,13 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
   const [loadingVersions, setLoadingVersions] = useState(false);
   const [slideshowOpen, setSlideshowOpen] = useState(false);
 
-  // Local editable drafts for current page in Studio
+  // Editable fields for the current original page
   const [draftPageTitle, setDraftPageTitle] = useState('');
   const [draftPageDesc, setDraftPageDesc] = useState('');
   const [draftPageVisual, setDraftPageVisual] = useState('');
   const [draftPageLayout, setDraftPageLayout] = useState('');
 
-  const styleFileRef = useRef<HTMLInputElement>(null);
   const materialFileRef = useRef<HTMLInputElement>(null);
-
-  const syncConfigFields = useCallback((project: BananaProjectItem) => {
-    setCfgTitle(project.title);
-    const legacy: Record<string, string> = { 'tech-dark': 'tech-modern', 'academic-clean': 'academic-formal', 'editorial-magazine': 'editorial' };
-    const preset = project.style_preset_id || 'business-simple';
-    setCfgPresetId(legacy[preset] || preset);
-    setCfgStylePrompt(project.style_prompt || '');
-    setCfgAspectRatio(project.aspect_ratio || '16:9');
-    setCfgResolution(project.resolution || '2K');
-    setCfgDetailLevel(project.detail_level || 'default');
-    setCfgExtraReq(project.extra_requirements || '');
-  }, []);
-
-  const loadHub = useCallback(async () => {
-    setLoadingHub(true);
-    try {
-      const [st, list] = await Promise.all([bananaApi.getStatus(), bananaApi.listProjects()]);
-      setStatus(st);
-      setProjects(list);
-    } catch (err) {
-      message.error((err as Error).message || '加载图像 PPT 状态失败');
-    } finally {
-      setLoadingHub(false);
-    }
-  }, [message]);
-
-  const openProject = useCallback(
-    async (projectId: string, preferredStep?: WorkspaceStep) => {
-      setBusyAction('load');
-      try {
-        const proj = await bananaApi.getProject(projectId);
-        setActiveProject(proj);
-        syncConfigFields(proj);
-        setStep(preferredStep || inferInitialStep(proj));
-        const firstPage = proj.pages?.[0]?.id || '';
-        setSelectedPageId(firstPage);
-        const url = new URL(location.href);
-        url.searchParams.set('project', projectId);
-        history.replaceState(history.state, '', url.toString());
-      } catch (err) {
-        message.error((err as Error).message || '打开项目失败');
-      } finally {
-        setBusyAction('');
-      }
-    },
-    [message, syncConfigFields],
-  );
-
-  const closeProject = useCallback(() => {
-    setActiveProject(null);
-    setSelectedPageId('');
-    setMaskBBoxes([]);
-    setSelectMode(false);
-    const url = new URL(location.href);
-    url.searchParams.delete('project');
-    history.replaceState(history.state, '', url.toString());
-    void loadHub();
-  }, [loadHub]);
-
-  useEffect(() => {
-    void loadHub();
-    const projectParam = new URLSearchParams(location.search).get('project');
-    if (projectParam) {
-      void openProject(projectParam);
-    }
-  }, [loadHub, openProject]);
 
   const pages = activeProject?.pages || [];
   const selectedPage: BananaPageItem | undefined = useMemo(
@@ -215,11 +122,42 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
     [pages, selectedPage],
   );
 
+  const completedCount = pages.filter(page => Boolean(page.image_url)).length;
+  const taskRunning = activeProject.active_task?.status === 'running';
+  const ready = pages.length > 0 && completedCount === pages.length && !taskRunning;
+  const autoOpen = ready && !maintenance;
+  const openDeck = async (replace = false) => {
+    setOpeningError('');
+    setBusyAction('unify');
+    try {
+      if (linkedProject) location.assign('/projects/' + encodeURIComponent(linkedProject) + '/edit');
+      else await openImageDeck(activeProject.id, 'edit_url', replace);
+    } catch (reason) {
+      setOpeningError((reason as Error).message || '打开课件失败，请重试。');
+      setBusyAction('');
+    }
+  };
+  useEffect(() => {
+    if (autoOpen && !autoOpened.current && !busyAction) {
+      autoOpened.current = true;
+      void openDeck(true);
+    }
+  }, [autoOpen, busyAction]);
+  useEffect(() => {
+    const url = new URL(location.href);
+    url.searchParams.set('step', step);
+    if (selectedPage?.id) url.searchParams.set('page', selectedPage.id);
+    else url.searchParams.delete('page');
+    if (maintenance) url.searchParams.set('source', '1');
+    history.replaceState(history.state, '', url);
+  }, [step, selectedPage?.id, maintenance]);
+
   // Keep draft fields and versions synchronized when switching active slide
   useEffect(() => {
     setMaskBBoxes([]);
     setSelectMode(false);
-    if (!selectedPage || !activeProject) {
+    setEditInstruction('');
+    if (!selectedPage || step !== 'studio' || autoOpen) {
       setVersions([]);
       return;
     }
@@ -244,137 +182,52 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
     return () => {
       cancelled = true;
     };
-  }, [activeProject?.id, selectedPage?.id, selectedPage?.current_version_number]);
+  }, [activeProject.id, selectedPage?.id, selectedPage?.current_version_number, step, autoOpen]);
 
-  // Poll live deck image generation progress
-  const taskRunning = activeProject?.active_task?.status === 'running';
+  // Only poll a running task. Never restart an upstream job when a page is reopened.
   useEffect(() => {
-    if (!activeProject?.id || !taskRunning) return;
+    if (!taskRunning) return;
     let disposed = false;
-    const timer = window.setInterval(async () => {
+    let timer: number;
+    const poll = async () => {
       try {
         const res = await bananaApi.pollTask(activeProject.id);
         if (disposed) return;
+        setPollError(false);
         setActiveProject(res.project);
         if (res.task && res.task.status !== 'running') {
           if (res.task.status === 'completed') message.success(res.task.current_message || '批量生图完成');
           else if (res.task.status === 'failed') message.error(res.task.current_message || '批量生图失败');
+          return;
         }
       } catch {
-        /* keep polling until manual refresh or stop */
+        if (!disposed) setPollError(true);
       }
-    }, 2200);
-    return () => {
-      disposed = true;
-      window.clearInterval(timer);
+      if (!disposed) timer = window.setTimeout(poll, 2200);
     };
-  }, [activeProject?.id, taskRunning, message]);
+    timer = window.setTimeout(poll, 2200);
+    return () => { disposed = true; window.clearTimeout(timer); };
+  }, [activeProject.id, taskRunning, message]);
 
-  // ------------------------------------------------------------------
-  // Actions
-  // ------------------------------------------------------------------
-
-  const handleCreateAndGenerate = async () => {
-    const sourceText =
-      creationType === 'idea' ? newIdea.trim() : creationType === 'outline' ? newOutlineText.trim() : newDescText.trim();
-    if (!sourceText) {
-      message.warning('请先输入你的 PPT 主题、大纲或页面描述');
-      return;
-    }
-    setBusyAction('create');
+  const handleDeleteProject = async () => {
+    setBusyAction('delete');
     try {
-      const created = await bananaApi.createProject({
-        creation_type: creationType,
-        idea_prompt: creationType === 'idea' ? sourceText : '',
-        outline_text: creationType === 'outline' ? sourceText : '',
-        description_text: creationType === 'descriptions' ? sourceText : '',
-        target_page_count: newPageCount,
-        style_preset_id: newPresetId,
-        style_prompt: newStylePrompt,
-        aspect_ratio: newAspectRatio,
-        resolution: newResolution,
-        language: newLanguage,
-      });
-      setActiveProject(created);
-      syncConfigFields(created);
-      const url = new URL(location.href);
-      url.searchParams.set('project', created.id);
-      history.replaceState(history.state, '', url.toString());
-
-      message.loading({ content: '正在生成结构化大纲…', key: 'banana-create', duration: 0 });
-      const withOutline = await bananaApi.generateOutline(created.id);
-      message.success({ content: `已生成 ${withOutline.pages?.length || 0} 页大纲`, key: 'banana-create' });
-      setActiveProject(withOutline);
-      syncConfigFields(withOutline);
-      setSelectedPageId(withOutline.pages?.[0]?.id || '');
-      setStep(creationType === 'descriptions' ? 'descriptions' : 'outline');
-    } catch (err) {
-      message.error({ content: (err as Error).message || '创建失败', key: 'banana-create' });
-    } finally {
+      await bananaApi.deleteProject(activeProject.id);
+      location.replace('/library/images');
+    } catch (reason) {
+      message.error((reason as Error).message || '删除失败');
       setBusyAction('');
     }
   };
 
-  const handleDeleteProject = async (projectId: string) => {
-    try {
-      await bananaApi.deleteProject(projectId);
-      setProjects(prev => prev.filter(p => p.id !== projectId));
-      message.success('项目已删除');
-    } catch (err) {
-      message.error((err as Error).message || '删除失败');
-    }
-  };
-
-  const handleSaveProjectConfig = async () => {
-    if (!activeProject) return;
-    setBusyAction('save-config');
-    try {
-      const updated = await bananaApi.updateProject(activeProject.id, {
-        title: cfgTitle.trim() || activeProject.title,
-        style_preset_id: cfgPresetId,
-        style_prompt: cfgStylePrompt,
-        aspect_ratio: cfgAspectRatio,
-        resolution: cfgResolution,
-        detail_level: cfgDetailLevel,
-        extra_requirements: cfgExtraReq,
-      });
-      setActiveProject(updated);
-      syncConfigFields(updated);
-      message.success('风格与生成参数已保存');
-    } catch (err) {
-      message.error((err as Error).message || '保存配置失败');
-    } finally {
-      setBusyAction('');
-    }
-  };
-
-  const handleUploadStyleImage = async (file: File) => {
-    if (!activeProject) return;
-    setBusyAction('upload-style');
-    try {
-      const updated = await bananaApi.uploadStyleImage(activeProject.id, file);
-      setActiveProject(updated);
-      message.success('风格参考图已上传');
-    } catch (err) {
-      message.error((err as Error).message || '上传参考图失败');
-    } finally {
-      setBusyAction('');
-    }
-  };
-
-  const handleDeleteStyleImage = async () => {
-    if (!activeProject) return;
-    try {
-      const updated = await bananaApi.deleteStyleImage(activeProject.id);
-      setActiveProject(updated);
-      message.success('已移除风格参考图');
-    } catch (err) {
-      message.error((err as Error).message || '移除失败');
-    }
-  };
+  const confirmReplace = async () => !pages.length || await modal.confirm({
+    title: '替换现有大纲和原图？',
+    content: '重新编排会移除原稿的全部页面和原图版本。要保留原画，请直接修改单页内容。',
+    okText: '确认替换', okButtonProps: { danger: true }, cancelText: '取消',
+  });
 
   const handleGenerateOutline = async () => {
-    if (!activeProject) return;
+    if (busyAction || taskRunning || linkedProject || !await pendingSave.current || !await confirmReplace()) return;
     setBusyAction('outline');
     try {
       const updated = await bananaApi.generateOutline(activeProject.id);
@@ -389,24 +242,25 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
     }
   };
 
-  const handleRefineOutline = async () => {
-    if (!activeProject || !outlineRefineText.trim()) return;
+  const handleRefineOutline = async (outlineRefineText: string) => {
+    if (!outlineRefineText.trim() || busyAction || taskRunning || linkedProject || !await pendingSave.current || !await confirmReplace()) return false;
     setBusyAction('refine-outline');
     try {
       const updated = await bananaApi.refineOutline(activeProject.id, outlineRefineText.trim());
       setActiveProject(updated);
       setSelectedPageId(updated.pages?.[0]?.id || '');
-      setOutlineRefineText('');
       message.success('已按指令更新大纲');
+      return true;
     } catch (err) {
       message.error((err as Error).message || '大纲调整失败');
+      return false;
     } finally {
       setBusyAction('');
     }
   };
 
   const handleGenerateDescriptions = async () => {
-    if (!activeProject) return;
+    if (busyAction || taskRunning || !await pendingSave.current) return;
     setBusyAction('descriptions');
     try {
       const updated = await bananaApi.generateDescriptions(activeProject.id);
@@ -420,40 +274,48 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
     }
   };
 
-  const handleRefineDescriptions = async () => {
-    if (!activeProject || !descRefineText.trim()) return;
+  const handleRefineDescriptions = async (descRefineText: string) => {
+    if (!descRefineText.trim() || busyAction || taskRunning || !await pendingSave.current) return false;
     setBusyAction('refine-descriptions');
     try {
       const updated = await bananaApi.refineDescriptions(activeProject.id, descRefineText.trim());
       setActiveProject(updated);
-      setDescRefineText('');
       message.success('已批量修订所有页面视觉描述');
+      return true;
     } catch (err) {
       message.error((err as Error).message || '修订失败');
+      return false;
     } finally {
       setBusyAction('');
     }
   };
 
-  const handleInlinePagePatch = async (pageId: string, patch: Record<string, unknown>) => {
-    if (!activeProject) return;
-    try {
-      const updatedPage = await bananaApi.updatePage(activeProject.id, pageId, patch);
-      setActiveProject(prev =>
-        prev
-          ? {
-              ...prev,
-              pages: (prev.pages || []).map(p => (p.id === pageId ? updatedPage : p)),
-            }
-          : prev,
-      );
-    } catch (err) {
-      message.error((err as Error).message || '保存页面失败');
-    }
+  // A blur save and the next button can fire in the same browser tick.
+  // Serialize updates, and never submit a generation after a failed save.
+  const pendingSave = useRef(Promise.resolve(true));
+  const failedPatches = useRef(new Map<string, Record<string, unknown>>());
+  const [failedSaveCount, setFailedSaveCount] = useState(0);
+  const handleInlinePagePatch = (pageId: string, patch: Record<string, unknown>) => {
+    pendingSave.current = pendingSave.current.then(async () => {
+      try {
+        const values = { ...failedPatches.current.get(pageId), ...patch };
+        const updated = await bananaApi.updatePage(activeProject.id, pageId, values);
+        failedPatches.current.delete(pageId);
+        setFailedSaveCount(failedPatches.current.size);
+        setActiveProject(prev => ({ ...prev, pages: (prev.pages || []).map(p => p.id === pageId ? updated : p) }));
+        return !failedPatches.current.size;
+      } catch (reason) {
+        failedPatches.current.set(pageId, { ...failedPatches.current.get(pageId), ...patch });
+        setFailedSaveCount(failedPatches.current.size);
+        message.error((reason as Error).message || '保存页面失败');
+        return false;
+      }
+    });
+    return pendingSave.current;
   };
 
   const handleAddPage = async () => {
-    if (!activeProject) return;
+    if (linkedProject || taskRunning || busyAction || !await pendingSave.current) return;
     try {
       const page = await bananaApi.addPage(activeProject.id, {
         title: `新页面 ${(activeProject.pages?.length || 0) + 1}`,
@@ -468,7 +330,7 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
   };
 
   const handleDeletePage = async (pageId: string) => {
-    if (!activeProject) return;
+    if (linkedProject || taskRunning || busyAction || !await pendingSave.current) return;
     try {
       await bananaApi.deletePage(activeProject.id, pageId);
       const refreshed = await bananaApi.getProject(activeProject.id);
@@ -483,7 +345,7 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
   };
 
   const handleMovePage = async (pageId: string, direction: -1 | 1) => {
-    if (!activeProject) return;
+    if (linkedProject || taskRunning || busyAction || !await pendingSave.current) return;
     const ids = (activeProject.pages || []).map(p => p.id);
     const idx = ids.indexOf(pageId);
     const swap = idx + direction;
@@ -498,7 +360,11 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
   };
 
   const handleStartDeckGeneration = async (overrideOnlyMissing?: boolean) => {
-    if (!activeProject) return;
+    if (busyAction || taskRunning || !await pendingSave.current) return;
+    if (!(overrideOnlyMissing ?? onlyMissing) && completedCount && !await modal.confirm({
+      title: '重新绘制全部页面？', content: '这会重新生成所有原图，并使用相应的绘图额度。已有版本将保留。',
+      okText: '重新绘制', cancelText: '取消',
+    })) return;
     setBusyAction('start-deck');
     try {
       const task = await bananaApi.startDeckImages(activeProject.id, {
@@ -507,7 +373,7 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
       });
       setActiveProject(prev => (prev ? { ...prev, active_task: task } : prev));
       setStep('studio');
-      message.info(`已启动 GPT-Image 并发生成（共 ${task.total} 页）`);
+      message.info(`已开始绘图（共 ${task.total} 页）`);
     } catch (err) {
       message.error((err as Error).message || '启动生图失败');
     } finally {
@@ -528,7 +394,7 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
   };
 
   const handleGenerateSinglePage = async (pageId: string) => {
-    if (!activeProject) return;
+    if (taskRunning || busyAction) return;
     setBusyAction(`gen-${pageId}`);
     try {
       const updatedPage = await bananaApi.generateSinglePage(activeProject.id, pageId, {
@@ -552,7 +418,8 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
   };
 
   const handleEditCurrentPage = async () => {
-    if (!activeProject || !selectedPage) return;
+    if (!selectedPage || taskRunning || busyAction) return;
+    if (editMode === 'erase' && !maskBBoxes.length) return void message.warning('请先在原图上框选要擦除的区域');
     if (editMode === 'redraw' && !editInstruction.trim()) {
       message.warning('请输入自然语言修改指令');
       return;
@@ -585,7 +452,7 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
   };
 
   const handleActivateVersion = async (versionId: string) => {
-    if (!activeProject || !selectedPage) return;
+    if (!selectedPage || busyAction || taskRunning) return;
     setBusyAction(`ver-${versionId}`);
     try {
       const updatedPage = await bananaApi.activateVersion(activeProject.id, selectedPage.id, versionId);
@@ -618,254 +485,25 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
   };
 
   const handleSaveDescAndRegen = async () => {
-    if (!activeProject || !selectedPage) return;
-    await handleInlinePagePatch(selectedPage.id, {
+    if (!selectedPage || taskRunning || busyAction) return;
+    const saved = await handleInlinePagePatch(selectedPage.id, {
       title: draftPageTitle,
       description_text: draftPageDesc,
       visual_notes: draftPageVisual,
       layout_notes: draftPageLayout,
     });
-    await handleGenerateSinglePage(selectedPage.id);
+    if (saved) await handleGenerateSinglePage(selectedPage.id);
   };
 
-  // ------------------------------------------------------------------
-  // Render helpers
-  // ------------------------------------------------------------------
-
-  const presets = status?.presets || [];
-  const completedCount = pages.filter(p => Boolean(p.image_url)).length;
-
-  const renderStatusBanner = () => (
-    <div className="banana-header">
-      <div className="banana-title-group">
-        <div>
-          <h1>视觉课件</h1>
-          <p className="banana-subtitle">
-            确认大纲、绘制页面，完成后可与矢量页混排，继续配音和发布。
-          </p>
-        </div>
-      </div>
-      <div className="banana-status-bar">
-        {status && (
-          <>
-            <Tag color={status.llm.configured ? 'success' : 'warning'}>
-              大纲{status.llm.configured ? '已配置' : '未配置'}
-            </Tag>
-            <Tag color={status.image.configured ? 'gold' : 'error'}>
-              绘图{status.image.configured ? '已配置' : '未配置'}
-            </Tag>
-          </>
-        )}
-        <Button size="small" href="/projects">我的课件</Button>
-      </div>
-    </div>
-  );
-
-  // ------------------------------------------------------------------
-  // View A: Project Hub & Quick Creation
-  // ------------------------------------------------------------------
-
-  if (!activeProject) {
-    return (
-      <div className="banana-studio">
-        {renderStatusBanner()}
-
-        {status && !status.image.configured && (
-          <Alert
-            type="warning"
-            showIcon
-            title="尚未检测到 OpenAI 图像生成（GPT-Image）API Key"
-            description="请前往「系统配置 → 图片服务 → OpenAI 图像生成」填写 API Key、接口地址和模型名称（如 gpt-image-2.6），配置后本模块即可自动读取。"
-            action={
-              <Button size="small" type="primary" href="/ai-config#image-service">
-                前往配置
-              </Button>
-            }
-          />
-        )}
-
-        <Card
-          title="新建图像直出 PPT"
-          extra={
-            <Segmented
-              value={creationType}
-              onChange={v => setCreationType(v as 'idea' | 'outline' | 'descriptions')}
-              options={[
-                { label: '一句话构思', value: 'idea' },
-                { label: '粘贴已有大纲', value: 'outline' },
-                { label: '粘贴页面描述', value: 'descriptions' },
-              ]}
-            />
-          }
-        >
-          <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-            {creationType === 'idea' && (
-              <Input.TextArea
-                rows={4}
-                value={newIdea}
-                onChange={e => setNewIdea(e.target.value)}
-                placeholder="例如：为企业高管做一份《2026 企业级 AI Agent 落地路线图》，包含痛点诊断、三阶段演进架构、ROI 测算与风险治理，专业克制有数据感…"
-              />
-            )}
-            {creationType === 'outline' && (
-              <Input.TextArea
-                rows={5}
-                value={newOutlineText}
-                onChange={e => setNewOutlineText(e.target.value)}
-                placeholder="直接粘贴你准备好的分页大纲，AI 会保持原意结构化拆分为每一页…"
-              />
-            )}
-            {creationType === 'descriptions' && (
-              <Input.TextArea
-                rows={5}
-                value={newDescText}
-                onChange={e => setNewDescText(e.target.value)}
-                placeholder="粘贴详细的逐页文案、版式和配图描述，AI 会自动拆页并保留视觉说明…"
-              />
-            )}
-
-            <div>
-              <div style={{ marginBottom: 8, fontWeight: 600, fontSize: 13 }}>选择视觉风格预设</div>
-              <div className="banana-preset-grid">
-                {presets.map(preset => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    className={`banana-preset-card${newPresetId === preset.id ? ' is-selected' : ''}`}
-                    onClick={() => setNewPresetId(preset.id)}
-                  >
-                    <div className="banana-preset-swatch" style={{ background: preset.bg_preview }}>
-                      <span className="banana-preset-dot" style={{ background: preset.accent }} />
-                    </div>
-                    <div className="banana-preset-name">{preset.name}</div>
-                    <div className="banana-preset-tagline">{preset.tagline}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <Input
-              value={newStylePrompt}
-              onChange={e => setNewStylePrompt(e.target.value)}
-              placeholder="可选：补充自定义风格说明（例如：品牌主色 #0052D9，极简苹果发布会质感，全中文无衬线字体）"
-            />
-
-            <Space wrap size={14} style={{ justifyContent: 'space-between', width: '100%' }}>
-              <Space wrap size={12}>
-                <span>
-                  目标页数：
-                  <InputNumber min={3} max={30} value={newPageCount} onChange={v => setNewPageCount(Number(v || 8))} style={{ width: 72 }} />
-                </span>
-                <span>
-                  比例：
-                  <Select
-                    value={newAspectRatio}
-                    onChange={setNewAspectRatio}
-                    style={{ width: 96 }}
-                    options={['16:9', '4:3', '9:16', '1:1'].map(v => ({ label: v, value: v }))}
-                  />
-                </span>
-                <span>
-                  清晰度：
-                  <Select
-                    value={newResolution}
-                    onChange={setNewResolution}
-                    style={{ width: 96 }}
-                    options={[
-                      { label: '1K 快速', value: '1K' },
-                      { label: '2K 推荐', value: '2K' },
-                      { label: '4K 超清', value: '4K' },
-                    ]}
-                  />
-                </span>
-                <span>
-                  语言：
-                  <Select
-                    value={newLanguage}
-                    onChange={setNewLanguage}
-                    style={{ width: 96 }}
-                    options={[
-                      { label: '中文', value: 'zh' },
-                      { label: 'English', value: 'en' },
-                      { label: '日本語', value: 'ja' },
-                      { label: '自动', value: 'auto' },
-                    ]}
-                  />
-                </span>
-              </Space>
-
-              <Button
-                type="primary"
-                size="large"
-                icon={<ThunderboltOutlined />}
-                loading={busyAction === 'create'}
-                onClick={handleCreateAndGenerate}
-              >
-                创建项目并生成大纲
-              </Button>
-            </Space>
-          </Space>
-        </Card>
-
-        <Card
-          title={`我的图像 PPT 项目 (${projects.length})`}
-          extra={
-            <Button size="small" icon={<ReloadOutlined />} loading={loadingHub} onClick={() => void loadHub()}>
-              刷新
-            </Button>
-          }
-        >
-          {loadingHub ? (
-            <div style={{ textAlign: 'center', padding: 36 }}>
-              <Spin />
-            </div>
-          ) : projects.length === 0 ? (
-            <Empty description="还没有图像 PPT 项目，在上方输入主题即可一键体验端到端出图" />
-          ) : (
-            <div className="banana-project-grid">
-              {projects.map(project => (
-                <div key={project.id} className="banana-project-card">
-                  <div className="banana-project-cover" onClick={() => void openProject(project.id)}>
-                    {project.cover_image_url ? (
-                      <img src={project.cover_image_url} alt={project.title} loading="lazy" />
-                    ) : (
-                      <PictureOutlined style={{ fontSize: 32, opacity: 0.35 }} />
-                    )}
-                  </div>
-                  <div className="banana-project-body">
-                    <div className="banana-project-title" title={project.title} onClick={() => void openProject(project.id)}>
-                      {project.title}
-                    </div>
-                    <div className="banana-project-meta">
-                      <span>
-                        {project.completed_image_count}/{project.page_count} 页已出图
-                      </span>
-                      <Space size={4}>
-                        <Tag>{project.aspect_ratio}</Tag>
-                        <Tag>{project.resolution}</Tag>
-                      </Space>
-                    </div>
-                    <Space style={{ justifyContent: 'space-between', width: '100%' }}>
-                      <Button size="small" type="primary" onClick={() => void openProject(project.id)}>
-                        打开工作台
-                      </Button>
-                      <Popconfirm title="确认删除该图像 PPT 项目及所有图片？" onConfirm={() => void handleDeleteProject(project.id)}>
-                        <Button size="small" danger type="text" icon={<DeleteOutlined />} />
-                      </Popconfirm>
-                    </Space>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-      </div>
-    );
+  if (autoOpen) {
+    return <div className="banana-studio">
+      <h1>{activeProject.title}</h1>
+      {openingError ? <Alert type="error" showIcon title="课件暂时无法打开" description={openingError} action={<Space wrap>
+        <Button onClick={() => setMaintenance(true)}>查看原稿</Button>
+        <Button type="primary" onClick={() => void openDeck(true)}>重试</Button>
+      </Space>} /> : <div role="status"><Spin size="small" /> 正在打开课件…</div>}
+    </div>;
   }
-
-  // ------------------------------------------------------------------
-  // View B: Active Project 4-Step Studio
-  // ------------------------------------------------------------------
 
   const activeTask = activeProject.active_task;
   const taskPercent =
@@ -875,75 +513,31 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
 
   return (
     <div className="banana-studio">
-      {renderStatusBanner()}
-
-      <div className="banana-workspace-top">
-        <Space wrap size={10}>
-          <Button icon={<ArrowLeftOutlined />} onClick={closeProject}>
-            项目列表
-          </Button>
-          <strong style={{ fontSize: 15 }}>{activeProject.title}</strong>
-          <Tag>{activeProject.aspect_ratio}</Tag>
-          <Tag color="gold">{activeProject.resolution}</Tag>
-          <Tag color={completedCount > 0 ? 'success' : 'default'}>
-            已出图 {completedCount}/{pages.length}
-          </Tag>
-        </Space>
-
-        <div className="banana-step-nav">
-          {(
-            [
-              ['config', '1. 风格配置'],
-              ['outline', `2. 大纲编排 (${pages.length})`],
-              ['descriptions', '3. 视觉描述'],
-              ['studio', '4. 图像工作台'],
-            ] as [WorkspaceStep, string][]
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              className={`banana-step-pill${step === key ? ' is-active' : ''}`}
-              onClick={() => setStep(key)}
-            >
-              {label}
-            </button>
-          ))}
+      <div className="banana-header">
+        <div className="banana-title-group">
+          <div>
+            <h1>{activeProject.title}</h1>
+            <p className="banana-subtitle">视觉原稿 · {activeProject.resolution} · {activeProject.aspect_ratio} · 已出图 {completedCount} / {pages.length} 页</p>
+          </div>
         </div>
-
         <Space wrap size={8}>
-          <Button type="primary" loading={busyAction === 'unify'} disabled={!completedCount || completedCount !== pages.length || !!busyAction}
-            title="首次将所有完成页存入我的课件。再次打开保留精修结果，可在素材中重新选取源页。"
-            onClick={async () => {
-              setBusyAction('unify');
-              try { await openImageDeck(activeProject.id, 'studio_url'); }
-              catch (e) { message.error((e as Error).message); }
-              finally { setBusyAction(''); }
-            }}>精修、制片与发布</Button>
-          <Button
-            icon={<FullscreenOutlined />}
-            disabled={completedCount === 0}
-            onClick={() => setSlideshowOpen(true)}
-          >
-            全屏放映
-          </Button>
-          <Button
-            icon={<FilePptOutlined />}
-            disabled={completedCount === 0}
-            href={bananaApi.pptxExportUrl(activeProject.id)}
-            target="_blank"
-          >
-            导出 PPTX
-          </Button>
-          <Button
-            icon={<FilePdfOutlined />}
-            disabled={completedCount === 0}
-            href={bananaApi.pdfExportUrl(activeProject.id)}
-            target="_blank"
-          >
-            导出 PDF
-          </Button>
+          <Select aria-label="当前制作步骤" value={step} style={{ width: 140 }} disabled={!!busyAction || taskRunning}
+            onChange={async value => { if (await pendingSave.current) setStep(value); }}
+            options={Object.entries(stages).map(([value, label]) => ({ value, label }))} />
+          <Button href="/library/images">图像课件</Button>
+          {(linkedProject || ready) && <Button type="primary" loading={busyAction === 'unify'} disabled={!!busyAction}
+            onClick={() => void openDeck()}>{linkedProject ? '返回课件' : '打开课件'}</Button>}
         </Space>
       </div>
+      {linkedProject && <Alert type="info" showIcon title="这里修改的是原图。返回课件后，可逐页对比并采用新版本。"/>}
+      {openingError && <Alert type="error" showIcon title={openingError} />}
+      {failedSaveCount > 0 && <Alert type="error" showIcon title={failedSaveCount + ' 页修改未保存，请重试后再继续。'}
+        action={<Button onClick={() => {
+          for (const id of failedPatches.current.keys()) void handleInlinePagePatch(id, {});
+        }}>重试保存</Button>} />}
+      {pollError && taskRunning && <Alert type="warning" showIcon title="暂时无法读取绘图进度，正在重试。无需重新提交。" />}
+      {activeTask && activeTask.status === 'failed' && <Alert type="warning" showIcon
+        title={activeTask.current_message || '部分页面未能生成，请检查出错页面并重试。'} />}
 
       {activeTask && activeTask.status === 'running' && (
         <Card size="small">
@@ -962,335 +556,24 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
         </Card>
       )}
 
-      {/* STEP 1: Style & Settings */}
-      {step === 'config' && (
-        <Card
-          title="风格与输出参数"
-          extra={
-            <Space>
-              <Button icon={<SaveOutlined />} loading={busyAction === 'save-config'} onClick={() => void handleSaveProjectConfig()}>
-                保存设置
-              </Button>
-              <Button type="primary" icon={<ThunderboltOutlined />} loading={busyAction === 'outline'} onClick={() => void handleGenerateOutline()}>
-                重新生成大纲
-              </Button>
-            </Space>
-          }
-        >
-          <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-            <Input addonBefore="项目标题" value={cfgTitle} onChange={e => setCfgTitle(e.target.value)} />
-
-            <div>
-              <div style={{ marginBottom: 8, fontWeight: 600, fontSize: 13 }}>视觉风格预设</div>
-              <div className="banana-preset-grid">
-                {presets.map(preset => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    className={`banana-preset-card${cfgPresetId === preset.id ? ' is-selected' : ''}`}
-                    onClick={() => setCfgPresetId(preset.id)}
-                  >
-                    <div className="banana-preset-swatch" style={{ background: preset.bg_preview }}>
-                      <span className="banana-preset-dot" style={{ background: preset.accent }} />
-                    </div>
-                    <div className="banana-preset-name">{preset.name}</div>
-                    <div className="banana-preset-tagline">{preset.tagline}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <Input.TextArea
-              rows={3}
-              value={cfgStylePrompt}
-              onChange={e => setCfgStylePrompt(e.target.value)}
-              placeholder="补充自定义风格描述（会叠加在所选预设之上）"
-            />
-
-            <Card size="small" title="自定义风格参考图（可选）">
-              <Space align="center" wrap>
-                <input
-                  ref={styleFileRef}
-                  type="file"
-                  accept="image/*"
-                  hidden
-                  onChange={e => {
-                    const f = e.target.files?.[0];
-                    if (f) void handleUploadStyleImage(f);
-                    e.target.value = '';
-                  }}
-                />
-                <Button icon={<UploadOutlined />} loading={busyAction === 'upload-style'} onClick={() => styleFileRef.current?.click()}>
-                  上传参考图
-                </Button>
-                {activeProject.style_ref_image_url && (
-                  <>
-                    <img
-                      src={activeProject.style_ref_image_url}
-                      alt="风格参考图"
-                      style={{ height: 64, borderRadius: 8, border: '1px solid var(--lp-border)' }}
-                    />
-                    <Button size="small" danger onClick={() => void handleDeleteStyleImage()}>
-                      移除参考图
-                    </Button>
-                  </>
-                )}
-                <span style={{ fontSize: 12, color: 'var(--lp-secondary)' }}>
-                  上传后，每页生图都会通过 GPT-Image 多图参考延续该图的视觉配色与版面气质。
-                </span>
-              </Space>
-            </Card>
-
-            <Space wrap size={14}>
-              <span>
-                比例：
-                <Select
-                  value={cfgAspectRatio}
-                  onChange={setCfgAspectRatio}
-                  style={{ width: 96 }}
-                  options={['16:9', '4:3', '9:16', '1:1'].map(v => ({ label: v, value: v }))}
-                />
-              </span>
-              <span>
-                清晰度：
-                <Select
-                  value={cfgResolution}
-                  onChange={setCfgResolution}
-                  style={{ width: 108 }}
-                  options={[
-                    { label: '1K 快速', value: '1K' },
-                    { label: '2K 推荐', value: '2K' },
-                    { label: '4K 超清', value: '4K' },
-                  ]}
-                />
-              </span>
-              <span>
-                文字密度：
-                <Select
-                  value={cfgDetailLevel}
-                  onChange={setCfgDetailLevel}
-                  style={{ width: 112 }}
-                  options={[
-                    { label: '极简精炼', value: 'concise' },
-                    { label: '均衡推荐', value: 'default' },
-                    { label: '详实完整', value: 'detailed' },
-                  ]}
-                />
-              </span>
-            </Space>
-
-            <Input.TextArea
-              rows={2}
-              value={cfgExtraReq}
-              onChange={e => setCfgExtraReq(e.target.value)}
-              placeholder="全局额外要求（例如：不要使用饼图、右下角不要出现页码或水印）"
-            />
-          </Space>
-        </Card>
-      )}
-
-      {/* STEP 2: Outline Editor & Vibe Refine */}
-      {step === 'outline' && (
-        <Space orientation="vertical" size={14} style={{ width: '100%' }}>
-          <div className="banana-vibe-bar">
-            <Input
-              value={outlineRefineText}
-              onChange={e => setOutlineRefineText(e.target.value)}
-              onPressEnter={() => void handleRefineOutline()}
-              placeholder="Vibe 调整大纲：例如「精简到 6 页」「在第 3 页后增加一页竞品对比」「把语气改得更适合投资人」…"
-            />
-            <Button
-              type="primary"
-              icon={<SendOutlined />}
-              loading={busyAction === 'refine-outline'}
-              onClick={() => void handleRefineOutline()}
-            >
-              AI 调整大纲
-            </Button>
-          </div>
-
-          <Space wrap style={{ justifyContent: 'space-between', width: '100%' }}>
-            <Space>
-              <Button icon={<PlusOutlined />} onClick={() => void handleAddPage()}>
-                新增一页
-              </Button>
-              <Button icon={<ReloadOutlined />} loading={busyAction === 'outline'} onClick={() => void handleGenerateOutline()}>
-                重新生成大纲
-              </Button>
-            </Space>
-            <Space>
-              <Button onClick={() => void handleStartDeckGeneration(false)} loading={busyAction === 'start-deck'}>
-                跳过描述直接生图
-              </Button>
-              <Button
-                type="primary"
-                icon={<ThunderboltOutlined />}
-                loading={busyAction === 'descriptions'}
-                disabled={pages.length === 0}
-                onClick={() => void handleGenerateDescriptions()}
-              >
-                下一步：生成页面视觉描述
-              </Button>
-            </Space>
-          </Space>
-
-          {pages.length === 0 ? (
-            <Empty description="暂无大纲页面，点击「重新生成大纲」或「新增一页」" />
-          ) : (
-            <div className="banana-outline-list">
-              {pages.map((page, idx) => (
-                <div key={page.id} className="banana-page-card">
-                  <div className="banana-page-card-head">
-                    <Space size={6}>
-                      <Tag color={idx === 0 ? 'gold' : 'default'}>{idx === 0 ? '封面 P1' : `P${idx + 1}`}</Tag>
-                      {page.part && <Tag>{page.part}</Tag>}
-                    </Space>
-                    <Space size={4}>
-                      <Button size="small" type="text" icon={<ArrowUpOutlined />} disabled={idx === 0} onClick={() => void handleMovePage(page.id, -1)} />
-                      <Button size="small" type="text" icon={<ArrowDownOutlined />} disabled={idx === pages.length - 1} onClick={() => void handleMovePage(page.id, 1)} />
-                      <Popconfirm title="删除该页？" onConfirm={() => void handleDeletePage(page.id)}>
-                        <Button size="small" type="text" danger icon={<DeleteOutlined />} />
-                      </Popconfirm>
-                    </Space>
-                  </div>
-                  <Input
-                    defaultValue={page.title}
-                    key={`${page.id}-t-${page.updated_at}`}
-                    onBlur={e => {
-                      const val = e.target.value.trim();
-                      if (val && val !== page.title) void handleInlinePagePatch(page.id, { title: val });
-                    }}
-                    placeholder="页面标题"
-                  />
-                  <Input.TextArea
-                    rows={3}
-                    defaultValue={page.outline_points.join('\n')}
-                    key={`${page.id}-p-${page.updated_at}`}
-                    onBlur={e => {
-                      const pts = e.target.value
-                        .split('\n')
-                        .map(s => s.trim())
-                        .filter(Boolean);
-                      if (pts.join('\n') !== page.outline_points.join('\n')) {
-                        void handleInlinePagePatch(page.id, { outline_points: pts });
-                      }
-                    }}
-                    placeholder="每行一条核心要点"
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-        </Space>
-      )}
-
-      {/* STEP 3: Visual Page Descriptions */}
-      {step === 'descriptions' && (
-        <Space orientation="vertical" size={14} style={{ width: '100%' }}>
-          <div className="banana-vibe-bar">
-            <Input
-              value={descRefineText}
-              onChange={e => setDescRefineText(e.target.value)}
-              onPressEnter={() => void handleRefineDescriptions()}
-              placeholder="Vibe 批量修订描述：例如「所有内容页减少 30% 文字」「每页增加一个明确的数据图表建议」…"
-            />
-            <Button
-              type="primary"
-              icon={<SendOutlined />}
-              loading={busyAction === 'refine-descriptions'}
-              onClick={() => void handleRefineDescriptions()}
-            >
-              AI 批量修订
-            </Button>
-          </div>
-
-          <Card size="small">
-            <Space wrap style={{ justifyContent: 'space-between', width: '100%' }}>
-              <Space wrap size={16}>
-                <Tooltip title="未上传自定义风格参考图时，先生成第 1 页封面再作为后续各页的视觉参考，显著提升整套一致性">
-                  <Space size={6}>
-                    <Switch checked={useCoverAsRef} onChange={setUseCoverAsRef} size="small" />
-                    <span style={{ fontSize: 13 }}>首图风格锚定</span>
-                  </Space>
-                </Tooltip>
-                <Space size={6}>
-                  <Switch checked={onlyMissing} onChange={setOnlyMissing} size="small" />
-                  <span style={{ fontSize: 13 }}>仅生成尚未出图的页面</span>
-                </Space>
-              </Space>
-
-              <Space>
-                <Button icon={<ReloadOutlined />} loading={busyAction === 'descriptions'} onClick={() => void handleGenerateDescriptions()}>
-                  重新生成全部描述
-                </Button>
-                <Button
-                  type="primary"
-                  size="large"
-                  icon={<PlayCircleOutlined />}
-                  loading={busyAction === 'start-deck' || taskRunning}
-                  disabled={pages.length === 0}
-                  onClick={() => void handleStartDeckGeneration()}
-                >
-                  开始并发整页生图 (GPT-Image)
-                </Button>
-              </Space>
-            </Space>
-          </Card>
-
-          <div className="banana-outline-list">
-            {pages.map((page, idx) => (
-              <div key={page.id} className="banana-page-card">
-                <div className="banana-page-card-head">
-                  <Space>
-                    <Tag color={idx === 0 ? 'gold' : 'default'}>P{idx + 1}</Tag>
-                    <strong>{page.title}</strong>
-                  </Space>
-                  {page.image_url && (
-                    <Tag color="success" icon={<CheckCircleOutlined />}>
-                      已出图 v{page.current_version_number}
-                    </Tag>
-                  )}
-                </div>
-                <Input.TextArea
-                  rows={4}
-                  defaultValue={page.description_text}
-                  key={`${page.id}-desc-${page.updated_at}`}
-                  onBlur={e => {
-                    if (e.target.value !== page.description_text) {
-                      void handleInlinePagePatch(page.id, { description_text: e.target.value });
-                    }
-                  }}
-                  placeholder="页面文字（将直接渲染到幻灯片画面上）"
-                />
-                <Input
-                  addonBefore="配图/图表"
-                  defaultValue={page.visual_notes}
-                  key={`${page.id}-vis-${page.updated_at}`}
-                  onBlur={e => {
-                    if (e.target.value !== page.visual_notes) {
-                      void handleInlinePagePatch(page.id, { visual_notes: e.target.value });
-                    }
-                  }}
-                  placeholder="需要绘制的图表、插画或可视化元素"
-                />
-                <Input
-                  addonBefore="版式重点"
-                  defaultValue={page.layout_notes}
-                  key={`${page.id}-lay-${page.updated_at}`}
-                  onBlur={e => {
-                    if (e.target.value !== page.layout_notes) {
-                      void handleInlinePagePatch(page.id, { layout_notes: e.target.value });
-                    }
-                  }}
-                  placeholder="版面分区结构与第一视觉焦点"
-                />
-              </div>
-            ))}
-          </div>
-        </Space>
-      )}
-
-      {/* STEP 4: Slide Image Studio (Filmstrip + Mask Canvas + Vibe Inspector) */}
+      <Suspense fallback={<span role="status">正在加载原稿…</span>}>
+        {step === 'config' && <ArtworkSettings project={activeProject} onChange={setActiveProject}
+          busy={!!busyAction || taskRunning} linked={!!linkedProject} onOutline={handleGenerateOutline}
+          onDelete={handleDeleteProject} onContinue={() => setStep('outline')} />}
+        {step === 'outline' && <ArtworkOutline pages={pages} busyAction={busyAction} linked={!!linkedProject}
+          handleGenerateOutline={handleGenerateOutline} handleAddPage={handleAddPage} handleDeletePage={handleDeletePage}
+          handleGenerateDescriptions={handleGenerateDescriptions} handleInlinePagePatch={handleInlinePagePatch}
+          handleMovePage={handleMovePage} handleStartDeckGeneration={handleStartDeckGeneration} refine={handleRefineOutline} />}
+        {step === 'descriptions' && <ArtworkDescriptions pages={pages} busyAction={busyAction} taskRunning={taskRunning}
+          onlyMissing={onlyMissing} setOnlyMissing={setOnlyMissing} useCoverAsRef={useCoverAsRef} setUseCoverAsRef={setUseCoverAsRef}
+          handleGenerateDescriptions={handleGenerateDescriptions} handleInlinePagePatch={handleInlinePagePatch}
+          handleStartDeckGeneration={handleStartDeckGeneration} refine={handleRefineDescriptions} />}
+      </Suspense>
+      {step === 'studio' && completedCount > 0 && <Space wrap>
+        <Button icon={<FullscreenOutlined />} onClick={() => setSlideshowOpen(true)}>预览原图</Button>
+        <Button icon={<FilePptOutlined />} href={bananaApi.pptxExportUrl(activeProject.id)} download>下载原稿 PPTX</Button>
+        <Button icon={<FilePdfOutlined />} href={bananaApi.pdfExportUrl(activeProject.id)} download>下载原稿 PDF</Button>
+      </Space>}
       {step === 'studio' && (
         <div className="banana-editor-layout">
           {/* Left Filmstrip */}
@@ -1302,13 +585,15 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
                   <Button
                     size="small"
                     type="primary"
+                    aria-label="生成全部未出图页面"
                     icon={<PlayCircleOutlined />}
                     loading={taskRunning}
+                    disabled={!!busyAction || completedCount === pages.length}
                     onClick={() => void handleStartDeckGeneration(true)}
                   />
                 </Tooltip>
                 <Tooltip title="新增页面">
-                  <Button size="small" icon={<PlusOutlined />} onClick={() => void handleAddPage()} />
+                  <Button size="small" aria-label="新增页面" disabled={!!linkedProject || taskRunning} icon={<PlusOutlined />} onClick={() => void handleAddPage()} />
                 </Tooltip>
               </Space>
             </Space>
@@ -1366,16 +651,17 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
                         type="primary"
                         icon={<ReloadOutlined />}
                         loading={busyAction === `gen-${selectedPage.id}`}
+                        disabled={taskRunning || !!busyAction}
                         onClick={() => void handleGenerateSinglePage(selectedPage.id)}
                       >
-                        {selectedPage.image_url ? '重新生成本页' : '生成本页幻灯片'}
+                        {selectedPage.image_url ? '重新生成本页' : '生成本页'}
                       </Button>
                       <Button
                         icon={<PlayCircleOutlined />}
                         loading={taskRunning}
                         onClick={() => void handleStartDeckGeneration(false)}
                       >
-                        全部重新并发生成
+                        重新绘制全部页面
                       </Button>
                     </Space>
                     {selectedPage.image_url && (
@@ -1391,18 +677,18 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
                 </Card>
               </Space>
             ) : (
-              <Empty description="请先在左侧添加或选择页面" />
+              <Empty description="请先添加或选择页面" />
             )}
           </div>
 
-          {/* Right Vibe Inspector */}
+          {/* Current page tools */}
           <div className="banana-inspector-col">
             <Tabs
               size="small"
               items={[
                 {
                   key: 'vibe',
-                  label: 'Vibe 改图',
+                  label: '修改原图',
                   children: (
                     <Space orientation="vertical" size={12} style={{ width: '100%' }}>
                       <Segmented
@@ -1501,11 +787,11 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
                         block
                         size="large"
                         icon={<SendOutlined />}
-                        disabled={!selectedPage?.image_url}
+                        disabled={!selectedPage?.image_url || taskRunning || !!busyAction}
                         loading={busyAction === 'edit-page'}
                         onClick={() => void handleEditCurrentPage()}
                       >
-                        {editMode === 'erase' ? '执行智能擦除 (GPT-Image)' : '执行 Vibe 改图 (GPT-Image)'}
+                        {editMode === 'erase' ? '擦除选区' : '按要求重绘'}
                       </Button>
                     </Space>
                   ),
@@ -1542,13 +828,13 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
                         <Button
                           icon={<SaveOutlined />}
                           onClick={async () => {
-                            await handleInlinePagePatch(selectedPage.id, {
+                            const saved = await handleInlinePagePatch(selectedPage.id, {
                               title: draftPageTitle,
                               description_text: draftPageDesc,
                               visual_notes: draftPageVisual,
                               layout_notes: draftPageLayout,
                             });
-                            message.success('本页描述已保存');
+                            if (saved) message.success('本页描述已保存');
                           }}
                         >
                           仅保存

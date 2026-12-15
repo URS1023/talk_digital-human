@@ -1,7 +1,9 @@
 .banana-studio {
   max-width: 1440px;
   margin: 0 auto;
-  padding: 20px 24px 40px;
+  padding: 0 0 40px;
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -59,7 +61,7 @@
 
 .banana-preset-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(176px, 100%), 1fr));
   gap: 10px;
 }
 
@@ -87,6 +89,8 @@
 }
 
 .banana-preset-swatch {
+  display: block;
+  width: 100%;
   height: 44px;
   border-radius: 8px;
   position: relative;
@@ -116,105 +120,6 @@
   line-height: 1.35;
 }
 
-.banana-project-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 14px;
-}
-
-.banana-project-card {
-  border: 1px solid var(--lp-border);
-  background: var(--lp-surface);
-  border-radius: 12px;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  transition: border-color 0.16s ease, transform 0.16s ease;
-}
-
-.banana-project-card:hover {
-  border-color: var(--lp-border-strong);
-  transform: translateY(-2px);
-}
-
-.banana-project-cover {
-  aspect-ratio: 16 / 9;
-  background: var(--lp-elevated);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  cursor: pointer;
-}
-
-.banana-project-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.banana-project-body {
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.banana-project-title {
-  font-weight: 600;
-  font-size: 14px;
-  color: var(--lp-text);
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.banana-project-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--lp-secondary);
-}
-
-.banana-workspace-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  border-radius: 12px;
-  border: 1px solid var(--lp-border);
-  background: var(--lp-surface);
-}
-
-.banana-step-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.banana-step-pill {
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--lp-border);
-  background: var(--lp-elevated);
-  color: var(--lp-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.banana-step-pill.is-active {
-  background: var(--lp-primary);
-  color: var(--lp-on-primary);
-  border-color: var(--lp-primary);
-}
-
 .banana-vibe-bar {
   display: flex;
   gap: 10px;
@@ -226,7 +131,7 @@
 
 .banana-outline-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -265,7 +170,7 @@
 
 @media (max-width: 820px) {
   .banana-editor-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -573,4 +478,30 @@
   object-fit: contain;
   border-radius: 6px;
   box-shadow: 0 12px 48px rgba(0, 0, 0, 0.7);
+}
+
+.banana-studio :where(.banana-title-group, .banana-title-group > div, .ant-space-item, .banana-page-card,
+  .banana-editor-layout > div, .banana-canvas-shell, .banana-page-card-head) { min-width: 0; max-width: 100%; }
+.banana-studio :where(h1, strong, .ant-tag) { overflow-wrap: anywhere; white-space: normal; }
+.banana-studio .banana-page-card-head { flex-wrap: wrap; }
+.banana-studio .ant-space-vertical { max-width: 100%; }
+.banana-studio .ant-tabs { min-width: 0; }
+.banana-studio .ant-alert { flex-wrap: wrap; gap: 8px; }
+.banana-studio .ant-alert-content { min-width: min(220px, 100%); }
+.banana-studio .ant-alert-action { margin: 0; }
+@media (max-width: 820px) {
+  .banana-studio .banana-filmstrip {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 116px), 1fr));
+    max-height: 224px;
+  }
+  .banana-filmstrip > .ant-space { grid-column: 1 / -1; }
+  .banana-thumb-item { min-width: 0; }
+  .banana-studio .banana-thumb-preview, .banana-studio .banana-thumb-foot { width: 100%; }
+  .banana-studio .banana-vibe-bar { flex-wrap: wrap; }
+  .banana-studio .ant-space-horizontal { flex-wrap: wrap; }
+  .banana-studio .ant-card-body { padding: 12px; }
+  .banana-studio .ant-input-group-addon { padding-inline: 6px; }
+  .banana-studio .ant-segmented-item-label { white-space: normal; line-height: 1.5; }
+  .banana-studio .banana-chip { white-space: normal; text-align: left; }
 }

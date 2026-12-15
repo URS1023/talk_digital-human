@@ -163,7 +163,7 @@ export function MaskCanvas({
         ) : (
           <div className="banana-canvas-placeholder">
             <p className="banana-canvas-placeholder-title">{title || '尚未生成图片'}</p>
-            <p className="banana-canvas-placeholder-sub">点击「生成本页」或「一键并发生成全部」由 GPT-Image 直接渲染整页幻灯片</p>
+            <p className="banana-canvas-placeholder-sub">选择「生成本页」绘制这一页，也可以批量绘制尚未完成的页面。</p>
           </div>
         )}
       </div>
