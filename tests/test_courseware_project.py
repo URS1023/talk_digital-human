@@ -63,11 +63,13 @@ def test_import_edit_and_reopen(owner, monkeypatch):
     pid = links["project_id"]
     assert links["studio_url"] == links["edit_url"] == f"/projects/{pid}/edit"
     assert links["video_url"] == f"/video-studio?source=landppt&project={pid}"
-    studio = client.get(links["edit_url"])
+    editor = client.get(links["edit_url"])
+    assert editor.status_code == 200 and '"page": "slides-editor"' in editor.text
+    studio = client.get(f"/projects/{pid}/studio")
     assert studio.status_code == 200 and '"page": "courseware-studio"' in studio.text
     legacy = client.get(links["edit_url"] + "?workspace=studio&slide=second")
     assert str(legacy.url).endswith(f"/projects/{pid}/edit?slide=second")
-    assert '"page": "courseware-studio"' in legacy.text
+    assert '"page": "slides-editor"' in legacy.text
     for mode in ("design", "export"):
         url = f"/projects/{pid}/page-tools?tool={mode}&slide=second"
         assert str(client.get(url).url).endswith(f"/projects/{pid}/edit?slide=second")
