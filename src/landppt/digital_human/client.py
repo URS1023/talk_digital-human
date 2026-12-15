@@ -159,22 +159,27 @@ def filter_library_items(
     """Expose shared built-in/cloud library items plus this user's own uploads."""
     rows = studio.get_json(kind)
     if not isinstance(rows, list):
-        return []
-    if kind == "avatars":
-        return [
-            dict(
-                pick_fields(row, ("id", "name", "gender", "media_type", "default_voice_id", "description")),
-                green_screen="绿幕" in str(row.get("name") or ""),
-            )
-            for row in rows
-            if row.get("source_type") in {"builtin", "cloud_download"} or row.get("id") in owned_ids
-        ]
-    return [
-        pick_fields(row, ("id", "name", "gender", "language", "duration_sec", "tts_provider", "ref_text"))
-        for row in rows
-        if (
-            row.get("tts_provider") == "qwen3_tts_local"
-            and (row.get("source_type") == "system_clone" or row.get("id") in owned_ids)
-        )
-        or (row.get("tts_provider") == MIMO_PROVIDER and row.get("source_type") == "api_preset")
-    ]
+        raise DigitalHumanError(502, "invalid_remote_library", "算力节点返回的素材列表格式无效，本地素材不受影响。")
+    items = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        item_id = row.get("id")
+        owned = isinstance(item_id, str) and item_id in owned_ids
+        source = row.get("source_type")
+        if kind == "avatars":
+            if not owned and source not in ("builtin", "cloud_download"):
+                continue
+            item = pick_fields(row, ("id", "name", "gender", "media_type", "default_voice_id", "description"))
+            green = row.get("green_screen")
+            item["green_screen"] = green if isinstance(green, bool) else "绿幕" in str(row.get("name") or "")
+        else:
+            provider = row.get("tts_provider")
+            if not (
+                (provider == "qwen3_tts_local" and (source == "system_clone" or owned))
+                or (provider == MIMO_PROVIDER and source == "api_preset")
+            ):
+                continue
+            item = pick_fields(row, ("id", "name", "gender", "language", "duration_sec", "tts_provider", "ref_text"))
+        items.append(item)
+    return items

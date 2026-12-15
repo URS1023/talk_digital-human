@@ -3,7 +3,9 @@
 import io
 import subprocess
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
+from threading import Barrier
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -279,3 +281,112 @@ def test_admin_media_links_work_even_after_personal_hide(local):
         user.is_admin = False
         assert client.get("http://testserver" + preview).status_code == 403
         user.is_admin = True
+
+
+def test_remote_sync_skips_malformed_and_private_rows_and_preserves_explicit_green(local, monkeypatch):
+    client, user, sessions = local
+    user.is_admin = True
+    node = Mock(base_url="https://node.invalid")
+    data = {"health": {"status": "ok"}, "voices": [
+        None, {"id": [], "tts_provider": "qwen3_tts_local", "source_type": "cloned"},
+        {"id": "voice", "source_type": "system_clone", "tts_provider": "qwen3_tts_local", "name": "讲解"},
+    ], "avatars": [
+        42, {"id": {}, "source_type": []}, {"id": "unknown", "source_type": {"type": "builtin"}},
+        {"id": "broken", "source_type": "builtin", "gender": ["invalid"]},
+        {"id": "other", "source_type": "uploaded"},
+        {"id": "legacy-private", "source_type": "builtin"},
+        {"id": "red", "source_type": "builtin", "name": "原绿幕讲师", "green_screen": False},
+        {"id": "green", "source_type": "cloud_download", "name": "人像", "green_screen": True,
+         "default_voice_id": "voice"},
+    ]}
+    node.get_json.side_effect = data.__getitem__
+    downloads = []
+
+    def download(path):
+        downloads.append(path)
+        voice = path.endswith("/audio")
+        return SimpleNamespace(content=_audio() if voice else _png(),
+                               headers={"content-type": "audio/wav" if voice else "image/png"})
+
+    node.request.side_effect = download
+    monkeypatch.setattr(service, "AvatarStudioClient", lambda: nullcontext(node))
+    with sessions() as db:
+        db.add(DigitalHumanAsset(user_id=8, kind="avatars", asset_id="legacy-private"))
+        db.commit()
+    summary = client.post("library/sync").json()
+    assert summary == {"success": True, "imported": 3, "skipped": 1, "failed": 1}
+    assert downloads == ["voices/voice/audio", "avatars/red/preview", "avatars/green/preview"]
+    rows = {item["id"]: item for item in client.get("admin/library/avatars").json()["items"]}
+    assert set(rows) == {"red", "green"}
+    assert rows["red"]["green_screen"] is False and rows["green"]["green_screen"] is True
+    assert rows["green"]["default_voice_id"] == "voice"
+    assert client.get("avatars/legacy-private/preview").status_code == 404
+    data["voices"] = {"error": "unavailable"}
+    result = client.post("library/sync")
+    assert result.status_code == 502 and "列表" in result.json()["detail"]
+    assert client.get("voices/voice/preview").content == _audio()
+
+
+def test_parallel_sync_downloads_a_public_asset_once_and_keeps_local_edits(local):
+    client, user, _ = local
+    user.is_admin = True
+    gate = Barrier(2, timeout=10)
+    node = Mock(base_url="https://node.invalid")
+
+    def get_json(kind):
+        if kind == "voices":
+            return []
+        gate.wait()
+        return [{"id": "shared", "name": "原稿", "source_type": "builtin", "media_type": "image"}]
+
+    node.get_json.side_effect = get_json
+    node.request.return_value = SimpleNamespace(content=_png(), headers={"content-type": "image/png"})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = list(pool.map(lambda uid: library.pull(node, uid, include_public=True), [3, 4]))
+    assert sorted([first, second], key=lambda data: data["imported"]) == [
+        {"imported": 0, "skipped": 1, "failed": 0}, {"imported": 1, "skipped": 0, "failed": 0},
+    ]
+    node.request.assert_called_once_with("avatars/shared/preview")
+    assert len(list((library.library_root() / "avatars").iterdir())) == 1
+    assert client.patch("admin/library/avatars/shared", json={"name": "本地版本"}).status_code == 200
+    node.get_json.side_effect = lambda kind: [] if kind == "voices" else [{"id": "shared", "source_type": "builtin"}]
+    assert library.pull(node, 3, include_public=True)["skipped"] == 1
+    assert client.get("avatars").json()["items"][0]["name"] == "本地版本"
+    assert node.request.call_count == 1
+
+
+def test_sync_does_not_republish_an_uploaded_private_remote_id(local):
+    client, user, _ = local
+    avatar = _upload(client, "avatars")
+    node = Mock(base_url="https://node.invalid")
+    node.request.return_value = Mock(json=lambda: {"id": "private-remote"})
+    assert library.push(node, user.id, "avatars", avatar)["id"] == "private-remote"
+    node.request.reset_mock()
+    node.get_json.side_effect = lambda kind: [] if kind == "voices" else [
+        {"id": "private-remote", "source_type": "cloud_download"},
+    ]
+    user.id, user.is_admin = 8, True
+    assert library.pull(node, user.id, include_public=True) == {"imported": 0, "skipped": 1, "failed": 0}
+    node.request.assert_not_called()
+    assert client.get("admin/library/avatars").json()["items"] == []
+    assert client.get("avatars").json()["items"] == []
+
+
+def test_sync_handles_another_worker_committing_during_download(local):
+    client, user, _ = local
+    user.is_admin = True
+    node = Mock(base_url="https://node.invalid")
+    meta = {"id": "shared", "source_type": "builtin", "name": "已存在"}
+    node.get_json.side_effect = lambda kind: [meta] if kind == "avatars" else []
+
+    def concurrent_import(path):
+        assert path == "avatars/shared/preview"
+        library.store(user_id=None, kind="avatars", name="另一进程已保存", filename="source.png",
+                      raw=_png(), authorized=True, remote=meta, node_hash=library._node_hash(node))
+        return SimpleNamespace(content=_png(), headers={"content-type": "image/png"})
+
+    node.request.side_effect = concurrent_import
+    assert library.pull(node, user.id, include_public=True) == {"imported": 0, "skipped": 1, "failed": 0}
+    assert len(list((library.library_root() / "avatars").iterdir())) == 1
+    assert client.get("admin/library/avatars").json()["items"][0]["name"] == "另一进程已保存"
+    assert client.get("admin/library/avatars/shared/preview").content == _png()

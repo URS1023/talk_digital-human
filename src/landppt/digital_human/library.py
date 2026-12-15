@@ -11,10 +11,11 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from threading import RLock
+from threading import Lock, RLock
 
 from PIL import Image
 from sqlalchemy import or_, select, update
+from sqlalchemy.exc import IntegrityError
 
 from ..database.database import SessionLocal
 from .client import SAFE_ID, DigitalHumanError, filter_library_items
@@ -33,6 +34,8 @@ _MIME_SUFFIX = {
 }
 # Prevent concurrent synthesis requests within this worker from pushing the same sample twice.
 _SYNC_LOCK = RLock()
+# Bound the lock pool even when a node advertises a large or ever-changing catalogue.
+_PULL_LOCKS = tuple(Lock() for _ in range(32))
 
 
 def library_root() -> Path:
@@ -353,6 +356,9 @@ def push(studio, user_id, kind, item_id):
 
 def _download_one(studio, kind, meta, owner):
     remote_id = meta["id"]
+    for key in ("name", "gender", "description", "ref_text", "default_voice_id", "language", "media_type"):
+        if meta.get(key) is not None and not isinstance(meta[key], str):
+            raise ValueError("invalid media metadata")
     endpoint = "audio" if kind == "voices" else ("video" if meta.get("media_type") == "video" else "preview")
     response = studio.request(f"{kind}/{remote_id}/{endpoint}")
     mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -371,6 +377,37 @@ def _download_one(studio, kind, meta, owner):
           remote=meta, node_hash=_node_hash(studio))
 
 
+def _pull_one(studio, kind, meta, owner):
+    """Serialize imports of the same local ID without blocking local edits or inference."""
+    remote_id = meta["id"]
+    model = _MODELS[kind]
+    with _PULL_LOCKS[hash((kind, remote_id)) % len(_PULL_LOCKS)]:
+        with SessionLocal() as db:
+            if db.get(model, remote_id) is not None:
+                # Keep local edits and tombstones, even when the source node changes.
+                return "skipped"
+            if owner is None:
+                legacy = select(DigitalHumanAsset.id).filter_by(kind=kind, asset_id=remote_id)
+                private = select(model.id).where(
+                    model.owner_user_id.is_not(None), model.remote_asset_id == remote_id,
+                    model.remote_node_hash == _node_hash(studio),
+                )
+                if db.scalar(legacy.limit(1)) is not None or db.scalar(private.limit(1)) is not None:
+                    return "skipped"
+        try:
+            _download_one(studio, kind, meta, owner)
+        except IntegrityError:
+            # Another application worker may have committed while we were downloading.
+            # store() has already removed only this attempt's temporary media files.
+            with SessionLocal() as db:
+                if db.get(model, remote_id) is not None:
+                    return "skipped"
+            raise
+        except (DigitalHumanError, OSError, ValueError):
+            return "failed"
+        return "imported"
+
+
 def pull(studio, user_id, *, include_public):
     """Cache remote presets and legacy personal uploads, never another user's private media."""
     counts = {"imported": 0, "skipped": 0, "failed": 0}
@@ -386,15 +423,5 @@ def pull(studio, user_id, *, include_public):
             if owner is None and not include_public:
                 counts["skipped"] += 1
                 continue
-            with SessionLocal() as db:
-                if db.get(_MODELS[kind], remote_id) is not None:
-                    # Do not resurrect an explicit deletion or overwrite local admin edits.
-                    counts["skipped"] += 1
-                    continue
-            try:
-                _download_one(studio, kind, meta, owner)
-            except (DigitalHumanError, OSError, ValueError):
-                counts["failed"] += 1
-            else:
-                counts["imported"] += 1
+            counts[_pull_one(studio, kind, meta, owner)] += 1
     return counts
