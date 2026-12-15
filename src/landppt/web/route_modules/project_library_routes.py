@@ -4,14 +4,41 @@
 
 from __future__ import annotations
 
+from urllib.parse import urlencode
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ...auth.middleware import get_current_user_required
 from ...database.models import User
-from .support import logger, ppt_service, templates
+from .support import _apply_no_store_headers, logger, ppt_service, templates
 
 router = APIRouter()
+
+_TOOLS = {
+    "/presenters": ("presenters", "数字人与声音"),
+    "/resources": ("resources", "设计与资料"),
+    "/template-packages": ("template-packages", "模板包"),
+    "/project-sources": ("project-sources", "项目资料"),
+    "/exports": ("exports", "导出文件"),
+}
+
+
+@router.get("/presenters", response_class=HTMLResponse)
+@router.get("/resources", response_class=HTMLResponse)
+@router.get("/template-packages", response_class=HTMLResponse)
+@router.get("/project-sources", response_class=HTMLResponse)
+@router.get("/exports", response_class=HTMLResponse)
+async def tool_page(request: Request, user: User = Depends(get_current_user_required)):
+    page, title = _TOOLS[request.url.path]
+    return _apply_no_store_headers(templates.TemplateResponse(
+        request, "pages/project/tools.html", {"user": user, "tool_page": page, "tool_title": title},
+    ))
+
+
+def _legacy_tab(request: Request, target: str):
+    query = urlencode([(k, v) for k, v in request.query_params.multi_items() if k != "tab"])
+    return RedirectResponse(target + ("?" + query if query else ""), status_code=307)
 
 
 @router.get("/global-master-templates", response_class=HTMLResponse)
@@ -20,6 +47,8 @@ async def global_master_templates_page(
     user: User = Depends(get_current_user_required),
 ):
     """全局母版模板管理页。"""
+    if request.query_params.get("tab") == "packages":
+        return _legacy_tab(request, "/template-packages")
     try:
         return templates.TemplateResponse(
             "pages/template/global_master_templates.html",
@@ -36,6 +65,9 @@ async def image_gallery_page(
     user: User = Depends(get_current_user_required),
 ):
     """本地图床管理页。"""
+    legacy = {"sources": "/project-sources", "exports": "/exports"}.get(request.query_params.get("tab"))
+    if legacy:
+        return _legacy_tab(request, legacy)
     try:
         return templates.TemplateResponse(
             "pages/image/image_gallery.html",

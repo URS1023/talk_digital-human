@@ -385,7 +385,7 @@ async def run_project_agent(task):
                 base = f"/projects/{quote(project_id, safe='')}"
                 targets = {
                     "planning": f"{base}/todo",
-                    "sources": f"/image-gallery?tab=sources&project={quote(project_id, safe='')}",
+                    "sources": f"/project-sources?project={quote(project_id, safe='')}",
                 }
                 if pages:
                     targets.update(editor=f"{base}/edit", preview=f"{base}/fullscreen")

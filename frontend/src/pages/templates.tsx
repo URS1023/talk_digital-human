@@ -64,10 +64,11 @@ export default function Templates({ data }: { data: ApiData }) {
     <div className="page-heading"><div><h1>{selecting ? '选择 PPT 模板' : '模板管理'}</h1>{selecting && data.projectTopic && <p>{data.projectTopic}</p>}</div><Button href={selecting ? `/projects/${encodeURIComponent(data.projectId || '')}` : 'https://landppt-template.52yyds.top/'} target={selecting ? undefined : '_blank'} rel={selecting ? undefined : 'noopener noreferrer'}>{selecting ? '返回项目' : '模板广场'}</Button></div>
     {data.packageNotice && <Alert type="warning" title={data.packageNotice} className="page-error" />}
     {error && <Alert type="error" title={error} className="page-error" />}
+    {!selecting ? <RegularTemplates selecting={false} isAdmin={!!data.user?.is_admin} busy={busy} selected={selected} onSelect={setSelected} onStart={start} /> :
     <Tabs activeKey={tab} onChange={changeTab} size="small" items={[
       { key: 'regular', label: selecting ? '自由设计' : '普通模板', disabled: busy, children: <RegularTemplates selecting={selecting} isAdmin={!!data.user?.is_admin} busy={busy} selected={selected} onSelect={setSelected} onStart={start} /> },
       { key: 'packages', label: selecting ? '快速模式 · 模板包' : '模板包', disabled: busy, children: <Suspense fallback={<p role="status"><Spin size="small" /> 正在加载模板包…</p>}><TemplatePackages selecting={selecting} preferred={Number(data.packagePreference?.version_id || 0)} busy={busy} onSelect={(pkg, options) => start(undefined, pkg, options)} /></Suspense> },
-    ]} />
+    ]} />}
     {selecting && tab === 'regular' && <div className="template-selection-bar"><strong aria-live="polite">{selected ? selected.template_name : '尚未选择模板'}</strong><Space wrap><Button disabled={busy} onClick={() => start()}>使用默认模板</Button><Button type="primary" aria-label="开始生成 PPT" loading={busy} disabled={!selected} onClick={() => start(selected)}>开始生成</Button></Space></div>}
   </div>;
 }

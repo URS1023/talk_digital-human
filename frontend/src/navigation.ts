@@ -4,7 +4,27 @@ import type { ApiData } from './api';
 export const sectionPaths: Record<string, string> = {
   '/home': 'home', '/dashboard': 'dashboard', '/projects': 'projects',
   '/create': 'create-project', '/scenarios': 'create-project',
-  '/global-master-templates': 'templates', '/image-gallery': 'image-gallery', '/banana-slides': 'banana-slides', '/eduslide': 'eduslide', '/digital-human': 'digital-human', '/distribution': 'distribution', '/ai-config': 'settings',
+  '/global-master-templates': 'templates', '/image-gallery': 'image-gallery', '/banana-slides': 'banana-slides', '/eduslide': 'eduslide', '/distribution': 'distribution', '/ai-config': 'settings',
+  '/presenters': 'presenters', '/resources': 'resources', '/template-packages': 'template-packages',
+  '/project-sources': 'project-sources', '/exports': 'exports',
+  '/avatars': 'avatars',
+  '/voices': 'voices',
+  '/video-studio': 'video-studio',
+  '/my-customizations': 'my-customizations',
+  '/library/all': 'library-all',
+  '/library/courseware': 'library-courseware',
+  '/library/images': 'library-images',
+  '/library/imports': 'library-imports',
+  '/library/lessons': 'library-lessons',
+  '/library/favorites': 'library-favorites',
+  '/library/videos': 'library-videos',
+  '/library/textbooks': 'library-textbooks',
+  '/admin/model-center': 'model-center',
+  '/eduslide/jobs': 'textbook-jobs',
+  '/create/topic': 'create-project',
+  '/create/document': 'create-project',
+  '/create/image2k': 'create-project',
+  '/create/pptx': 'create-project',
   '/auth/profile': 'profile', '/credits': 'credits', '/research': 'research',
   '/image-generation-test': 'image-generation', '/sponsors': 'sponsor-thanks',
   '/admin': 'admin-users', '/admin/users': 'admin-users', '/admin/smtp': 'admin-settings',
@@ -109,22 +129,9 @@ export function useSectionNavigation(initial: ApiData, loaders: SectionLoaders) 
     document.addEventListener('pointerover', warm);
     document.addEventListener('focusin', warm);
     window.addEventListener('popstate', back);
-    // Warm code only, one module at a time when idle; leave API calls to page mount.
-    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-    const queue = [...new Set([...Object.values(sectionPaths), 'project-detail'])].filter(page => page !== initial.page && (initial.user?.is_admin || !page.startsWith('admin-')));
-    let timer: number | undefined;
-    let idle: number | undefined;
-    const warmNext = () => {
-      if (disposed || document.hidden) return;
-      if (active.current) { schedule(); return; }
-      const page = queue.shift();
-      if (page) void loaders[page]().catch(() => {}).finally(schedule);
-    };
-    function schedule() { if (!disposed && queue.length) timer = window.setTimeout(() => { if (typeof window.requestIdleCallback === 'function') idle = window.requestIdleCallback(warmNext); else warmNext(); }, 1000); }
-    if (!connection?.saveData && !connection?.effectiveType?.includes('2g')) schedule();
+    // Load a page only on intent. A long-lived session must not pull every workspace bundle.
     return () => {
-      disposed = true; active.current?.abort(); window.clearTimeout(timer);
-      if (idle !== undefined) window.cancelIdleCallback(idle);
+      disposed = true; active.current?.abort();
       document.removeEventListener('click', click);
       document.removeEventListener('landppt:navigate', requested);
       document.removeEventListener('pointerover', warm);

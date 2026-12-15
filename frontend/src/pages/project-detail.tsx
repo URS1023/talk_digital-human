@@ -165,8 +165,8 @@ export default function ProjectDetail({ data }: { data: ApiData }) {
       {project.status === 'in_progress' && data.board && <Button type="primary" icon={<UnorderedListOutlined aria-hidden />} href={`${base}/todo`}>查看 TODO 看板</Button>}
       {project.status === 'completed' && project.hasSlides && <><Button type="primary" icon={<EyeOutlined aria-hidden />} href={`${base}/fullscreen`} target="_blank" rel="noopener">预览 PPT</Button><Tooltip title="打开编辑器"><Button href={`${base}/edit`} aria-label="打开编辑器" icon={<EditOutlined aria-hidden />} /></Tooltip></>}
       <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [
-        { key: 'files', label: <a href={`/image-gallery?tab=exports&project=${encodeURIComponent(project.project_id)}`}>查看导出文件</a>, icon: <DownloadOutlined aria-hidden /> },
-        { key: 'sources', label: <a href={`/image-gallery?tab=sources&project=${encodeURIComponent(project.project_id)}`}>查看项目资料</a>, icon: <FileTextOutlined aria-hidden /> },
+        { key: 'files', label: <a href={`/exports?project=${encodeURIComponent(project.project_id)}`}>查看导出文件</a>, icon: <DownloadOutlined aria-hidden /> },
+        { key: 'sources', label: <a href={`/project-sources?project=${encodeURIComponent(project.project_id)}`}>查看项目资料</a>, icon: <FileTextOutlined aria-hidden /> },
         { key: 'archive', label: '归档项目', icon: <InboxOutlined aria-hidden /> }, { key: 'copy', label: '复制项目', icon: <CopyOutlined aria-hidden /> },
         { type: 'divider' }, { key: 'delete', label: '删除项目', icon: <DeleteOutlined aria-hidden />, danger: true },
       ], onClick: ({ key }) => {

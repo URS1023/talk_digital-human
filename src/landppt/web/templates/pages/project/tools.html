@@ -1,0 +1,5 @@
+{% extends "antd_base.html" %}
+{% block title %}{{ tool_title }} · 云智课件{% endblock %}
+{% block page_data %}
+"page": {{ tool_page | tojson }}
+{% endblock %}

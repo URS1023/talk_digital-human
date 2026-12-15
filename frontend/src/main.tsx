@@ -17,7 +17,25 @@ const sectionLoaders: SectionLoaders = {
   'image-gallery': () => import('./pages/image-gallery'), templates: () => import('./pages/templates'),
   'banana-slides': () => import('./pages/banana-slides'),
   eduslide: () => import('./pages/eduslide'),
-  'digital-human': () => import('./pages/digital-human'),
+  'avatars': () => import('./pages/avatars'),
+  'voices': () => import('./pages/voices'),
+  'video-studio': () => import('./pages/video-studio'),
+  'my-customizations': () => import('./pages/my-customizations'),
+  'model-center': () => import('./pages/model-center'),
+  resources: () => import('./pages/tool-directory'),
+  presenters: () => import('./pages/tool-directory'),
+  'template-packages': () => import('./pages/package-library'),
+  'project-sources': () => import('./pages/project-sources'),
+  exports: () => import('./pages/exports'),
+  'textbook-jobs': () => import('./pages/textbook-jobs'),
+  'library-all': () => import('./pages/library/all'),
+  'library-courseware': () => import('./pages/library/courseware'),
+  'library-images': () => import('./pages/library/images'),
+  'library-imports': () => import('./pages/library/imports'),
+  'library-lessons': () => import('./pages/library/lessons'),
+  'library-favorites': () => import('./pages/library/favorites'),
+  'library-videos': () => import('./pages/library/videos'),
+  'library-textbooks': () => import('./pages/library/textbooks'),
   distribution: () => import('./pages/distribution'),
   'create-project': () => import('./pages/create-project'), home: () => import('./pages/home'),
   'project-detail': () => import('./pages/project-detail'), profile: () => import('./pages/profile'), credits: () => import('./pages/credits'),
@@ -26,36 +44,17 @@ const sectionLoaders: SectionLoaders = {
   'admin-credits': () => import('./pages/admin-credits'), 'admin-community': () => import('./pages/admin-community'),
   'admin-ai-providers': () => import('./pages/admin-ai-providers'),
 };
-const Dashboard = lazy(sectionLoaders.dashboard);
-const Settings = lazy(sectionLoaders.settings);
-const Projects = lazy(sectionLoaders.projects);
-const ProjectDetail = lazy(sectionLoaders['project-detail']);
-const Profile = lazy(sectionLoaders.profile);
-const Credits = lazy(sectionLoaders.credits);
-const Auth = lazy(() => import('./pages/auth'));
-const AdminSettings = lazy(sectionLoaders['admin-settings']);
-const AdminUsers = lazy(sectionLoaders['admin-users']);
-const AdminCredits = lazy(sectionLoaders['admin-credits']);
-const AdminCommunity = lazy(sectionLoaders['admin-community']);
-const AdminAIProviders = lazy(sectionLoaders['admin-ai-providers']);
-const SponsorThanks = lazy(sectionLoaders['sponsor-thanks']);
-const ImageGallery = lazy(sectionLoaders['image-gallery']);
-const BananaSlides = lazy(sectionLoaders['banana-slides']);
-const EduSlide = lazy(sectionLoaders.eduslide);
-const DigitalHuman = lazy(sectionLoaders['digital-human']);
-const Distribution = lazy(sectionLoaders.distribution);
-const ImageGeneration = lazy(sectionLoaders['image-generation']);
-const Templates = lazy(sectionLoaders.templates);
-const CreateProject = lazy(sectionLoaders['create-project']);
-const Research = lazy(sectionLoaders.research);
-const Home = lazy(sectionLoaders.home);
-const GeneratorChrome = lazy(() => import('./pages/generator-chrome'));
-const Presentation = lazy(() => import('./pages/presentation'));
-const Todo = lazy(() => import('./pages/todo'));
-const CoursewareStudio = lazy(() => import('./pages/courseware-studio'));
-const SlidesEditor = lazy(() => import('./pages/slides-editor'));
-const ErrorPage = lazy(() => import('./pages/error'));
-const pages = { 'courseware-studio': CoursewareStudio, dashboard: Dashboard, settings: Settings, projects: Projects, 'project-detail': ProjectDetail, profile: Profile, credits: Credits, auth: Auth, 'admin-settings': AdminSettings, 'admin-users': AdminUsers, 'admin-credits': AdminCredits, 'admin-community': AdminCommunity, 'admin-ai-providers': AdminAIProviders, 'sponsor-thanks': SponsorThanks, 'image-gallery': ImageGallery, 'image-generation': ImageGeneration, 'banana-slides': BananaSlides, eduslide: EduSlide, 'digital-human': DigitalHuman, distribution: Distribution, templates: Templates, 'template-selection': Templates, 'create-project': CreateProject, research: Research };
+const pages = Object.fromEntries(Object.entries({
+  ...sectionLoaders,
+  'template-selection': sectionLoaders.templates,
+  'courseware-studio': () => import('./pages/courseware-studio'),
+  auth: () => import('./pages/auth'),
+  'generator-workspace': () => import('./pages/generator-chrome'),
+  presentation: () => import('./pages/presentation'),
+  todo: () => import('./pages/todo'),
+  'slides-editor': () => import('./pages/slides-editor'),
+  error: () => import('./pages/error'),
+} satisfies SectionLoaders).map(([key, loader]) => [key, lazy(loader as SectionLoaders[string])]));
 
 class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -70,7 +69,7 @@ function LandPPT({ initial }: { initial: ShellData & Record<string, any> }) {
   const { view, pending } = useSectionNavigation(initial, sectionLoaders);
   const data = view.data as typeof initial;
   const page = useMemo(() => {
-    const Page = view.Page || (data.page === 'error' ? ErrorPage : data.page === 'slides-editor' ? SlidesEditor : data.page === 'home' ? Home : data.page === 'generator-workspace' ? GeneratorChrome : data.page === 'presentation' ? Presentation : data.page === 'todo' ? Todo : pages[data.page as keyof typeof pages]);
+    const Page = view.Page || pages[data.page];
     return <PageBoundary key={view.key}><Suspense fallback={data.page === 'slides-editor' ? <EditorStartup /> : <div className="page-loading page-placeholder" role="status" aria-label="正在打开页面"><span /><span /><span /></div>}>
       {Page ? <Page data={data} /> : <Result status="404" title="页面不存在" extra={<Button href="/dashboard">返回首页</Button>} />}
     </Suspense></PageBoundary>;

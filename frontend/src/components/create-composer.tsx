@@ -163,7 +163,7 @@ function ComposerForm({ data, compact }: { data: ApiData; compact: boolean }) {
   }
   const packageField = fast && <div className="create-package-field">
     <Form.Item name="package_version_id" label="已发布模板包"><Select aria-label="已发布模板包" disabled={pending || packageLoading || !!packageError} loading={packageLoading} placeholder="请选择模板包" options={packages.map(item => ({ value: String(item.id), label: `${item.template_name} · v${item.version}` }))} /></Form.Item>
-    <Space wrap><Button disabled={pending || packageLoading} onClick={() => setPickingTemplate(true)}>浏览模板包</Button><Button size="small" icon={<ReloadOutlined aria-hidden />} loading={packageLoading} disabled={pending} onClick={() => setRefresh(value => value + 1)}>刷新模板包</Button><a href="/global-master-templates?tab=packages" target="_blank" rel="noopener">管理模板包</a></Space>
+    <Space wrap><Button disabled={pending || packageLoading} onClick={() => setPickingTemplate(true)}>浏览模板包</Button><Button size="small" icon={<ReloadOutlined aria-hidden />} loading={packageLoading} disabled={pending} onClick={() => setRefresh(value => value + 1)}>刷新模板包</Button><a href="/template-packages" target="_blank" rel="noopener">管理模板包</a></Space>
     {packageError ? <Alert className="page-error" type="error" title={packageError} /> : !packageLoading && !packages.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无已发布模板包" /> : <p className="subtle">参考模板包规划大纲，使用 SVG 绘制。</p>}
   </div>;
   const advanced = <div id="creationAdvanced" className={compact ? 'composer-advanced' : undefined} hidden={!expanded}

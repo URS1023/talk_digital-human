@@ -156,9 +156,9 @@ export function EditorDocumentSidebar({ projectId, pages, current, selected, dia
   }}>
     <header className="workspace-files-heading"><strong>项目文件</strong>
       <nav className="workspace-file-folders" aria-label="项目文件夹">
-        <Tooltip title="来源资料"><a aria-label="来源资料" href={`/image-gallery?tab=sources&project=${encodeURIComponent(projectId)}`}><FolderOutlined aria-hidden /></a></Tooltip>
+        <Tooltip title="来源资料"><a aria-label="来源资料" href={`/project-sources?project=${encodeURIComponent(projectId)}`}><FolderOutlined aria-hidden /></a></Tooltip>
         <Tooltip title="大纲与章节"><button aria-label="大纲与章节" type="button" onClick={() => { switchPanel('contents'); onNavigate?.(); }}><FileTextOutlined aria-hidden /></button></Tooltip>
-        <Tooltip title="导出文件"><a aria-label="导出文件" href={`/image-gallery?tab=exports&project=${encodeURIComponent(projectId)}`}><DownloadOutlined aria-hidden /></a></Tooltip>
+        <Tooltip title="导出文件"><a aria-label="导出文件" href={`/exports?project=${encodeURIComponent(projectId)}`}><DownloadOutlined aria-hidden /></a></Tooltip>
         <Tooltip title="在当前页后新建幻灯片"><button aria-label="新建幻灯片" type="button" onClick={() => bridge.call('insertNewSlide')}><PlusOutlined aria-hidden /></button></Tooltip>
       </nav>
     </header>
