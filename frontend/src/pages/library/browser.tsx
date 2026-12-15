@@ -139,8 +139,15 @@ export default function LibraryBrowser({
   useEffect(() => {
     const controller = new AbortController();
     let timer: number | undefined;
+    let pending = false;
+    // Keep refreshing known running jobs after a transient error, including
+    // when the first request after returning to this tab fails.
+    let running = library?.items.some(row => row.status === 'in_progress') ?? false;
     const params = new URLSearchParams({ ...filters, tab: entry.filter, page: String(filters.page), page_size: String(pageSize) });
     async function load() {
+      if (pending || controller.signal.aborted || document.hidden) return;
+      window.clearTimeout(timer);
+      pending = true;
       try {
         const response = await request('/api/workspace/assets?' + params, 'GET', undefined, controller.signal) as Library;
         if (!Array.isArray(response.items)) throw new Error('作品库暂时不可用');
@@ -159,14 +166,21 @@ export default function LibraryBrowser({
           else current.searchParams.delete('page');
           history.replaceState(history.state, '', current);
         }
-        if (response.items.some(row => row.status === 'in_progress')) {
-          timer = window.setTimeout(() => { if (!document.hidden) void load(); }, 15000);
-        }
+        running = response.items.some(row => row.status === 'in_progress');
       } catch (error) {
         if (!controller.signal.aborted) setFailure((error as Error).message);
-      } finally { if (!controller.signal.aborted) setLoading(false); }
+      } finally {
+        pending = false;
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          if (running && !document.hidden) timer = window.setTimeout(load, 15000);
+        }
+      }
     }
-    function visible() { if (!document.hidden) refresh(); }
+    function visible() {
+      if (document.hidden) window.clearTimeout(timer);
+      else void load();
+    }
     document.addEventListener('visibilitychange', visible);
     void load();
     return () => { controller.abort(); window.clearTimeout(timer); document.removeEventListener('visibilitychange', visible); };

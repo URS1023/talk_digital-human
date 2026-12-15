@@ -3,8 +3,12 @@
 import json
 import re
 from datetime import datetime
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from playwright.sync_api import expect
+
+from test_library_pages_ui import asset, response
 
 from test_app_ui import browser, detail_project, ui_page  # noqa: F401
 
@@ -243,51 +247,43 @@ def test_library_does_not_turn_missing_progress_into_zero(
         assert "0%" in status.inner_text()
 
 
-def test_library_updates_progress_in_place_and_polls_only_while_visible(
-    ui_page, detail_project
-):
+def test_library_updates_progress_in_place_and_polls_only_while_visible(ui_page):
     page, load = ui_page
     page.clock.install()
-    path = "/projects?search=示例&sort=updated"
-    load(
-        "pages/project/projects_list.html",
-        path=path,
-        search_query="示例",
-        sort_order="updated",
-        projects=[dict(detail_project, status="in_progress", todo_board={"overall_progress": 20})],
-    )
-    payload = json.loads(page.locator("#antdData").text_content())
     requests = []
 
     def respond(route):
         requests.append((route.request.url, route.request.resource_type))
-        if len(requests) == 2:
-            route.fulfill(status=503, body="暂不可用")
+        if len(requests) == 3:
+            route.fulfill(status=503, json={"detail": "暂不可用"})
             return
-        active = len(requests) == 1
-        payload["projects"][0].update(
-            status="in_progress" if active else "completed", progress=55 if active else None
-        )
-        route.fulfill(
-            body=f'<script id="antdData" type="application/json">{json.dumps(payload)}</script>',
-            content_type="text/html",
-        )
+        active = len(requests) <= 2
+        progress = 10 if len(requests) == 1 else 55
+        row = asset("landppt", "ui-detail", title="示例",
+                    status="in_progress" if active else "completed",
+                    progress=progress if active else None)
+        route.fulfill(json=response([row]))
 
-    page.route("**/projects?*", respond)
-    original_url = page.url
+    page.route("**/api/workspace/assets?*", respond)
+    load("pages/project/projects_list.html", path="/projects?search=示例&sort=updated")
+    status = page.locator(".library-browser .cw-asset .project-status")
+    expect(status.get_by_text("10%", exact=True)).to_be_visible()
     page.evaluate("window.projectPageMarker = true")
     list_button = page.get_by_role("button", name="列表", exact=True)
     list_button.click()
+    original_url = page.url
     search = page.get_by_role("searchbox", name="搜索项目")
     search.fill("尚未提交的查询")
 
-    status = page.locator(".desktop-projects .project-status")
-    page.clock.fast_forward(31_000)
-    status.get_by_text("55%", exact=True).wait_for()
-    assert requests == [(original_url, "fetch")]
-    assert search.input_value() == "尚未提交的查询"
-    assert search.evaluate("element => element === document.activeElement")
-    assert list_button.get_attribute("aria-pressed") == "true"
+    page.clock.fast_forward(15_100)
+    expect(status.get_by_text("55%", exact=True)).to_be_visible()
+    api_url = requests[0][0]
+    query = parse_qs(urlsplit(api_url).query)
+    assert query["search"] == ["示例"] and query["sort"] == ["updated"]
+    assert requests == [(api_url, "fetch")] * 2
+    expect(search).to_have_value("尚未提交的查询")
+    expect(search).to_be_focused()
+    expect(list_button).to_have_attribute("aria-pressed", "true")
 
     page.evaluate(
         """() => {
@@ -296,9 +292,9 @@ def test_library_updates_progress_in_place_and_polls_only_while_visible(
         }"""
     )
     page.clock.fast_forward(61_000)
-    assert len(requests) == 1
+    assert len(requests) == 2
 
-    with page.expect_response(lambda response: response.url == original_url) as resume:
+    with page.expect_response(lambda result: result.url == api_url) as resume:
         page.evaluate(
             """() => {
                 delete document.hidden;
@@ -306,16 +302,48 @@ def test_library_updates_progress_in_place_and_polls_only_while_visible(
             }"""
         )
     assert resume.value.status == 503
-    assert status.get_by_text("55%", exact=True).is_visible()
-
-    page.clock.fast_forward(31_000)
-    status.get_by_text("已完成", exact=True).wait_for()
-    assert page.locator(".desktop-projects").get_by_role("link", name="编辑").is_visible()
+    failure = page.get_by_text("作品库刷新失败，已保留上次结果", exact=True)
+    expect(failure).to_be_visible()
+    expect(status.get_by_text("55%", exact=True)).to_be_visible()
+    page.clock.fast_forward(15_100)
+    expect(status.get_by_text("已完成", exact=True)).to_be_visible()
+    expect(failure).not_to_be_visible()
+    expect(page.locator(".cw-asset").get_by_role("link", name="编辑课件")).to_have_attribute(
+        "href", "/projects/ui-detail/edit"
+    )
     page.clock.fast_forward(61_000)
-    assert requests == [(original_url, "fetch")] * 3
+    assert requests == [(api_url, "fetch")] * 4
     assert page.url == original_url
     assert page.evaluate("window.projectPageMarker") is True
-    assert search.input_value() == "尚未提交的查询"
+    expect(list_button).to_have_attribute("aria-pressed", "true")
+    expect(search).to_have_value("尚未提交的查询")
+    expect(search).to_be_focused()
+
+
+def test_library_does_not_poll_an_unknown_or_already_pending_result(ui_page):
+    page, load = ui_page
+    page.clock.install()
+    calls = []
+
+    def respond(route):
+        calls.append(route)
+        if len(calls) == 1:
+            route.fulfill(status=503, json={"detail": "首次加载失败"})
+
+    page.route("**/api/workspace/assets?*", respond)
+    load("pages/project/projects_list.html")
+    expect(page.get_by_text("无法载入作品", exact=True)).to_be_visible()
+    page.clock.fast_forward(61_000)
+    assert len(calls) == 1
+    with page.expect_request("**/api/workspace/assets?*"):
+        page.get_by_role("button", name="重试", exact=True).click()
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    page.clock.fast_forward(61_000)
+    assert len(calls) == 2
+    calls[-1].fulfill(json=response([asset("landppt", "done")]))
+    expect(page.locator(".cw-asset .project-title")).to_have_text("done")
+    page.clock.fast_forward(61_000)
+    assert len(calls) == 2
 
 
 @pytest.mark.parametrize("template", ["project_dashboard", "projects_list"])
