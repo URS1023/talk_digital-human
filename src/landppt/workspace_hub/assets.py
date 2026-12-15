@@ -37,6 +37,18 @@ class WorkspacePlacement(Base):
     is_pinned: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+def inherit_image_placement(db, user_id: int, source_id: str, project_id: str) -> None:
+    """Carry organization over once, in the same transaction that creates the editable deck."""
+    saved = db.get(WorkspacePlacement, (user_id, "banana", source_id))
+    if not saved:
+        return
+    if saved.folder:
+        db.add(WorkspacePlacement(user_id=user_id, kind="landppt", asset_id=project_id, folder=saved.folder))
+    if saved.is_pinned or saved.is_favorite:
+        db.add(ProjectLibraryPreference(user_id=user_id, project_id=project_id,
+                                        is_pinned=saved.is_pinned, is_favorite=saved.is_favorite))
+
+
 def scan_books(user_id: int) -> list[dict]:
     custom = os.getenv("LANDPPT_EDUSLIDE_ROOT", "").strip()
     root = (Path(custom) if custom else Path("temp/eduslide")).resolve() / str(user_id)
@@ -74,21 +86,29 @@ def scan_books(user_id: int) -> list[dict]:
 
 def _summaries(db, user_id: int) -> list[dict]:
     rows = []
+    image_sources = set()
     pref = ProjectLibraryPreference
     vectors = select(
         Project.project_id, Project.title, Project.topic, Project.scenario, Project.status,
         Project.updated_at, TodoBoard.overall_progress, pref.is_favorite, pref.is_pinned,
+        Project.project_metadata["source_kind"].as_string().label("source_kind"),
+        Project.project_metadata["source_id"].as_string().label("source_id"),
     ).outerjoin(TodoBoard, TodoBoard.project_id == Project.project_id).outerjoin(
         pref, (pref.project_id == Project.project_id) & (pref.user_id == user_id)
     ).where(Project.user_id == user_id)
     for p in db.execute(vectors):
         path = f"/projects/{quote(p.project_id, safe='')}"
+        if p.source_kind == "banana":
+            image_sources.add(p.source_id)
         rows.append(dict(kind="landppt", id=p.project_id, title=p.title, topic=p.topic, scenario=p.scenario,
+                         source_kind=p.source_kind, source_id=p.source_id,
                          status=p.status, updated_at=p.updated_at, progress=p.overall_progress,
                          href=path, cover_url=f"/api{path}/cover" if p.status != "draft" else None,
                          is_favorite=bool(p.is_favorite), is_pinned=bool(p.is_pinned)))
     for p in db.execute(select(BananaProject.id, BananaProject.title, BananaProject.updated_at,
                                BananaProject.status).where(BananaProject.user_id == user_id)):
+        if p.id in image_sources:
+            continue
         status = {"COMPLETED": "completed", "FAILED": "failed", "DRAFT": "draft"}.get(p.status, "in_progress")
         rows.append(dict(kind="banana", id=p.id, title=p.title, updated_at=p.updated_at,
                          status=status, href=f"/banana-slides?project={p.id}"))
@@ -106,6 +126,7 @@ def _summaries(db, user_id: int) -> list[dict]:
     placements = {(r.kind, r.asset_id): r for r in db.scalars(
         select(WorkspacePlacement).where(WorkspacePlacement.user_id == user_id))}
     for row in rows:
+        row["category"] = "banana" if row.get("source_kind") == "banana" else row["kind"]
         saved = placements.get((row["kind"], row["id"]))
         row["folder"] = saved.folder if saved else ""
         if row["kind"] != "landppt":
@@ -144,19 +165,20 @@ def list_assets(
         folders = sorted({r["folder"] for r in rows if r["folder"]}, key=str.casefold)
         term = search.strip().casefold()
         rows = [r for r in rows if (not folder or r["folder"] == folder) and (not status or r["status"] == status)
-                and (not term or any(term in str(r.get(k) or "").casefold() for k in ("title", "topic", "id")))]
-        counts = {key: sum(r["kind"] == kind for r in rows) for key, kind in TABS.items()}
+                and (not term or any(term in str(r.get(k) or "").casefold() for k in ("title", "topic", "id", "source_id")))]
+        counts = {key: sum(r["category"] == kind for r in rows) for key, kind in TABS.items()}
+        statuses = {key: sum(r["status"] == key for r in rows) for key in ("completed", "in_progress", "draft")}
         counts.update(all=len(rows), favorites=sum(r["is_favorite"] for r in rows))
         if tab == "favorites":
             rows = [r for r in rows if r["is_favorite"]]
         elif tab != "all":
-            rows = [r for r in rows if r["kind"] == TABS[tab]]
+            rows = [r for r in rows if r["category"] == TABS[tab]]
         rows.sort(key=lambda r: (sort == "pinned" and r["is_pinned"], r["updated_at"], r["kind"], r["id"]), reverse=True)
         page = min(page, max(1, (len(rows) + page_size - 1) // page_size))
         items = rows[(page - 1) * page_size:page * page_size]
         _add_covers(db, items)
         return dict(success=True, page=page, page_size=page_size, total=len(rows), items=items,
-                    counts=counts, folders=folders)
+                    counts=counts, statuses=statuses, folders=folders)
 
 
 class AssetKey(BaseModel):

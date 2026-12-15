@@ -71,4 +71,13 @@ def test_full_library_and_atomic_organization(tmp_path, monkeypatch):
         assert c.patch(api, json={"items": keys, "folder": ""}).status_code == 200
         assert c.get(api).json()["folders"] == []
         assert c.get(api, params={"tab": "favorites", "page": 55}).json()["page"] == 1
+        assert c.patch(api, json={"items": [keys[0]], "folder": "资料"}).status_code == 200
+        with sessions.begin() as db:
+            db.add(Project(user_id=1, project_id="master", title="精修课件", topic="演示", scenario="教育",
+                           project_metadata={"source_kind": "banana", "source_id": "img0"}))
+            db.flush()
+            assets.inherit_image_placement(db, 1, "img0", "master")
+        canonical = c.get(api, params={"tab": "banana", "folder": "资料"}).json()["items"]
+        assert len(canonical) == 1 and canonical[0]["id"] == "master" and canonical[0]["is_favorite"]
+        assert c.get(api).json()["total"] == 82
     engine.dispose()

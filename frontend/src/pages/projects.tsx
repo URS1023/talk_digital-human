@@ -4,9 +4,11 @@ import { CloseCircleFilled, FolderOpenOutlined, PushpinFilled, PushpinOutlined, 
 import { ProjectCollection, ProjectCover, ProjectStatus, projectStates, useProjectActions, type Project } from '../components/projects';
 import { request, type ApiData } from '../api';
 import { navigatePage } from '../navigation';
+import { openImageDeck } from '../components/courseware/import-pptx';
 import './projects.css';
 
 interface Asset extends Project {
+  source_kind?: string; source_id?: string;
   id: string; kind: 'landppt' | 'banana' | 'video' | 'textbook'; href: string; updated_at: number; folder: string;
   pages?: number; chapters?: number; ready_pages?: number; page_count?: number; finished?: number; total?: number; video_url?: string;
 }
@@ -51,6 +53,7 @@ export default function Projects({ data }: { data: ApiData }) {
   const [view, setView] = useState<'cards' | 'list'>('cards');
   const [destination, setDestination] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [opening, setOpening] = useState('');
   const [fallback, setFallback] = useState<Project[]>(data.projects || []);
   const pageSize = data.pageSize || 12;
   const refresh = () => setRevision(v => v + 1);
@@ -103,10 +106,15 @@ export default function Projects({ data }: { data: ApiData }) {
   }
   const rows = library?.items || [];
   const total = library?.total ?? (['all', 'favorites', 'vector'].includes(filters.tab) ? data.total : 0);
-  const clear = () => { setSearch(''); change({ tab: 'all', search: '', status: '', sort: 'pinned', folder: '' }); };
+  async function openImage(id: string, target: Parameters<typeof openImageDeck>[1]) {
+    setOpening(id);
+    try { await openImageDeck(id, target); }
+    catch (error) { message.error((error as Error).message); }
+    finally { setOpening(''); }
+  }
   const empty = <Empty description={filters.search ? '没有找到匹配的项目' : filters.status ? '没有符合当前状态的项目' : filters.tab === 'favorites' ? '还没有收藏的项目' : '暂无项目'}>
     <Space><Button type="primary" href="/create">创建项目</Button>
-      {(filters.status || filters.search || filters.tab !== 'all' || filters.folder) && <Button onClick={clear}>查看全部</Button>}</Space>
+      {(filters.status || filters.search || filters.tab !== 'all' || filters.folder) && <Button href="/projects">查看全部</Button>}</Space>
   </Empty>;
 
   return <div className="projects-page">
@@ -150,7 +158,8 @@ export default function Projects({ data }: { data: ApiData }) {
         const key = assetKey(item);
         const project = { ...item, project_id: item.id };
         const encoded = encodeURIComponent(item.id);
-        const deck = item.kind === 'banana' ? !!item.ready_pages : item.kind === 'landppt' && item.status === 'completed';
+        const deck = item.kind === 'landppt' && item.status === 'completed';
+        const completeImage = item.kind === 'banana' && !!item.ready_pages && item.ready_pages === item.page_count;
         const checked = selected.some(s => assetKey(s) === key);
         return <article key={key} className={'cw-asset project-library-card' + (checked ? ' cw-asset-selected' : '')}>
           {view === 'cards' && <a className="project-cover-link" href={item.href} aria-label={'打开项目 ' + item.title}><ProjectCover project={project} /></a>}
@@ -165,12 +174,19 @@ export default function Projects({ data }: { data: ApiData }) {
                   icon={item.is_pinned ? <PushpinFilled /> : <PushpinOutlined />} onClick={() => void organize([item], { is_pinned: !item.is_pinned })} /></Tooltip>
               </>}
             </div>
-            <div className="cw-detail subtle">{kindNames[item.kind]} · {details(item)}{item.folder && ' · ' + item.folder}</div>
+            <div className="cw-detail subtle">{item.source_kind === 'banana' ? '图像课件' : item.source_kind === 'textbook' ? '教材课件' : item.source_kind === 'pptx' ? '导入课件' : kindNames[item.kind]} · {details(item)}{item.folder && ' · ' + item.folder}</div>
             <div className="cw-status">{extraStatuses[item.status] ? <Tag color="warning">{extraStatuses[item.status]}</Tag> : <ProjectStatus project={project} />}
               <time className="subtle">{new Date(item.updated_at * 1000).toLocaleDateString()}</time></div>
           </div>
           <Space wrap size={4} className="cw-actions">
-            {item.kind === 'landppt' ? actions(project) : <Button size="small" type="link" href={item.href}>{item.kind === 'banana' ? '打开画布编辑' : item.kind === 'video' ? '查看任务' : '编排课次'}</Button>}
+            {completeImage && <>
+              <Button size="small" type="primary" loading={opening === item.id} disabled={!!opening} onClick={() => void openImage(item.id, 'studio_url')}>精修课件</Button>
+              <Button size="small" type="link" disabled={!!opening} onClick={() => void openImage(item.id, 'video_url')}>转视频</Button>
+              <Button size="small" type="link" disabled={!!opening} onClick={() => void openImage(item.id, 'publish_url')}>发布</Button>
+            </>}
+            {item.kind === 'landppt' ? actions(project) : <Button size="small" type="link" href={item.href}>{item.kind === 'banana' ? completeImage ? '编辑原图' : '打开画布编辑' : item.kind === 'video' ? '查看任务' : '编排课次'}</Button>}
+            {deck && <Button size="small" type="link" href={'/projects/' + encoded + '/edit?workspace=studio'}>精修课件</Button>}
+            {item.source_kind === 'banana' && item.source_id && <Button size="small" type="link" href={'/banana-slides?project=' + encodeURIComponent(item.source_id)}>编辑原图</Button>}
             {deck && <Button size="small" type="link" href={'/digital-human?tab=video&source=' + item.kind + '&project=' + encoded}>转视频</Button>}
             {item.video_url && <Button size="small" type="link" href={item.video_url} target="_blank" rel="noopener">播放</Button>}
             {(deck || item.video_url) && <Button size="small" type="link" href={'/distribution?kind=' + item.kind + '&id=' + encoded}>发布</Button>}
