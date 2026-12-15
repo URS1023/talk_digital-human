@@ -8,12 +8,11 @@ import {
   LayoutOutlined,
   PlayCircleOutlined,
   RocketOutlined,
-  SettingOutlined,
   ShareAltOutlined,
   ThunderboltOutlined,
   VideoCameraOutlined,
 } from '@ant-design/icons';
-import type { ApiData } from '../api';
+import { request, type ApiData } from '../api';
 import { progressPercent } from '../progress';
 import { projectPath, ProjectCover, ProjectLibraryTitle, ProjectStatus, useProjectActions, type Project } from '../components/projects';
 import CreateComposer from '../components/create-composer';
@@ -37,39 +36,20 @@ const DH_BACKDROPS = [
 ];
 
 const HERO_SLIDES = [
-  {
-    kicker: 'ONE-DECK · MULTI-OUTPUT',
-    title: '一份课件，四态交付',
-    desc: '输入主题、教材 PDF 或现有 PPT，自由选择分层可编辑矢量或 2K 视觉生图，一键沉淀课件、讲解视频与分享链接。',
-    cta: '立即创作 PPT',
-    href: '/create',
-  },
-  {
-    kicker: 'QUICKTALK HD · QWEN 3 · MIMO',
-    title: '真人绿幕演播室 · 一键播讲成片',
-    desc: '对接 GPU 1 高清数字人与声纹克隆引擎，自动匹配 PPT 讲稿、绿幕抠像与微软雅黑字幕，支持单页失败断点复用。',
-    cta: '进入数字人专区',
-    href: '/digital-human',
-  },
-  {
-    kicker: 'MINERU 4.4.6 · 教材深度建课',
-    title: '整本教材 PDF 自动拆章成课',
-    desc: '远程 MinerU 4.4.6 精准识别公式表格并裁剪原书高清插图与图注，一键生成结构化教学 PPTX 与章节包。',
-    cta: '打开教材工坊',
-    href: '/eduslide',
-  },
+  { kicker: '课件制作', title: '从一个主题开始', desc: '写下课程主题或上传已有资料。先核对大纲，再逐页编辑图文和讲稿。', cta: '创建课件', href: '/create' },
+  { kicker: '讲解视频', title: '给现有课件配讲解', desc: '导入 PPTX 或打开已有课件，选择要讲的页面、音色和讲解形象。', cta: '选择课件', href: '/create?mode=video' },
+  { kicker: '教材备课', title: '按章节安排课程', desc: '上传 PDF 后参照原书文字和插图划分课次。每节课都可单独编辑和发布。', cta: '打开教材', href: '/create?mode=textbook' },
 ];
 
 const HOT_TILES = [
-  { title: '主题生成 PPT', sub: '分层可编辑大纲', href: '/create', bg: 'var(--ac-pastel-indigo)', icon: <RocketOutlined aria-hidden /> },
-  { title: '2K 视觉生图', sub: '海报感 · 框选重绘', href: '/banana-slides', bg: 'var(--ac-pastel-violet)', badge: { text: '上新', tone: 'new' }, icon: <ThunderboltOutlined aria-hidden /> },
-  { title: '教材 PDF 拆章', sub: 'MinerU 保留原图', href: '/eduslide', bg: 'var(--ac-pastel-cream)', badge: { text: '热门', tone: 'hot' }, icon: <BookOutlined aria-hidden /> },
-  { title: '数字人播讲', sub: '绿幕抠像 · 1080p', href: '/digital-human', bg: 'var(--ac-pastel-azure)', badge: { text: '上新', tone: 'new' }, icon: <VideoCameraOutlined aria-hidden /> },
-  { title: '模板广场', sub: '企业母版包复用', href: '/global-master-templates', bg: 'var(--ac-pastel-sky)', icon: <LayoutOutlined aria-hidden /> },
-  { title: '我的课件与视频', sub: '全引擎作品聚合', href: '/projects', bg: 'var(--ac-pastel-mint)', icon: <FolderOutlined aria-hidden /> },
-  { title: '水印与双链', sub: '防盗水印 · 只读外链', href: '/distribution', bg: 'var(--ac-pastel-blush)', badge: { text: '双链', tone: 'indigo' }, icon: <ShareAltOutlined aria-hidden /> },
+  { title: '主题课件', sub: '从大纲开始', href: '/create', bg: 'var(--ac-pastel-indigo)', icon: <RocketOutlined aria-hidden /> },
+  { title: '图像课件', sub: '生成和重绘图片页', href: '/create?mode=image2k', bg: 'var(--ac-pastel-violet)', icon: <ThunderboltOutlined aria-hidden /> },
+  { title: '教材拆章', sub: '按原书安排课次', href: '/create?mode=textbook', bg: 'var(--ac-pastel-cream)', icon: <BookOutlined aria-hidden /> },
+  { title: '视频制作', sub: '选页、配音和字幕', href: '/digital-human?tab=video', bg: 'var(--ac-pastel-azure)', icon: <VideoCameraOutlined aria-hidden /> },
+  { title: '模板广场', sub: '选择课件版式', href: '/global-master-templates', bg: 'var(--ac-pastel-sky)', icon: <LayoutOutlined aria-hidden /> },
+  { title: '我的课件', sub: '查找和整理作品', href: '/projects', bg: 'var(--ac-pastel-mint)', icon: <FolderOutlined aria-hidden /> },
+  { title: '发布与分享', sub: '设置水印和访问权限', href: '/distribution', bg: 'var(--ac-pastel-blush)', icon: <ShareAltOutlined aria-hidden /> },
 ];
-
 function recentCardCount(columns: number) {
   return columns * Math.max(1, Math.ceil(MIN_RECENT_CARDS / columns));
 }
@@ -85,7 +65,7 @@ interface OverviewPayload {
   engines: {
     mineru_configured: boolean;
     digital_human_online: boolean;
-    digital_human_gpu: string;
+
     digital_human_models: number;
   };
   avatars_preview: Array<{
@@ -113,13 +93,14 @@ interface OverviewPayload {
   }>;
 }
 
+type RecentWork = Project & { href?: string; kind?: string; source_kind?: string };
+
 export default function Dashboard({ data }: { data: ApiData }) {
-  const [projects, setProjects] = useState<Project[]>(data.projects || []);
+  const [projects, setProjects] = useState<RecentWork[]>(data.projects || []);
+  const [stats, setStats] = useState<number[]>(data.stats || []);
+  const [libraryRevision, setLibraryRevision] = useState(0);
   const [columns, setColumns] = useState(MIN_RECENT_CARDS);
   const [slideIdx, setSlideIdx] = useState(0);
-  const [promoHidden, setPromoHidden] = useState(() => {
-    try { return sessionStorage.getItem('yunzhi:promo-hidden') === '1'; } catch { return false; }
-  });
   const [overview, setOverview] = useState<OverviewPayload | null>(null);
   const [previewAvatar, setPreviewAvatar] = useState<OverviewPayload['avatars_preview'][number] | null>(null);
 
@@ -128,9 +109,18 @@ export default function Dashboard({ data }: { data: ApiData }) {
   const screens = Grid.useBreakpoint();
 
   useEffect(() => {
-    const timer = window.setInterval(() => setSlideIdx(i => (i + 1) % HERO_SLIDES.length), 6000);
-    return () => window.clearInterval(timer);
-  }, []);
+    const controller = new AbortController();
+    void request('/api/workspace/assets?page_size=12', 'GET', undefined, controller.signal).then(json => {
+      if (!controller.signal.aborted && Array.isArray(json.items) && json.statuses) {
+        setStats([json.total, json.statuses.completed, json.statuses.in_progress, json.statuses.draft]);
+        setProjects(json.items.map((row: RecentWork & { id: string; updated_at: number }) => ({ ...row, project_id: row.id,
+          updated: new Date(row.updated_at * 1000).toLocaleDateString() })));
+      }
+    }).catch(() => {
+      if (libraryRevision && !controller.signal.aborted) message.warning('整理已保存，暂时无法刷新作品列表。');
+    });
+    return () => controller.abort();
+  }, [libraryRevision, message]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -163,27 +153,13 @@ export default function Dashboard({ data }: { data: ApiData }) {
 
   async function refreshProjects(id: string, flags: Pick<Project, 'is_favorite' | 'is_pinned'>) {
     setProjects(previous => previous.map(project => project.project_id === id ? { ...project, ...flags } : project));
-    try {
-      const response = await fetch('/dashboard', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'text/html' } });
-      if (!response.ok) throw new Error('Read failed');
-      const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
-      const updated = JSON.parse(doc.getElementById('antdData')?.textContent || '{}') as ApiData;
-      if (updated.page !== 'dashboard' || updated.user?.username !== data.user?.username || !!updated.user?.is_admin !== !!data.user?.is_admin || !Array.isArray(updated.projects)) throw new Error('Invalid page');
-      setProjects(updated.projects);
-    } catch {
-      message.warning('整理已保存，项目列表暂未刷新。请刷新页面查看完整排序。');
-    }
+    setLibraryRevision(n => n + 1);
   }
 
   const { actions, renameDialog } = useProjectActions(
     (id, title) => setProjects(previous => previous.map(project => project.project_id === id ? { ...project, title } : project)),
     refreshProjects,
   );
-
-  const dismissPromo = () => {
-    setPromoHidden(true);
-    try { sessionStorage.setItem('yunzhi:promo-hidden', '1'); } catch { /* ignore */ }
-  };
 
   const activeHero = HERO_SLIDES[slideIdx];
 
@@ -197,31 +173,16 @@ export default function Dashboard({ data }: { data: ApiData }) {
               className="dashboard-stat"
               key={label}
               href={href}
-              aria-label={`${label} ${Number(data.stats?.[index] || 0).toLocaleString()}`}
+              aria-label={`${label} ${Number(stats[index] || 0).toLocaleString()}`}
             >
               <span className="stat-title">{label}</span>
               <Typography.Text strong className="stat-number">
-                {Number(data.stats?.[index] || 0).toLocaleString()}
+                {Number(stats[index] || 0).toLocaleString()}
               </Typography.Text>
             </Button>
           ))}
         </nav>
       </div>
-
-      {!promoHidden && (
-        <div className="ac-promo-strip">
-          <div>
-            <strong>云智课件一体化工作台：</strong>
-            已融通矢量可编辑 PPT · 2K 视觉生图 · MinerU 4.4.6 教材拆章 · 双轨数字人（真人/极速 2D + 智能指针）· 品牌水印与双链只读分发。
-            {overview && (
-              <span style={{ marginLeft: 10, opacity: 0.92 }}>
-                （图像课件 {overview.counts.image_decks} · 教材 {overview.counts.textbook_books} · 视频 {overview.counts.video_jobs}）
-              </span>
-            )}
-          </div>
-          <button type="button" className="ac-promo-close" onClick={dismissPromo} aria-label="关闭公告">×</button>
-        </div>
-      )}
 
       {/* Section 1: 300px Three-Column Hero Bento */}
       <section className="ac-bento-hero" aria-label="核心创作入口">
@@ -269,27 +230,26 @@ export default function Dashboard({ data }: { data: ApiData }) {
           </div>
         </div>
 
-        <a className="ac-bento-video" href="/digital-human">
+        <a className="ac-bento-video" href="/create?mode=video">
           <div>
             <h3>视频制作</h3>
-            <p>PPT 一键转数字人播讲视频<br />绿幕抠像 · 微软雅黑字幕</p>
+            <p>导入 PPTX 或选择已有课件<br />逐页调整讲稿和字幕</p>
           </div>
           <span className="ac-hero-cta" style={{ color: 'var(--ac-hero-video-cta-ink)' }}>立即制作</span>
         </a>
 
         <div className="ac-bento-stack">
           <a className="ac-bento-mini ac-bento-mini--ppt" href="/create">
-            <span className="ac-upgrade-tip">全新升级!</span>
             <div>
               <h3>PPT 制作</h3>
               <p>矢量可编辑 · 2K 生图 · 教材拆章</p>
             </div>
             <span className="ac-hero-cta" style={{ color: 'var(--ac-hero-ppt-cta-ink)' }}>立即制作</span>
           </a>
-          <a className="ac-bento-mini ac-bento-mini--avatar" href="/digital-human">
+          <a className="ac-bento-mini ac-bento-mini--avatar" href="/digital-human?tab=custom">
             <div>
               <h3>形象 / 声音定制</h3>
-              <p>Qwen 3 声纹克隆 · MiMo 音色</p>
+              <p>管理个人形象和声音</p>
             </div>
             <span className="ac-hero-cta" style={{ color: 'var(--ac-hero-avatar-cta-ink)' }}>去定制</span>
           </a>
@@ -299,8 +259,8 @@ export default function Dashboard({ data }: { data: ApiData }) {
       {/* Section 2: 7-Column Pastel Hot Recommendations */}
       <section className="ac-section-card" aria-labelledby="hotRecommendTitle">
         <div className="ac-section-head">
-          <h2 id="hotRecommendTitle" className="ac-section-title">热门推荐</h2>
-          <span style={{ fontSize: 12, color: 'var(--ac-ink-muted)' }}>六大融合能力快捷直达</span>
+          <h2 id="hotRecommendTitle" className="ac-section-title">常用工具</h2>
+          <span style={{ fontSize: 12, color: 'var(--ac-ink-muted)' }}>按任务选择入口</span>
         </div>
         <div className="ac-hot-grid">
           {HOT_TILES.map(tile => (
@@ -308,7 +268,6 @@ export default function Dashboard({ data }: { data: ApiData }) {
               <div>
                 <div className="ac-hot-tile__title">
                   <span>{tile.title}</span>
-                  {tile.badge && <span className={`ac-badge ac-badge--${tile.badge.tone}`}>{tile.badge.text}</span>}
                 </div>
                 <div className="ac-hot-tile__sub">{tile.sub}</div>
               </div>
@@ -321,7 +280,7 @@ export default function Dashboard({ data }: { data: ApiData }) {
       {/* Section 3: Inline Quick Creation Composer */}
       <section className="dashboard-create" aria-labelledby="dashboardCreateTitle">
         <Typography.Title level={2} id="dashboardCreateTitle" className="dashboard-create-title" style={{ color: 'var(--ac-ink-heading)' }}>
-          想把什么，变成一场好演示？
+          快速创建课件
         </Typography.Title>
         <CreateComposer data={data} compact />
       </section>
@@ -332,9 +291,6 @@ export default function Dashboard({ data }: { data: ApiData }) {
           <div className="ac-section-head">
             <h2 id="dhWallTitle" className="ac-section-title">
               数字人专区
-              {overview.engines.digital_human_gpu && (
-                <Tag color="processing" style={{ marginLeft: 10, fontWeight: 500 }}>{overview.engines.digital_human_gpu}</Tag>
-              )}
             </h2>
             <a className="ac-more-link" href="/digital-human">查看更多 &gt;&gt;</a>
           </div>
@@ -385,20 +341,25 @@ export default function Dashboard({ data }: { data: ApiData }) {
             {projects.length ? (
               <ul ref={recentList}>
                 {visibleProjects.map(project => (
-                  <li className="dashboard-project-item" key={project.project_id}>
+                  <li className="dashboard-project-item" key={(project.kind || 'landppt') + project.project_id}>
                     <Card
                       hoverable
                       size="small"
                       cover={
-                        <a className="project-cover-link" href={projectPath(project)} aria-label={`打开项目 ${project.title}`}>
+                        <a className="project-cover-link" href={project.href || projectPath(project)} aria-label={`打开项目 ${project.title}`}>
                           <ProjectCover project={project} />
                         </a>
                       }
                     >
-                      <Card.Meta title={<ProjectLibraryTitle project={project} />} description={`更新于 ${project.updated}`} />
+                      <Card.Meta title={project.kind && project.kind !== 'landppt'
+                        ? <a href={project.href} className="project-title" title={project.title}>{project.title}</a>
+                        : <ProjectLibraryTitle project={project} />} description={`更新于 ${project.updated}`} />
                       <Flex className="dashboard-project-footer" justify="space-between" align="center" gap={8}>
-                        <ProjectStatus project={project} />
-                        <ConfigProvider componentSize={screens.md ? 'small' : undefined}>{actions(project)}</ConfigProvider>
+                        {['failed', 'interrupted', 'cancelled'].includes(project.status)
+                          ? <Tag color="warning">{project.status === 'cancelled' ? '已取消' : '待重试'}</Tag> : <ProjectStatus project={project} />}
+                        {project.kind && project.kind !== 'landppt' ?
+                          <Button size="small" type="link" href={project.href}>{project.kind === 'video' ? '查看任务' : project.kind === 'textbook' ? '编排课次' : '打开画布'}</Button>
+                          : <ConfigProvider componentSize={screens.md ? 'small' : undefined}>{actions(project)}</ConfigProvider>}
                       </Flex>
                     </Card>
                   </li>
