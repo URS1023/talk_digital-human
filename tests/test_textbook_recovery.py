@@ -47,6 +47,11 @@ def test_recovery_is_explicit_local_and_preserves_completed_lessons(tmp_path, mo
     monkeypatch.setattr(routes, "register_lesson", lambda *a: "restored")
     monkeypatch.setattr(routes, "plan", lambda *a, **kw: pytest.fail("unexpected AI request"))
     assert recoverable_lesson(work, state) == 2
+    import asyncio
+    from fastapi import Response
+    public = asyncio.run(routes.eduslide_get_job(book, job, Response(), user))
+    assert "第 2 课已写好讲稿" in public["message"]
+    assert json.loads((work / "job.json").read_text(encoding="utf-8")) == state
     assert routes.recover_lesson(book, job, 2, user)["done"] == 2
     after = json.loads((work / "job.json").read_text(encoding="utf-8"))
     assert [row["project_id"] for row in after["results"]] == ["keep", "restored"]

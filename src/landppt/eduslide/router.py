@@ -758,6 +758,9 @@ async def eduslide_get_job(
             value.update(status="interrupted", message="服务重启中断了任务，请重新生成；已完成结果仍可下载。")
             _save_json(path, value)
         value["recoverable_lesson"] = recoverable_lesson(path.parent, value)
+        if value["recoverable_lesson"] and not value.get("failed_stage") and value["status"] == "failed":
+            # Older jobs recorded no failure stage. Report the known checkpoint only.
+            value["message"] = f"第 {value['recoverable_lesson']} 课已写好讲稿，课件尚未完成。"
     return value
 
 
