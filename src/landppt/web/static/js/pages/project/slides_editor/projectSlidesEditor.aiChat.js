@@ -1406,6 +1406,7 @@ async function executeDeckTurn(turn) {
     const {bucket, message, reply} = turn;
     const session_id = bucket.active;
     if (pendingAgentProposals.size) throw new Error('请先保留或撤销单页草稿，再处理多页');
+    if (typeof flushQuickEditsForBatch === 'function') await flushQuickEditsForBatch();
     const context = await chatAPI('/deck?session_id=' + encodeURIComponent(session_id));
     const savedPages = new Map(context.pages.map(page => [page.index, page]));
     const samePage = index => {

@@ -505,6 +505,25 @@ function finishDirectEdit(save = true) {
 // Serialize saves for the same logical slide. Each request uses the digest
 // returned by the previous one, even when users switch text very quickly.
 const quickEditWrites = new WeakMap();
+const failedQuickEdits = new WeakSet();
+
+async function flushQuickEditsForBatch() {
+    if (currentInlineEditor) finishDirectEdit(true);
+    if (typeof saveQuickEditTimeout !== 'undefined' && saveQuickEditTimeout) {
+        clearTimeout(saveQuickEditTimeout);
+        saveQuickEditTimeout = null;
+        doSaveQuickEditChanges();
+    }
+    // A second edit may already be queued behind the first request for this page.
+    let pending;
+    do {
+        pending = slidesData.map(page => quickEditWrites.get(page));
+        await Promise.all(pending);
+    } while (slidesData.some((page, index) => quickEditWrites.get(page) !== pending[index]));
+    const failed = slidesData.findIndex(page => failedQuickEdits.has(page));
+    if (failed !== -1) throw new Error('快速编辑尚未保存，请先保存第 ' + (failed + 1) + ' 页再试');
+}
+
 function persistQuickEdit(slide, html) {
     const previous = quickEditWrites.get(slide) || Promise.resolve();
     const next = previous.then(async () => {
@@ -512,6 +531,7 @@ function persistQuickEdit(slide, html) {
         if (index < 0) return;
         await saveSingleSlideToServer(index, html, { slideData: slide, isUserEdited: true });
     }).catch(error => {
+        failedQuickEdits.add(slide);
         if (typeof showNotification === 'function') showNotification('保存失败：' + error.message, 'error');
     });
     quickEditWrites.set(slide, next);

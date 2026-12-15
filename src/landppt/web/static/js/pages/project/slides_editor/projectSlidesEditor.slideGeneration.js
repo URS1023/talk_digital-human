@@ -569,6 +569,9 @@ async function saveSingleSlideToServer(slideIndex, htmlContent, options = {}) {
 
         // 验证保存是否成功
         if (data.success === true) {
+            if (typeof failedQuickEdits !== 'undefined' && sourceSlide.html_content === htmlContent) {
+                failedQuickEdits.delete(sourceSlide);
+            }
             if (data.canvas_digest && slidesData[slideIndex]?.slide_id === sourceSlide.slide_id) {
                 slidesData[slideIndex].canvas_digest = data.canvas_digest;
             }

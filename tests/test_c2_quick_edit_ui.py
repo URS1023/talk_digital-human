@@ -124,3 +124,52 @@ def test_quick_edit_selection_is_transient_and_actual_drag_is_saved(ui_page, mon
     expect(picture).not_to_have_class(re.compile("image-selectable"))
     assert picture.get_attribute("style") == original_image_style
     assert len(state["writes"]) == 1 and not state["errors"]
+
+
+def test_reorder_waits_for_inline_save_and_stops_if_it_failed(ui_page):
+    from test_c2_conversation_ui import history_routes
+
+    page, load = ui_page
+    state = editor.setup(page, load)
+    history_routes(page)
+    page.evaluate("""() => {
+        window.confirmations = [];
+        Notify.confirm = async question => { window.confirmations.push(question); return false; };
+    }""")
+    writes, reads = [], []
+
+    def deck(route):
+        reads.append(route.request.method)
+        route.fulfill(json=dict(pages=[dict(index=i) for i in range(2)], revision="r" * 64))
+
+    page.route("**/slide-edit-agent/*/deck**", deck)
+    page.route("**/slides/0/save", lambda route: writes.append(route))
+    page.get_by_role("button", name="快速编辑", exact=True).click()
+    heading = page.frame_locator("#slideFrame").locator("h1")
+    expect(heading).to_have_class(re.compile("quick-edit-highlight"))
+    heading.dblclick()
+    heading.fill("改完标题立刻调序")
+    with page.expect_request("**/slides/0/save"):
+        page.get_by_role("button", name="退出快速编辑", exact=True).click()
+    page.get_by_text("全部页面", exact=True).click()
+    field = page.get_by_role("textbox", name="AI 编辑指令")
+    field.fill("将第 1 页移到第 2 页")
+    field.press("Enter")
+    expect(page.locator("#aiChatMessages").get_by_text("将第 1 页移到第 2 页", exact=True)).to_be_visible()
+    page.wait_for_timeout(200)
+    assert not reads and not page.evaluate("window.confirmations")
+    assert "改完标题立刻调序" in writes[0].request.post_data_json["html_content"]
+    writes[0].fulfill(status=503, json={"detail": "保存服务暂不可用"})
+    expect(page.get_by_text("快速编辑尚未保存，请先保存第 1 页再试", exact=True)).to_be_visible()
+    assert not reads and not page.evaluate("window.confirmations")
+    with page.expect_request("**/slides/0/save"):
+        page.get_by_role("button", name="保存", exact=True).first.click()
+    page.wait_for_timeout(50)
+    assert "改完标题立刻调序" in writes[1].request.post_data_json["html_content"]
+    writes[1].fulfill(json={"success": True})
+    expect(page.get_by_role("button", name="保存", exact=True).first).to_be_enabled()
+    field.fill("将第 1 页移到第 2 页")
+    field.press("Enter")
+    expect(page.get_by_text("已取消，课件未更改", exact=True)).to_be_visible()
+    assert len(page.evaluate("window.confirmations")) == 1 and reads == ["GET"]
+    assert len(writes) == 2 and not state["errors"]
