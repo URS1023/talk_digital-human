@@ -6,6 +6,8 @@ import re
 def contrast(first, second):
     def luminance(color):
         if color.startswith("#"):
+            if len(color) == 4:
+                color = "#" + "".join(c * 2 for c in color[1:])
             values = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
         else:
             values = [int(value) / 255 for value in re.findall(r"\d+", color)[:3]]
