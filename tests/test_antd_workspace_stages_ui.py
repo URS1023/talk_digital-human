@@ -12,7 +12,7 @@ def test_planning_page_without_outline_only_offers_planning(ui_page):
     page, load = ui_page
     state = setup_todo(page, load, scene="pending")
     expect(page.locator(".project-stages")).to_have_count(0)
-    expect(page.get_by_role("link", name="选择模板", exact=True)).to_have_count(0)
+    expect(page.locator('a[href*="/template-selection"]')).to_have_count(0)
     expect(page.get_by_role("link", name="返回项目详情")).to_have_attribute("href", "/projects/ui-todo")
     assert not state["writes"] and not state["errors"]
 
@@ -20,9 +20,14 @@ def test_planning_page_without_outline_only_offers_planning(ui_page):
 def test_confirmed_outline_links_to_existing_design_route(ui_page):
     page, load = ui_page
     setup_todo(page, load, scene="outline")
-    expect(page.get_by_role("link", name="选择模板", exact=True)).to_have_attribute(
-        "href", "/projects/ui-todo/template-selection"
+    design = page.get_by_role("link", name="下一步：选择模板", exact=True)
+    expect(design).to_have_attribute("href", "/projects/ui-todo/template-selection")
+    expect(page.get_by_role("link", name="快速模式设置", exact=True)).to_have_attribute(
+        "href", "/projects/ui-todo/template-selection?mode=package"
     )
+    with page.expect_navigation():
+        design.click()
+    assert page.url.endswith("/projects/ui-todo/template-selection")
 
 
 @pytest.mark.parametrize("width", [1440, 390])

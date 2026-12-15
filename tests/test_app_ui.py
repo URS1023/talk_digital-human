@@ -393,9 +393,13 @@ def test_project_detail_compact_layout_keeps_stage_and_outline_actions_reachable
     assert page.get_by_role("link", name="预览 PPT").is_visible() == (
         status == "completed"
     )
-    assert page.get_by_role("link", name="查看 TODO 看板").is_visible() == (
-        status == "in_progress"
-    )
+    progress = page.get_by_role("link", name="查看生成进度", exact=True)
+    assert progress.is_visible() == (status == "in_progress")
+    if status == "in_progress":
+        assert progress.get_attribute("href") == "/projects/ui-detail/todo"
+    else:
+        editor = page.get_by_role("link", name="打开编辑器", exact=True)
+        assert editor.is_visible() and editor.get_attribute("href") == "/projects/ui-detail/edit"
     page.get_by_role("button", name="第 1 页更多操作", exact=True).click()
     assert page.get_by_role("menuitem", name="上移", exact=True).get_attribute("aria-disabled") == "true"
     page.keyboard.press("Escape")

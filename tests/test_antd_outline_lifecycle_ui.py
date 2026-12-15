@@ -153,7 +153,7 @@ def test_completed_project_explains_outline_edits_and_keeps_editor_access(
     ).to_be_visible()
     assert not page.get_by_role("button", name="开始生成 PPT", exact=True).count()
     with page.expect_navigation():
-        page.get_by_role("link", name="编辑课件", exact=True).click()
+        page.get_by_role("link", name="进入 AI 编辑器", exact=True).click()
     assert page.url.endswith("/projects/ui-todo/edit")
     assert not state["writes"] and not state["errors"]
 
