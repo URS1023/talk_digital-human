@@ -390,3 +390,23 @@ def test_sync_handles_another_worker_committing_during_download(local):
     assert len(list((library.library_root() / "avatars").iterdir())) == 1
     assert client.get("admin/library/avatars").json()["items"][0]["name"] == "另一进程已保存"
     assert client.get("admin/library/avatars/shared/preview").content == _png()
+
+
+def test_avatar_accepts_and_retains_builtin_edge_default_voice(local):
+    from landppt.digital_human.speech import EDGE_VOICES
+
+    client, _, _ = local
+    edge_id = next(iter(EDGE_VOICES))
+    reply = client.post(
+        "avatars/upload",
+        files={"file": ("a.png", _png())},
+        data={"name": "内置音色测试", "authorized": True, "default_voice_id": edge_id},
+    )
+    assert reply.status_code == 201, reply.text
+    avatar = reply.json()["item"]["id"]
+    listed = client.get("avatars").json()["items"]
+    assert listed[0]["id"] == avatar and listed[0]["default_voice_id"] == edge_id
+    patched = client.patch(f"avatars/{avatar}", json={"name": "内置音色讲师", "default_voice_id": edge_id})
+    assert patched.status_code == 200
+    assert patched.json()["item"]["default_voice_id"] == edge_id
+    assert client.get("avatars").json()["items"][0]["default_voice_id"] == edge_id

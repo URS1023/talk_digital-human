@@ -116,7 +116,7 @@ def list_items(user_id, kind, *, public_only=False):
         items = [_item(row, kind, prefs.get(row.id), public_only=public_only)
                  for row in _visible(db, kind, user_id, public_only=public_only)]
         if kind == "avatars":
-            visible = {v.id for v in _visible(db, "voices", user_id, public_only=public_only)}
+            visible = {v.id for v in _visible(db, "voices", user_id, public_only=public_only)} | set(EDGE_VOICES)
             for item in items:
                 if item["default_voice_id"] not in visible:
                     item["default_voice_id"] = ""
@@ -206,7 +206,7 @@ def store(*, user_id, kind, filename, raw, name, authorized, ref_text="", descri
         )
         with SessionLocal() as db:
             if kind == "avatars":
-                if default_voice_id:
+                if default_voice_id and default_voice_id not in EDGE_VOICES:
                     _get(db, user_id, "voices", default_voice_id, public_only=user_id is None)
                 row.default_voice_id = default_voice_id
                 row.green_screen = bool(green_screen) if green_screen is not None else "绿幕" in clean
@@ -248,7 +248,7 @@ def configure(user_id, kind, item_id, config, *, public_only=False):
             raise DigitalHumanError(422, "empty_asset_patch", "请指定要修改的素材信息。")
         if "name" in values:
             values["name"] = _name(values["name"])
-        if values.get("default_voice_id"):
+        if values.get("default_voice_id") and values["default_voice_id"] not in EDGE_VOICES:
             _get(db, user_id, "voices", values["default_voice_id"], public_only=public_only)
         if kind == "avatars" and row.owner_user_id is None and not public_only:
             # Users can customize shared presets without touching the site-wide originals.
@@ -366,7 +366,7 @@ def _download_one(studio, kind, meta, owner):
     if not suffix:
         suffix = {"audio": ".wav", "video": ".mp4", "preview": ".png"}[endpoint]
     default_voice = meta.get("default_voice_id") or ""
-    if default_voice:
+    if default_voice and default_voice not in EDGE_VOICES:
         with SessionLocal() as db:
             if _visible(db, "voices", owner, default_voice, public_only=owner is None).first() is None:
                 default_voice = ""
