@@ -141,8 +141,6 @@ def setup(
             "/free-template"
         ):
             result = dict(template=None)
-        elif path.endswith("/share/generate"):
-            result = dict(share_url="/share/ui-editor")
         elif path.endswith("/speech-scripts"):
             result = SCRIPTS
         elif path.endswith("/speech-script/generate"):
@@ -187,7 +185,6 @@ def open_scene(page, scene, native=False):
         + json.dumps(SCRIPTS, ensure_ascii=False)
         + ",false)",
         "template": "showChangeTemplateDialog()",
-        "share": "showShareDialog()",
         "library": "showImageLibrary()",
         "gallery": "showImageGalleryDialog()",
         "image-preview": "showImagePreview(" + json.dumps(IMAGE) + ")",
@@ -205,7 +202,6 @@ def open_scene(page, scene, native=False):
         "speech": ".modal",
         "speech-preview": ".modal",
         "template": ".tpl-dialog-overlay",
-        "share": ".lp-share-modal",
         "library": "#imageLibraryOverlay",
         "gallery": ".modal",
         "image-preview": "#imagePreviewOverlay",
@@ -253,7 +249,6 @@ def test_editor_workspace_geometry_and_preserved_frame(ui_page, width, height, s
         "speech",
         "speech-preview",
         "template",
-        "share",
         "library",
         "gallery",
         "image-preview",
@@ -281,7 +276,7 @@ def test_editor_dialogs_are_bounded_and_close_through_native_lifecycle(
     page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
     assert not state["errors"]
-    assert len(state["writes"]) == (1 if scene == "share" else 0)
+    assert not state["writes"]
 
 
 def test_editor_outline_nested_optimization_and_reopen_keep_native_handlers(ui_page):

@@ -172,3 +172,60 @@ def test_saved_brand_applies_to_editable_downloads_and_video_inheritance(studio,
     assert watermark_video(path, 2, "video", "job-deck") == path
     client.put("/api/distribution/policy/video/job-deck", json={"watermark_enabled": False})
     assert watermark_video(path, 1, "video", "job-deck") == path
+
+
+def test_preview_is_read_only_and_stale_or_empty_inputs_do_not_publish(studio):
+    client, sessions = studio
+    before = client.get("/api/distribution/preview/video/job-deck")
+    assert before.status_code == 200
+    assert before.json()["pages"] == [{"title": "第 2 页", "script": "成片改稿"}]
+    items = client.get("/api/distribution/targets").json()["targets"]
+    assert all(not t["policy"]["share_ppt_enabled"] for t in items)
+    assert all(not t["policy"]["watermark_enabled"] for t in items)
+    url = "/api/distribution/policy/video/job-deck"
+    assert client.put(url, json={"watermark_text": "   "}).status_code == 422
+    assert client.put(url, json={"watermark_text": "多\n行"}).status_code == 422
+    with sessions.begin() as db:
+        db.query(SlideData).filter_by(slide_id="page-1").update({"html_content": "变动过的页面"})
+    stale = client.put(url, json={"share_ppt_enabled": True, "expected_ppt_revision": before.json()["revision"]})
+    assert stale.status_code == 409
+    assert client.get(url).json()["policy"]["share_ppt_url"] is None
+    revision = client.get("/api/distribution/preview/video/job-deck").json()["revision"]
+    assert client.put(url, json={"share_ppt_enabled": True, "expected_ppt_revision": revision}).status_code == 200
+    assert client.put(url, json={"watermark_opacity": .2}).json()["policy"]["share_ppt_enabled"]
+
+
+def test_all_works_and_older_share_are_visible_only_to_their_owner(studio):
+    from landppt.services.share_service import ShareService
+
+    client, sessions = studio
+    with sessions.begin() as db:
+        db.query(Project).filter_by(project_id="deck").update({"share_enabled": True, "share_token": "sample", "updated_at": 1.0})
+        db.add_all(Project(project_id=f"deck-{i}", user_id=1, title="课程", topic="资料", scenario="general")
+                   for i in range(75))
+        db.add(User(id=2, username="other", password_hash="disabled"))
+        db.add(Project(project_id="other", user_id=2, title="别人的", scenario="general", topic="资料",
+                       share_enabled=True, share_token="someone-else"))
+    result = client.get("/api/distribution/targets")
+    assert "no-store" in result.headers["cache-control"]
+    items = result.json()["targets"]
+    assert len(items) == 79
+    old = next(t for t in items if t["target_id"] == "deck")
+    assert old["legacy_share_enabled"] and old["legacy_share_url"] == "/share/sample"
+    assert old["page_count"] == 3 and old["latest_video_id"] == "job-deck"
+    assert "someone-else" not in result.text
+    assert client.get("/api/distribution/preview/landppt/other").status_code == 404
+    with sessions() as db:
+        assert ShareService(db).disable_sharing("deck", user_id=1)
+    items = client.get("/api/distribution/targets").json()["targets"]
+    assert not next(t for t in items if t["target_id"] == "deck")["legacy_share_url"]
+
+
+def test_video_first_publish_uses_the_same_watermark_as_source(studio):
+    client, _ = studio
+    client.put("/api/distribution/policy/landppt/deck", json={"watermark_enabled": True, "watermark_text": "示例机构"})
+    url = "/api/distribution/policy/video/job-deck"
+    assert client.get(url).json()["policy"]["inherited"]
+    policy = client.put(url, json={"share_ppt_enabled": True}).json()["policy"]
+    assert policy["watermark_enabled"] and policy["watermark_text"] == "示例机构"
+    assert client.put(url, json={"share_video_enabled": True, "expected_video_id": "changed"}).status_code == 409

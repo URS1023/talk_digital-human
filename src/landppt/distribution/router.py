@@ -9,14 +9,14 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel, Field
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func, select
+from sqlalchemy.orm import load_only
 
 from ..auth.middleware import get_current_user_required
-from ..banana_slides.models import BananaProject
+from ..banana_slides.models import BananaPage, BananaProject
 from ..database.database import SessionLocal
-from ..database.models import Project, User
+from ..database.models import Project, SlideData, User
 from ..digital_human.models import DigitalHumanJob
 from ..web.route_modules.support import templates
 from .models import CoursewareSharePolicy, PublishedEdition, PublishedMedia, generate_share_token
@@ -48,6 +48,8 @@ class PolicyUpdateBody(BaseModel):
     watermark_size: Optional[int] = Field(default=None, ge=14, le=42)
     share_ppt_enabled: Optional[bool] = None
     share_video_enabled: Optional[bool] = None
+    expected_ppt_revision: Optional[str] = Field(default=None, max_length=64)
+    expected_video_id: Optional[str] = Field(default=None, max_length=64)
     republish_ppt: bool = False
     republish_video: bool = False
     rotate_ppt_token: bool = False
@@ -55,17 +57,19 @@ class PolicyUpdateBody(BaseModel):
     pointer_enabled: Optional[bool] = None
     pointer_shape: Optional[Literal["hand", "arrow", "diamond", "pin", "dot", "crosshair"]] = None
 
+    @field_validator("watermark_text")
+    @classmethod
+    def validate_brand(cls, value):
+        return WatermarkStyle(text=value).text if value is not None else None
 
-def _default_policy_dict(target_kind: str, target_id: str) -> Dict[str, Any]:
+
+def _default_policy_dict(target_kind: str, target_id: str, parent=None) -> Dict[str, Any]:
     return {
         "id": None,
         "target_kind": target_kind,
         "target_id": target_id,
-        "watermark_enabled": True,
-        "watermark_text": "云天智慧",
-        "watermark_opacity": 0.09,
-        "watermark_spacing": 100,
-        "watermark_size": 24,
+        **_brand_defaults(parent),
+        "inherited": bool(parent),
         "share_ppt_enabled": False,
         "share_ppt_token": None,
         "share_ppt_url": None,
@@ -76,6 +80,25 @@ def _default_policy_dict(target_kind: str, target_id: str) -> Dict[str, Any]:
         "pointer_shape": "hand",
         "updated_at": None,
     }
+
+
+def _brand_defaults(parent=None):
+    defaults = {"watermark_enabled": False, "watermark_text": "云智课件", "watermark_opacity": 0.09,
+                "watermark_spacing": 100, "watermark_size": 24}
+    return {key: parent.get(key, value) for key, value in defaults.items()} if parent else defaults
+
+
+def _parent_policy(db, owner, kind, target_id):
+    if kind != "video":
+        return None
+    job = db.get(DigitalHumanJob, target_id)
+    if not job or job.user_id != owner or job.source_type not in ("landppt", "banana"):
+        return None
+    row = db.scalar(select(CoursewareSharePolicy).where(
+        CoursewareSharePolicy.user_id == owner, CoursewareSharePolicy.target_kind == job.source_type,
+        CoursewareSharePolicy.target_id == job.source_project_id,
+    ))
+    return row.to_dict() if row else None
 
 
 def _verify_owner_target(db, user_id: int, target_kind: str, target_id: str) -> Tuple[str, Optional[Path]]:
@@ -228,6 +251,7 @@ async def distribution_page(
 
 @router.get("/api/distribution/targets")
 async def list_distribution_targets(
+    response: Response,
     user: User = Depends(get_current_user_required),
 ):
     def _load() -> List[Dict[str, Any]]:
@@ -244,109 +268,92 @@ async def list_distribution_targets(
                 published.setdefault(edition.policy_id, []).append(edition)
             policy_map = {(p.target_kind, p.target_id): editions.describe(p, published.get(p.id, [])) for p in policies}
 
-            completed_jobs = (
-                db.execute(
-                    select(DigitalHumanJob)
-                    .where(DigitalHumanJob.user_id == user.id, DigitalHumanJob.status == "completed")
-                    .order_by(DigitalHumanJob.created_at.desc())
-                    .limit(60)
-                )
-                .scalars()
-                .all()
-            )
-            video_by_source: Dict[Tuple[str, str], str] = {}
-            for job in completed_jobs:
-                if job.output_path and Path(job.output_path).is_file():
-                    if job.source_type in {"landppt", "banana"} and job.source_project_id:
-                        key = (job.source_type, job.source_project_id)
-                        video_by_source.setdefault(key, job.id)
-
-            targets: List[Dict[str, Any]] = []
-
-            # 1. LandPPT vector decks
-            lp_projects = (
-                db.execute(
-                    select(Project)
-                    .options(selectinload(Project.slides))
-                    .where(Project.user_id == user.id)
-                    .order_by(Project.updated_at.desc())
-                    .limit(50)
-                )
-                .scalars()
-                .all()
-            )
-            for proj in lp_projects:
-                has_video = ("landppt", proj.project_id) in video_by_source
-                targets.append(
-                    {
-                        "target_kind": "landppt",
-                        "target_id": proj.project_id,
-                        "title": proj.title or proj.topic or "未命名向量课件",
-                        "subtitle": f"向量 PPT · {len(proj.slides or [])} 页",
-                        "has_ppt": len(proj.slides or []) > 0,
-                        "has_video": has_video,
-                        "updated_at": float(proj.updated_at or proj.created_at or 0.0),
-                        "policy": policy_map.get(("landppt", proj.project_id))
-                        or _default_policy_dict("landppt", proj.project_id),
-                    }
-                )
-
-            # 2. Banana 2K visual decks
-            bn_projects = (
-                db.execute(
-                    select(BananaProject)
-                    .options(selectinload(BananaProject.pages))
-                    .where(BananaProject.user_id == user.id)
-                    .order_by(BananaProject.updated_at.desc())
-                    .limit(50)
-                )
-                .scalars()
-                .all()
-            )
-            for proj in bn_projects:
-                ready_pages = [p for p in (proj.pages or []) if p.current_image_path]
-                has_video = ("banana", proj.id) in video_by_source
-                targets.append(
-                    {
-                        "target_kind": "banana",
-                        "target_id": proj.id,
-                        "title": proj.title or "未命名 2K 视觉课件",
-                        "subtitle": f"2K 视觉 PPT · {len(ready_pages)} 页成图",
-                        "has_ppt": len(ready_pages) > 0,
-                        "has_video": has_video,
-                        "updated_at": float(proj.updated_at or proj.created_at or 0.0),
-                        "policy": policy_map.get(("banana", proj.id)) or _default_policy_dict("banana", proj.id),
-                    }
-                )
-
-            # 3. Completed Digital Human Videos
-            for job in completed_jobs:
-                if not job.output_path or not Path(job.output_path).is_file():
+            # Fetch only metadata and counts, even when an older project contains hundreds of slides.
+            jobs = db.scalars(select(DigitalHumanJob).options(load_only(
+                DigitalHumanJob.id, DigitalHumanJob.title, DigitalHumanJob.source_type,
+                DigitalHumanJob.source_project_id, DigitalHumanJob.output_path, DigitalHumanJob.status,
+                DigitalHumanJob.total_count, DigitalHumanJob.updated_at, DigitalHumanJob.created_at,
+            )).where(DigitalHumanJob.user_id == user.id, DigitalHumanJob.status == "completed")
+                .order_by(DigitalHumanJob.created_at.desc())).all()
+            targets = []
+            latest = {}
+            for job in jobs:
+                source = job.source_type, job.source_project_id
+                ready = bool(job.output_path and Path(job.output_path).is_file())
+                policy = policy_map.get(("video", job.id))
+                if not ready and not policy:
                     continue
-                opts = job.get_options()
-                mode_label = "极速 2D 口型轨" if opts.get("presenter_mode") == "fast_2d" else "真人数字人演播"
-                targets.append(
-                    {
-                        "target_kind": "video",
-                        "target_id": job.id,
-                        "title": job.title or "数字人讲解视频",
-                        "subtitle": f"{mode_label} · {job.finished_count}/{job.total_count} 页 1080p MP4",
-                        "has_ppt": True,
-                        "has_video": True,
-                        "updated_at": float(job.updated_at or job.created_at or 0.0),
-                        "policy": policy_map.get(("video", job.id)) or _default_policy_dict("video", job.id),
-                    }
-                )
+                if ready:
+                    latest.setdefault(source, job)
+                targets.append({
+                    "target_kind": "video", "target_id": job.id, "title": job.title or "讲解视频",
+                    "subtitle": f"讲解视频 · 已选 {job.total_count} 页",
+                    "source_kind": job.source_type, "source_id": job.source_project_id,
+                    "page_count": job.total_count, "has_ppt": job.total_count > 0, "has_video": ready,
+                    "updated_at": job.updated_at or job.created_at,
+                    "policy": policy or _default_policy_dict("video", job.id, policy_map.get(source)),
+                })
+
+            counts = select(func.count(SlideData.id)).where(
+                SlideData.project_id == Project.project_id
+            ).correlate(Project).scalar_subquery()
+            for proj in db.execute(select(
+                Project.project_id, Project.title, Project.topic, Project.share_enabled, Project.share_token,
+                Project.updated_at, Project.created_at, counts.label("pages"),
+            ).where(Project.user_id == user.id)):
+                key = ("landppt", proj.project_id)
+                legacy = bool(proj.share_enabled and proj.share_token)
+                targets.append({
+                    "target_kind": key[0], "target_id": key[1], "title": proj.title or proj.topic or "未命名课件",
+                    "subtitle": f"课件 · {proj.pages} 页", "page_count": proj.pages, "has_ppt": proj.pages > 0,
+                    "has_video": key in latest, "latest_video_id": latest[key].id if key in latest else None,
+                    "legacy_share_enabled": legacy, "legacy_share_url": f"/share/{proj.share_token}" if legacy else None,
+                    "updated_at": proj.updated_at or proj.created_at, "policy": policy_map.get(key) or _default_policy_dict(*key),
+                })
+            ready_pages = select(func.count(BananaPage.id)).where(
+                BananaPage.project_id == BananaProject.id, BananaPage.current_image_path.is_not(None),
+                BananaPage.current_image_path != "",
+            ).correlate(BananaProject).scalar_subquery()
+            for proj in db.execute(select(
+                BananaProject.id, BananaProject.title, BananaProject.updated_at, BananaProject.created_at,
+                ready_pages.label("pages"),
+            ).where(BananaProject.user_id == user.id)):
+                key = ("banana", proj.id)
+                targets.append({
+                    "target_kind": key[0], "target_id": key[1], "title": proj.title or "未命名图像课件",
+                    "subtitle": f"图像课件 · {proj.pages} 页成图", "page_count": proj.pages, "has_ppt": proj.pages > 0,
+                    "has_video": key in latest, "latest_video_id": latest[key].id if key in latest else None,
+                    "updated_at": proj.updated_at or proj.created_at, "policy": policy_map.get(key) or _default_policy_dict(*key),
+                })
 
             targets.sort(key=lambda item: item["updated_at"], reverse=True)
             return targets
 
+    response.headers.update(NO_STORE)
     items = await asyncio.to_thread(_load)
     return {"success": True, "targets": items}
 
 
+@router.get("/api/distribution/preview/{target_kind}/{target_id}")
+async def preview_distribution(
+    response: Response, target_kind: TargetKind, target_id: str, user: User = Depends(get_current_user_required),
+):
+    """Review exactly the page list and narration that would be published, without creating a link."""
+    def _preview():
+        with SessionLocal() as db:
+            policy = CoursewareSharePolicy(user_id=user.id, target_kind=target_kind, target_id=target_id)
+            content = editions.assemble(db, policy)
+            return {"revision": content["revision"], "pages": [
+                {"title": page["title"], "script": page["script"]} for page in content["slides"]
+            ]}
+
+    response.headers.update(NO_STORE)
+    return {"success": True, **await asyncio.to_thread(_preview)}
+
+
 @router.get("/api/distribution/policy/{target_kind}/{target_id}")
 async def get_distribution_policy(
+    response: Response,
     target_kind: TargetKind,
     target_id: str,
     user: User = Depends(get_current_user_required),
@@ -370,15 +377,17 @@ async def get_distribution_policy(
                 "has_video": vpath is not None,
                 "policy": editions.describe(row, db.scalars(select(PublishedEdition).where(
                     PublishedEdition.policy_id == row.id
-                ))) if row else _default_policy_dict(target_kind, target_id),
+                ))) if row else _default_policy_dict(target_kind, target_id, _parent_policy(db, user.id, target_kind, target_id)),
             }
 
+    response.headers.update(NO_STORE)
     data = await asyncio.to_thread(_load)
     return {"success": True, **data}
 
 
 @router.put("/api/distribution/policy/{target_kind}/{target_id}")
 async def update_distribution_policy(
+    response: Response,
     target_kind: TargetKind,
     target_id: str,
     body: PolicyUpdateBody,
@@ -403,14 +412,14 @@ async def update_distribution_policy(
                     user_id=user.id,
                     target_kind=target_kind,
                     target_id=target_id,
+                    **_brand_defaults(_parent_policy(db, user.id, target_kind, target_id)),
                 )
                 db.add(row)
 
             if body.watermark_enabled is not None:
                 row.watermark_enabled = bool(body.watermark_enabled)
             if body.watermark_text is not None:
-                style_check = WatermarkStyle(text=body.watermark_text)
-                row.watermark_text = style_check.text
+                row.watermark_text = body.watermark_text
             if body.watermark_opacity is not None:
                 row.watermark_opacity = float(body.watermark_opacity)
             if body.watermark_spacing is not None:
@@ -436,7 +445,8 @@ async def update_distribution_policy(
                 if (rotate or refresh) and not (active or change):
                     raise HTTPException(409, "分享已关闭，请先开启相应链接")
                 if (change and not active) or refresh:
-                    editions.publish(db, row, channel, video_path=vpath)
+                    expected = body.expected_ppt_revision if channel == "ppt" else body.expected_video_id
+                    editions.publish(db, row, channel, video_path=vpath, expected_revision=expected)
                     setattr(row, flag, True)
                 if rotate or (getattr(row, flag) and not getattr(row, token)):
                     setattr(row, token, generate_share_token())
@@ -452,6 +462,7 @@ async def update_distribution_policy(
                 ))),
             }
 
+    response.headers.update(NO_STORE)
     data = await asyncio.to_thread(_save)
     return {"success": True, **data}
 
@@ -476,7 +487,10 @@ async def watermark_preview_png(
     enabled: bool = Query(default=True),
     user: User = Depends(get_current_user_required),
 ):
-    style = WatermarkStyle(enabled=enabled, text=text or "云天智慧", opacity=opacity, spacing=spacing, size=size)
+    try:
+        style = WatermarkStyle(enabled=enabled, text=text, opacity=opacity, spacing=spacing, size=size)
+    except ValueError as exc:
+        raise HTTPException(422, "请输入 1 至 24 个字的单行水印") from exc
     raw = await asyncio.to_thread(render_watermark_preview_png, style)
     return Response(content=raw, media_type="image/png", headers=NO_STORE)
 

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import html
+from hashlib import sha256
+import json
 import time
 from pathlib import Path
 
@@ -97,6 +99,7 @@ def assemble(db, policy, *, persist=False):
     if not selected:
         raise HTTPException(422, "没有可发布的页面，请先完成课件制作")
     slides = []
+    media_stamps = []
     for index, spec in enumerate(selected):
         source = spec.get("source") if not job else None
         position = index + 1
@@ -136,14 +139,18 @@ def assemble(db, policy, *, persist=False):
                 image = resolve_project_file(owner, target_id, source.current_image_path)
         if image:
             _store(db, policy.id if persist else None, index, "image", image, "image/png")
+            stat = image.stat()
+            media_stamps.append((image.name, stat.st_size, stat.st_mtime_ns))
         slides.append({
             "index": index, "title": heading, "html": markup, "image": bool(image),
             "script": script, "actions": build_pointer_actions(script or heading, points),
         })
-    return {"title": title or "云智课件", "slides": slides}
+    revision = sha256(json.dumps([title, slides, media_stamps], sort_keys=True, ensure_ascii=False)
+                      .encode("utf-8")).hexdigest()
+    return {"title": title or "云智课件", "slides": slides, "revision": revision}
 
 
-def publish(db, policy, channel, *, video_path=None):
+def publish(db, policy, channel, *, video_path=None, expected_revision=None):
     """Replace an edition atomically. A failed publish leaves the previous copy available."""
     db.flush()
     edition = db.get(PublishedEdition, (policy.id, channel))
@@ -152,6 +159,8 @@ def publish(db, policy, channel, *, video_path=None):
     if channel == "ppt":
         db.execute(delete(PublishedMedia).where(PublishedMedia.policy_id == policy.id))
         edition.content = assemble(db, policy, persist=True)
+        if expected_revision and expected_revision != edition.content["revision"]:
+            raise HTTPException(409, "核对后课件内容已变动，请重新核对页面再发布")
         edition.page_count = len(edition.content["slides"])
     else:
         job = db.scalar(select(DigitalHumanJob).where(
@@ -163,6 +172,8 @@ def publish(db, policy, channel, *, video_path=None):
         ).order_by(DigitalHumanJob.created_at.desc()))
         if not job or not job.output_path or Path(job.output_path) != video_path or not video_path.is_file():
             raise HTTPException(422, "当前作品没有可发布的成片")
+        if expected_revision and expected_revision != job.id:
+            raise HTTPException(409, "最新成片已变动，请刷新后重新核对")
         stat = video_path.stat()
         edition.content = {"job_id": job.id, "title": job.title, "size": stat.st_size,
                            "modified": stat.st_mtime_ns}

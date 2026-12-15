@@ -1,4 +1,4 @@
-"""Share dialog controls retain the native link, clipboard and request handlers."""
+"""Verify the editor keeps unsaved work in place and never auto-publishes a project."""
 
 import pytest
 from playwright.sync_api import expect
@@ -6,219 +6,88 @@ from playwright.sync_api import expect
 from test_app_ui import browser, ui_page  # noqa: F401
 from test_antd_editor_ui import setup
 
-SIZES = [(1920, 1080), (1440, 900), (1024, 768), (390, 844), (320, 568), (844, 390)]
-TOKEN = "demonstration-token-" * 8
-SHARE_URL = "http://ui.test/share/" + TOKEN
-NARRATION_URL = SHARE_URL + "?narration=1&language=en"
 
-
-def open_share(page, load, narration=True):
-    state = setup(page, load)
-    page.route(
-        "**/share/generate",
-        lambda route: route.fulfill(json={"share_url": "/share/" + TOKEN}),
-    )
-    page.evaluate(
-        """enabled => {
-            window.landpptEditorConfig.hasSpeechScripts = enabled;
-            window.landpptEditorConfig.narrationLanguages = ['en', 'zh'];
-            window.sharedCopies = []; window.sharedOpens = [];
-            Object.defineProperty(navigator, 'clipboard', {configurable: true,
-                value: {writeText: url => {sharedCopies.push(url); return Promise.resolve();}}});
-            window.open = (url, target) => {sharedOpens.push([url, target]); return null;};
-        }""",
-        narration,
-    )
-    trigger = page.get_by_role("button", name="更多工具", exact=True)
-    trigger.click()
-    page.get_by_role("menuitem", name="分享链接", exact=True).click()
-    dialog = page.get_by_role("dialog", name="分享链接", exact=True)
-    expect(dialog).to_be_visible()
-    return state, dialog, trigger
-
-
-@pytest.mark.parametrize("width,height", SIZES)
-@pytest.mark.parametrize("narration", [False, True])
-def test_share_links_fit_and_copy_without_restyling_slides(
-    ui_page, width, height, narration
-):
+@pytest.mark.parametrize("width,height", [(1440, 900), (1024, 768), (390, 844), (320, 568)])
+@pytest.mark.parametrize("native", [False, True])
+def test_editor_routes_to_the_same_work_without_publishing(ui_page, width, height, native):
     page, load = ui_page
     page.set_viewport_size(dict(width=width, height=height))
-    state, dialog, trigger = open_share(page, load, narration)
+    if native:
+        page.route("**/static/antd/app.js*", lambda route: route.abort())
+    state = setup(page, load, native=native)
     artwork = page.locator("#slideFrame").get_attribute("srcdoc")
-    box = dialog.bounding_box()
-    assert box["x"] >= 0 and box["x"] + box["width"] <= width + 1
-    assert box["y"] >= 0 and box["y"] + box["height"] <= height + 1
-    assert dialog.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
-    expect(page.locator(".lp-share-modal > .lp-share-modal-dialog")).to_be_hidden()
-    expect(dialog.get_by_role("textbox", name="演示链接", exact=True)).to_have_value(
-        SHARE_URL
-    )
-    expect(dialog.get_by_role("textbox", name="讲解链接", exact=True)).to_have_count(
-        int(narration)
-    )
-    if narration:
-        expect(
-            dialog.get_by_role("textbox", name="讲解链接", exact=True)
-        ).to_have_value(NARRATION_URL)
-    for button in dialog.get_by_role("button").all():
-        button.scroll_into_view_if_needed()
-        rect = button.bounding_box()
-        assert rect["height"] >= (44 if width <= 700 else 32)
-        assert rect["x"] >= 0 and rect["x"] + rect["width"] <= width + 1
-        assert button.evaluate(
-            """e => {const r=e.getBoundingClientRect();
-            return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}"""
-        )
-    footer = dialog.locator(".ant-modal-footer").bounding_box()
-    assert footer["y"] + footer["height"] <= height + 1
-    dialog.get_by_role("button", name="复制链接", exact=True).click()
-    if narration:
-        dialog.get_by_role("button", name="复制讲解链接", exact=True).click()
-    assert page.evaluate("sharedCopies") == [SHARE_URL] + (
-        [NARRATION_URL] if narration else []
-    )
-    dialog.get_by_role("button", name="打开演示", exact=True).click()
-    if narration:
-        dialog.get_by_role("button", name="打开讲解", exact=True).click()
-    assert page.evaluate("sharedOpens") == [[SHARE_URL, "_blank"]] + (
-        [[NARRATION_URL, "_blank"]] if narration else []
-    )
-    page.keyboard.press("Escape")
-    expect(dialog).not_to_be_visible()
-    expect(trigger).to_be_focused()
+    page.evaluate("""() => {
+        window.opens = [];
+        window.open = (...args) => window.opens.push(args);
+    }""")
+    if native:
+        page.evaluate("() => showShareDialog()")
+    else:
+        page.get_by_role("button", name="更多工具", exact=True).click()
+        page.get_by_role("menuitem", name="分享链接", exact=True).click()
+    assert page.evaluate("window.opens") == [["/distribution?kind=landppt&id=ui-editor", "_blank", "noopener"]]
     assert page.locator("#slideFrame").get_attribute("srcdoc") == artwork
     assert not state["errors"] and not state["writes"]
+    assert not any(path.endswith("/share/generate") for path in state["reads"])
 
 
-def test_share_disable_failure_retains_links_and_success_closes(ui_page):
-    page, load = ui_page
-    state, dialog, trigger = open_share(page, load)
-    requests = []
+def _manager(page, load, requested="deck"):
+    policy = dict(watermark_enabled=False, watermark_text="示例", watermark_opacity=.09, watermark_spacing=100,
+                  watermark_size=24, pointer_enabled=True, pointer_shape="hand",
+                  share_ppt_enabled=False, share_video_enabled=False)
+    items = [dict(target_kind="landppt", target_id=key, title=title, subtitle="课件 · 3 页", page_count=3,
+                  has_ppt=True, has_video=False, updated_at=1, policy=policy,
+                  legacy_share_enabled=key == "deck", legacy_share_url="/share/old" if key == "deck" else None)
+             for key, title in [("other", "另一份作品"), ("deck", "正在编辑的课件")]]
+    writes = []
 
-    def disable(route):
-        requests.append((route.request.method, route.request.post_data))
-        if len(requests) == 1:
-            route.fulfill(status=503, json={"detail": "暂时不可用"})
+    def reply(route):
+        req = route.request
+        if req.method == "GET" and "/preview/" in req.url:
+            route.fulfill(json={"success": True, "revision": "r1", "pages": [{"title": "核对页", "script": "核对讲稿"}]})
+        elif req.method == "GET":
+            route.fulfill(json={"success": True, "targets": items})
         else:
-            route.fulfill(json={"success": True})
+            writes.append((req.method, req.url.split("/api/")[-1], req.post_data_json if req.post_data else None))
+            route.fulfill(json={"success": True, "policy": {**policy, "share_ppt_enabled": True,
+                          "share_ppt_url": "/s/ppt/test-link", "ppt_page_count": 1, "ppt_published_at": 2},
+                          "has_video": False})
 
-    page.route("**/share/disable", disable)
-    dialog.get_by_role("button", name="禁用分享", exact=True).click()
-    expect(page.get_by_text("禁用分享失败: 禁用分享失败", exact=True)).to_be_visible()
-    expect(dialog).to_be_visible()
-    expect(dialog.get_by_role("textbox", name="演示链接", exact=True)).to_have_value(
-        SHARE_URL
-    )
-    dialog.get_by_role("button", name="禁用分享", exact=True).click()
-    expect(dialog).not_to_be_visible()
-    expect(trigger).to_be_focused()
-    assert requests == [("POST", None), ("POST", None)]
-    assert not state["errors"]
+    page.route("**/api/distribution/**", reply)
+    page.route("**/api/projects/*/share/disable", reply)
+    load("pages/distribution/index.html", path="/distribution?kind=landppt&id=" + requested)
+    return writes
 
 
-def test_share_clipboard_fallback_and_keyboard_tooltip(ui_page):
+@pytest.mark.parametrize("width", [1440, 1200, 1024, 768, 390, 320])
+def test_publish_requires_review_and_keeps_legacy_separate(ui_page, width):
     page, load = ui_page
-    state, dialog, _ = open_share(page, load, narration=False)
-    page.evaluate(
-        """() => {
-          navigator.clipboard.writeText = () => Promise.reject(new Error('denied'));
-          document.execCommand = command => {
-            if(command === 'copy') sharedCopies.push(document.querySelector('body > textarea').value);
-            return true;
-          };
-        }"""
-    )
-    copy = dialog.get_by_role("button", name="复制链接", exact=True)
-    copy.focus()
-    expect(page.get_by_role("tooltip", name="复制链接", exact=True)).to_be_visible()
-    page.keyboard.press("Enter")
-    expect(page.get_by_text("分享链接已复制到剪贴板！", exact=True)).to_be_visible()
-    assert page.evaluate("sharedCopies") == [SHARE_URL]
-    assert page.locator("body > textarea").count() == 0
-    assert not state["errors"] and not state["writes"]
+    page.set_viewport_size(dict(width=width, height=840))
+    writes = _manager(page, load)
+    expect(page.get_by_role("heading", name="正在编辑的课件", level=2)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    expect(page.get_by_role("link", name="去制作视频")).to_have_attribute(
+        "href", "/digital-human?tab=video&source=landppt&project=deck")
+    page.get_by_role("button", name="核对并发布").click()
+    expect(page.get_by_text("核对讲稿", exact=True)).to_be_visible()
+    assert writes == []
+    page.get_by_role("button", name="确认发布").click()
+    expect(page.get_by_role("button", name="更换链接")).to_be_visible()
+    assert writes == [("PUT", "distribution/policy/landppt/deck", {"share_ppt_enabled": True, "expected_ppt_revision": "r1"})]
+    page.get_by_role("button", name="撤回旧链接").click()
+    page.locator(".ant-modal-confirm .ant-btn-primary").click()
+    expect(page.get_by_text("旧版演示链接仍在分享", exact=True)).to_have_count(0)
+    assert writes[-1] == ("POST", "projects/deck/share/disable", None)
+    expect(page.get_by_role("button", name="更换链接")).to_be_visible()
 
 
-@pytest.mark.parametrize("close", ["button", "header", "mask"])
-def test_share_reopens_with_one_dialog_and_returns_focus(ui_page, close):
+def test_missing_or_filtered_work_does_not_silently_select_another_project(ui_page):
     page, load = ui_page
-    state, dialog, trigger = open_share(page, load)
-    for _ in range(3):
-        expect(page.get_by_role("dialog")).to_have_count(1)
-        if close == "mask":
-            page.locator(".ant-modal-wrap").click(position=dict(x=4, y=4))
-        else:
-            dialog.get_by_role(
-                "button",
-                name="关闭" if close == "button" else "关闭分享弹窗",
-                exact=True,
-            ).click()
-        expect(dialog).not_to_be_visible()
-        expect(trigger).to_be_focused()
-        assert page.locator(".lp-share-modal").count() == 0
-        trigger.click()
-        page.get_by_role("menuitem", name="分享链接", exact=True).click()
-        expect(dialog).to_be_visible()
-    assert not state["errors"] and not state["writes"]
-
-
-def test_share_generation_failure_leaves_editor_usable(ui_page):
-    page, load = ui_page
-    state = setup(page, load)
-    page.route(
-        "**/share/generate",
-        lambda route: route.fulfill(status=503, json={"detail": "不可用"}),
-    )
-    page.get_by_role("button", name="更多工具", exact=True).click()
-    page.get_by_role("menuitem", name="分享链接", exact=True).click()
-    expect(
-        page.get_by_text("生成分享链接失败: 生成分享链接失败", exact=True)
-    ).to_be_visible()
-    expect(page.get_by_role("dialog")).to_have_count(0)
-    expect(page.get_by_role("button", name="保存", exact=True)).to_be_enabled()
-    expect(page.get_by_text("正在生成分享链接...", exact=True)).not_to_be_visible()
-    assert not state["errors"] and not state["writes"]
-
-
-def test_share_url_is_text_and_focus_stays_in_dialog(ui_page):
-    page, load = ui_page
-    state = setup(page, load)
-    unsafe = '/share/<img src=x onerror="window.shareInjected=true">'
-    page.route(
-        "**/share/generate", lambda route: route.fulfill(json={"share_url": unsafe})
-    )
-    page.evaluate("() => {showShareDialog()}")
-    dialog = page.get_by_role("dialog", name="分享链接", exact=True)
-    expect(dialog).to_be_visible()
-    expect(dialog.get_by_role("textbox", name="演示链接", exact=True)).to_have_value(
-        "http://ui.test" + unsafe
-    )
-    assert not page.evaluate("!!window.shareInjected")
-    assert page.locator(".lp-share-modal img").count() == 0
-    for _ in range(12):
-        page.keyboard.press("Tab")
-        assert dialog.evaluate("e => e.contains(document.activeElement)")
-    expect(page.get_by_text("正在生成分享链接...", exact=True)).not_to_be_visible()
-    assert not state["errors"]
-
-
-def test_share_native_fallback_keeps_original_actions_without_react(ui_page):
-    page, load = ui_page
-    page.route("**/static/antd/app.js*", lambda route: route.abort())
-    state = setup(page, load, native=True)
-    page.evaluate("() => {showShareDialog()}")
-    modal = page.locator(".lp-share-modal")
-    expect(modal).to_be_visible()
-    expect(page.locator("#lpShareUrlBox")).to_have_text(
-        "http://ui.test/share/ui-editor"
-    )
-    expect(modal.get_by_role("button", name="复制链接", exact=True)).to_be_visible()
-    expect(modal.get_by_role("button", name="禁用分享", exact=True)).to_be_visible()
-    modal.get_by_role("button", name="关闭", exact=True).click()
-    expect(modal).not_to_be_visible()
-    page.evaluate("() => {showShareDialog()}")
-    expect(modal).to_be_visible()
-    page.keyboard.press("Escape")
-    expect(modal).not_to_be_visible()
-    assert not state["errors"]
+    writes = _manager(page, load, "missing")
+    expect(page.get_by_text("指定的作品不存在或不可访问，请重新选择。")).to_be_visible()
+    expect(page.get_by_role("button", name="核对并发布")).to_have_count(0)
+    page.get_by_text("正在编辑的课件", exact=True).click()
+    page.get_by_placeholder("搜索作品名称").fill("另一份")
+    expect(page.get_by_text("当前作品不在筛选结果中，请选择要管理的作品。")).to_be_visible()
+    expect(page.get_by_role("button", name="核对并发布")).to_have_count(0)
+    assert not writes

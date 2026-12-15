@@ -42,7 +42,7 @@
 
 @media (max-width: 1024px) {
   .dist-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -161,7 +161,7 @@
 
 @media (max-width: 760px) {
   .dist-share-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -195,4 +195,40 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   word-break: break-all;
+}
+
+.dist-page, .dist-grid > *, .dist-settings > *, .dist-share-card { min-width: 0; }
+.dist-detail { display: grid; gap: 16px; overflow-wrap: anywhere; }
+.dist-detail h2 { font-size: 20px; line-height: 1.4; margin: 0 0 4px; }
+.dist-detail .ant-alert, .dist-share-grid, .dist-legacy, .dist-target-list { margin-top: 14px; }
+.dist-share-card { align-items: flex-start; }
+.dist-target-item { flex-shrink: 0; color: inherit; }
+.dist-target-title { max-width: 100%; }
+.dist-target-item:focus-visible { outline: 2px solid var(--ac-primary, #6366f1); outline-offset: -3px; }
+.dist-info, .dist-related { font-size: 13px; color: var(--lp-secondary); line-height: 1.65; }
+.dist-related { margin-top: 10px; }
+.dist-related .ant-btn { height: auto; max-width: 100%; text-align: left; white-space: normal; }
+.dist-settings { display: grid; grid-template-columns: 1.1fr 1fr; gap: 22px; }
+.dist-wm-stage { padding: clamp(14px, 3vw, 30px); margin-bottom: 12px; box-sizing: border-box; }
+.dist-wm-stage h3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.dist-controls { display: flex; flex-direction: column; gap: 12px; }
+.dist-controls .ant-slider { margin-block: 6px; }
+.dist-link-box { width: 100%; min-width: 0; color: inherit; box-sizing: border-box; }
+.dist-legacy { border-color: #e8ac47; }
+.dist-review { max-height: 48vh; overflow-y: auto; padding-left: 28px; overflow-wrap: anywhere; }
+.dist-review p { margin: 4px 0 16px; white-space: pre-wrap; }
+.dist-detail .ant-card { container-type: inline-size; }
+@container (max-width: 610px) {
+  .dist-settings, .dist-share-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1024px) {
+  .dist-target-list { max-height: 275px; }
+}
+@media (max-width: 600px) {
+  .dist-detail .ant-card-body { padding: 14px; }
+  .dist-hero { padding: 16px; }
+  .dist-page .ant-btn, .dist-target-item { min-height: 42px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dist-target-item, .dist-target-item:hover { transition: none; transform: none; }
 }
