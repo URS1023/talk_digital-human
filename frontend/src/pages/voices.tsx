@@ -3,6 +3,7 @@ import { AudioOutlined, SoundOutlined } from '@ant-design/icons';
 import { useVoiceForm } from '../components/digital-human/voice-form';
 import { useMediaPreview } from '../components/digital-human/use-media-preview';
 import { MediaHeader, MIMO_PROVIDER, useMediaResource, videoHref, type DHVoiceItem } from '../components/digital-human/studio';
+import { YUNZHI_BG, YUNZHI_ICONS, YunzhiIcon } from '../components/yunzhi-assets';
 import '../components/workspace-bento.css';
 
 const LANG_LABEL: Record<string, string> = {
@@ -23,6 +24,8 @@ export default function Voices() {
         title="音色工坊"
         description="在线试听自然与优选讲解音色，或上传 10 秒授权录音克隆个人专属声音。"
         icon={<SoundOutlined />}
+        iconSrc={YUNZHI_ICONS.navVoices}
+        bannerBg={YUNZHI_BG.moduleVoices}
         loading={loading}
         error={error}
         refresh={refresh}
@@ -40,14 +43,14 @@ export default function Voices() {
         ) : error && !voices.length ? null : !voices.length ? (
           <Empty description="暂无可用音色" />
         ) : (
-          <div className="dh-voice-grid">
+          <div className="dh-voice-grid ac-stagger">
             {voices.map(voice => {
               const isMimo = voice.tts_provider === MIMO_PROVIDER;
               return (
                 <article key={voice.id} className="dh-voice-card ac-media-card">
                   <div className="dh-voice-card__top">
                     <span className={`dh-voice-icon${isMimo ? ' is-mimo' : ''}`} aria-hidden>
-                      <SoundOutlined />
+                      <YunzhiIcon src={isMimo ? YUNZHI_ICONS.modAudition : YUNZHI_ICONS.navVoices} size={30} />
                     </span>
                     <div className="dh-voice-card__meta">
                       <strong title={voice.name}>{voice.name}</strong>

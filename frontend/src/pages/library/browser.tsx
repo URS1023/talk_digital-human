@@ -6,6 +6,7 @@ import { request } from '../../api';
 import { openImageDeck } from '../../components/courseware/import-pptx';
 import { AssetCard, assetKey, extraStatuses, type Asset } from './asset-card';
 import { collections, readFilters, saveFilters, type Collection, type Filters } from './collections';
+import { YUNZHI_BG, YunzhiIcon } from '../../components/yunzhi-assets';
 import '../../components/workspace-bento.css';
 import '../projects.css';
 
@@ -19,6 +20,7 @@ export interface QuickActionCard {
   badge?: { text: string; tone: 'new' | 'hot' | 'indigo' };
   icon?: ReactNode;
   image?: string;
+  vectorIcon?: string;
 }
 
 export interface SubFilterOption {
@@ -38,6 +40,10 @@ interface Props {
   quickActions?: QuickActionCard[];
   subFilters?: SubFilterOption[];
   showParentLink?: boolean;
+  bannerBg?: string;
+  bannerVivid?: boolean;
+  bannerIcon?: string;
+  bannerDescription?: string;
 }
 
 const allStates = [
@@ -56,6 +62,10 @@ export default function LibraryBrowser({
   quickActions,
   subFilters,
   showParentLink = false,
+  bannerBg,
+  bannerVivid = false,
+  bannerIcon,
+  bannerDescription,
 }: Props) {
   const { message } = App.useApp();
   const [activeCollection, setActiveCollection] = useState<Collection>(initialCollection);
@@ -186,6 +196,29 @@ export default function LibraryBrowser({
 
   return (
     <div className="projects-page library-browser">
+      {bannerBg && (
+        <header
+          className={`ac-module-banner${bannerVivid ? ' is-vivid' : ''}`}
+          style={{ backgroundImage: `url(${bannerBg})` }}
+        >
+          <div className="ac-module-banner__lead">
+            {bannerIcon && (
+              <div className="ac-module-banner__badge">
+                <YunzhiIcon src={bannerIcon} size={38} />
+              </div>
+            )}
+            <div className="ac-module-banner__copy">
+              {showParentLink && <a className="library-parent" href="/projects">我的课件</a>}
+              <h1>{titleOverride || entry.title}</h1>
+              {bannerDescription && <p>{bannerDescription}</p>}
+            </div>
+          </div>
+          <div className="ac-module-banner__actions">
+            <Button type="primary" size="large" href={actionHref}>{action}</Button>
+          </div>
+        </header>
+      )}
+
       {quickActions && quickActions.length > 0 && (
         <section className="ac-lib-quick-grid ac-stagger" aria-label="快捷创作入口">
           {quickActions.map(card => (
@@ -197,7 +230,11 @@ export default function LibraryBrowser({
                 </div>
                 <div className="ac-lib-quick-sub">{card.sub}</div>
               </div>
-              {card.image ? (
+              {card.vectorIcon ? (
+                <span className="ac-lib-quick-vec" aria-hidden="true">
+                  <YunzhiIcon src={card.vectorIcon} size={38} />
+                </span>
+              ) : card.image ? (
                 <img className="ac-3d-icon ac-lib-quick-img" src={card.image} alt="" loading="lazy" />
               ) : (
                 <span className="ac-lib-quick-icon" aria-hidden>{card.icon}</span>
@@ -208,16 +245,25 @@ export default function LibraryBrowser({
       )}
 
       <div className="ac-section-card ac-lib-surface">
-        <div className="page-heading ac-lib-heading">
-          <div>
-            {showParentLink && <a className="library-parent" href="/projects">我的课件</a>}
+        {!bannerBg ? (
+          <div className="page-heading ac-lib-heading">
+            <div>
+              {showParentLink && <a className="library-parent" href="/projects">我的课件</a>}
+              <div className="ac-lib-title-row">
+                <h1>{titleOverride || entry.title}</h1>
+                {library && <span className="library-total">共 {library.total} 件</span>}
+              </div>
+            </div>
+            <Button type="primary" href={actionHref}>{action}</Button>
+          </div>
+        ) : (
+          <div className="page-heading ac-lib-heading">
             <div className="ac-lib-title-row">
-              <h1>{titleOverride || entry.title}</h1>
+              <span className="ac-lib-subhead">作品列表</span>
               {library && <span className="library-total">共 {library.total} 件</span>}
             </div>
           </div>
-          <Button type="primary" href={actionHref}>{action}</Button>
-        </div>
+        )}
 
         {subFilters && subFilters.length > 0 && (
           <div className="ac-subfilter-row" role="tablist" aria-label="课件来源筛选">
@@ -363,7 +409,11 @@ export default function LibraryBrowser({
               })}
             </div>
           ) : library ? (
-            <Empty description={filters.search ? '没有找到匹配的作品' : filtered ? '没有符合当前筛选的作品' : empty}>
+            <Empty
+              className="ac-lib-empty"
+              image={YUNZHI_BG.emptyStudio}
+              description={filters.search ? '没有找到匹配的作品' : filtered ? '没有符合当前筛选的作品' : empty}
+            >
               <Button type="primary" href={actionHref}>{action}</Button>
             </Empty>
           ) : loading && <div className="cw-wait" />}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Empty, Pagination, Space, Table, Tag } from 'antd';
 import { request, type ApiData } from '../api';
 import { CreditActions } from '../components/credit-actions';
+import { YUNZHI_BG, YUNZHI_ICONS, YunzhiIcon } from '../components/yunzhi-assets';
 import { formatTime } from '../forms';
 
 const typeLabels: Record<string, string> = { consume: '消耗', recharge: '充值', redemption: '兑换', admin_adjust: '管理员调整', refund: '退款', daily_checkin: '每日签到', invite_reward: '邀请码赠送' };
@@ -45,7 +46,20 @@ export default function Credits({ data }: { data: ApiData }) {
   }, []);
   const amount = (record: ApiData) => <span className={record.amount < 0 ? 'credit-amount-negative' : 'credit-amount-positive'}>{record.amount >= 0 ? '+' : ''}{record.amount}</span>;
   return <div className="account-page credits-page">
-    <div className="page-heading"><div><h1>我的积分</h1><p>查看余额、兑换和交易记录</p></div><Button href="/auth/profile#credits">个人资料</Button></div>
+    <header className="ac-module-banner" style={{ backgroundImage: `url(${YUNZHI_BG.moduleCustom})` }}>
+      <div className="ac-module-banner__lead">
+        <div className="ac-module-banner__badge">
+          <YunzhiIcon src={YUNZHI_ICONS.navCredits} size={38} />
+        </div>
+        <div className="ac-module-banner__copy">
+          <h1>我的积分</h1>
+          <p>查看积分余额、签到兑换、计费参考与完整交易流水记录。</p>
+        </div>
+      </div>
+      <div className="ac-module-banner__actions">
+        <Button href="/auth/profile#credits">个人资料</Button>
+      </div>
+    </header>
     {statsError && <Alert type="error" showIcon title={statsError} action={<Button onClick={loadStats}>重试</Button>} className="page-error" />}
     <div className="stats-grid credits-stats">{[['当前余额', 'balance'], ['累计消耗', 'total_consumed'], ['累计充值', 'total_recharged']].map(([label, field]) => <div className="stat-card" key={field}><span className="stat-title">{label}</span><strong className="stat-number">{stats[field] == null ? '—' : Number(stats[field]).toLocaleString()}</strong></div>)}</div>
     <CreditActions onBalance={balance => setStats(previous => ({ ...previous, balance }))} onChanged={() => { loadStats(); loadRecords(1); }} />

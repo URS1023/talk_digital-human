@@ -4,6 +4,7 @@ import { Alert, Button, Card, Collapse, Empty, Flex, Input, Pagination, Select, 
 import { FileTextOutlined, LinkOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { ProjectSources, type SourceSummary } from './project-sources';
+import { YUNZHI_BG, YUNZHI_ICONS, YunzhiIcon } from './yunzhi-assets';
 
 const labels: Record<string, string> = { file: '文件资料', url: '网页链接', mixed: '混合资料', manual: '仅文字' };
 
@@ -66,7 +67,20 @@ export function SourceLibrary({ active, projectId: fixedProjectId, onSourcesSave
   function clearScope() { setProjectId(''); setScope(null); setPage(1); const url = new URL(location.href); url.searchParams.delete('project'); url.searchParams.delete('slide'); history.replaceState(history.state, '', url); }
   const clear = () => { setSearch(''); setQuery(''); setKind(''); setSort('newest'); setPage(1); };
   return <div className="source-library settings-stack">
-    <div className="page-heading"><div><h1 ref={heading} tabIndex={-1}>项目资料</h1><p>按项目整理附件和网页链接</p></div><ResourceReturn project={projectId} /></div>
+    <header className="ac-module-banner" style={{ backgroundImage: `url(${YUNZHI_BG.moduleTextbook})` }}>
+      <div className="ac-module-banner__lead">
+        <div className="ac-module-banner__badge">
+          <YunzhiIcon src={YUNZHI_ICONS.modProjectSources} size={38} />
+        </div>
+        <div className="ac-module-banner__copy">
+          <h1 ref={heading} tabIndex={-1}>项目资料</h1>
+          <p>按项目集中整理上传附件与网页参考链接，随时补充或同步重生成大纲。</p>
+        </div>
+      </div>
+      <div className="ac-module-banner__actions">
+        <ResourceReturn project={projectId} />
+      </div>
+    </header>
     <Typography.Text type="secondary">修改资料后，需重新生成大纲才会应用到内容。</Typography.Text>
     {projectId && <Flex align="center" gap={8} className="source-library-scope"><Tag><Typography.Text ellipsis={{ tooltip: scope?.title }}>项目：{scope?.title || '当前项目'}</Typography.Text></Tag>{!fixedProjectId && <Button type="link" size="small" disabled={!!editing} aria-label="查看所有项目资料" onClick={clearScope}>所有项目</Button>}</Flex>}
     <Card size="small"><div className="source-library-toolbar">

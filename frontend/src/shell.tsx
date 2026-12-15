@@ -2,33 +2,22 @@ import { createContext, memo, useContext, useEffect, useRef, useState, type Reac
 import { App, Button, Drawer, Dropdown, Input, Space, Tooltip } from 'antd';
 import {
   ArrowLeftOutlined,
-  AudioOutlined,
   BellOutlined,
-  BookOutlined,
   DownOutlined,
-  FolderOutlined,
   HeartOutlined,
-  HomeOutlined,
-  IdcardOutlined,
-  LayoutOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuOutlined,
   MenuUnfoldOutlined,
-  PlayCircleOutlined,
-  RocketOutlined,
   SearchOutlined,
   SettingOutlined,
-  ShareAltOutlined,
-  TeamOutlined,
-  ThunderboltOutlined,
   UpOutlined,
   UserOutlined,
-  VideoCameraOutlined,
 } from '@ant-design/icons';
 import { AppearanceToggle } from './components/appearance';
 import WorkspaceAvailability from './components/workspace-availability';
 import { BrandSymbol } from './components/brand-symbol';
+import { YUNZHI_ICONS, YunzhiIcon } from './components/yunzhi-assets';
 import { version } from '../package.json';
 import { modalFocus } from './components/modal-focus';
 import { NotificationDrawer, SiteAnnouncement } from './components/shell-feedback';
@@ -177,17 +166,17 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
     onOk: () => { location.href = '/auth/logout'; },
   });
 
-  // Promoted 1-level Portal Navigation (zero nested directory hops, zero cross-module top tabs)
+  // Promoted 1-level Portal Navigation with custom transparent vector-glass icons
   const primaryLinks: NavEntry[] = [
-    { label: '创作空间', href: '/dashboard', icon: <HomeOutlined aria-hidden /> },
-    { label: 'AI 创作', href: '/create', icon: <RocketOutlined aria-hidden />, badge: { text: 'NEW', tone: 'new' } },
-    { label: '视频制作', href: '/video-studio', icon: <VideoCameraOutlined aria-hidden /> },
-    { label: '数字人形象', href: '/avatars', icon: <TeamOutlined aria-hidden /> },
-    { label: '音色工坊', href: '/voices', icon: <AudioOutlined aria-hidden /> },
+    { label: '创作空间', href: '/dashboard', icon: <YunzhiIcon src={YUNZHI_ICONS.navWorkspace} size={22} /> },
+    { label: 'AI 创作', href: '/create', icon: <YunzhiIcon src={YUNZHI_ICONS.navCreate} size={22} />, badge: { text: 'NEW', tone: 'new' } },
+    { label: '视频制作', href: '/video-studio', icon: <YunzhiIcon src={YUNZHI_ICONS.navVideo} size={22} /> },
+    { label: '数字人形象', href: '/avatars', icon: <YunzhiIcon src={YUNZHI_ICONS.navAvatars} size={22} /> },
+    { label: '音色工坊', href: '/voices', icon: <YunzhiIcon src={YUNZHI_ICONS.navVoices} size={22} /> },
     {
       label: '模板广场',
       href: '/global-master-templates',
-      icon: <LayoutOutlined aria-hidden />,
+      icon: <YunzhiIcon src={YUNZHI_ICONS.navTemplates} size={22} />,
       match: (_p, pg) => pg === 'templates' || pg === 'template-packages',
     },
   ];
@@ -196,7 +185,7 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
     {
       label: '我的课件',
       href: '/projects',
-      icon: <FolderOutlined aria-hidden />,
+      icon: <YunzhiIcon src={YUNZHI_ICONS.navDecks} size={22} />,
       match: (pathname, pg) =>
         pathname === '/projects' ||
         pathname.startsWith('/projects/') ||
@@ -205,25 +194,25 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
     {
       label: '我的视频',
       href: '/library/videos',
-      icon: <PlayCircleOutlined aria-hidden />,
+      icon: <YunzhiIcon src={YUNZHI_ICONS.navVideos} size={22} />,
       match: (_p, pg) => pg === 'library-videos',
     },
     {
       label: '我的定制',
       href: '/my-customizations',
-      icon: <IdcardOutlined aria-hidden />,
+      icon: <YunzhiIcon src={YUNZHI_ICONS.navCustom} size={22} />,
       match: (_p, pg) => pg === 'my-customizations',
     },
     {
       label: '教材与资料',
       href: '/library/textbooks',
-      icon: <BookOutlined aria-hidden />,
+      icon: <YunzhiIcon src={YUNZHI_ICONS.navTextbooks} size={22} />,
       match: (_p, pg) => ['library-textbooks', 'image-gallery', 'project-sources', 'exports', 'resources'].includes(pg),
     },
     {
       label: '发布与分享',
       href: '/distribution',
-      icon: <ShareAltOutlined aria-hidden />,
+      icon: <YunzhiIcon src={YUNZHI_ICONS.navShare} size={22} />,
       badge: { text: '双链', tone: 'indigo' },
       match: (_p, pg) => pg === 'distribution',
     },
@@ -330,13 +319,13 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
           <div className="sidebar-bottom">
             {data.creditsEnabled && (
               <a className="sidebar-credits" href="/credits" aria-current={location.pathname === '/credits' ? 'page' : undefined}>
-                <span aria-hidden>◈</span>
+                <YunzhiIcon src={YUNZHI_ICONS.navCredits} size={20} />
                 <span className="app-nav-label">我的积分</span>
               </a>
             )}
             {data.user?.is_admin && (
               <a href="/ai-config" aria-label="系统配置" aria-current={location.pathname === '/ai-config' ? 'page' : undefined}>
-                <SettingOutlined aria-hidden />
+                <YunzhiIcon src={YUNZHI_ICONS.navSettings} size={20} />
                 <span className="app-nav-label">系统配置</span>
               </a>
             )}
@@ -390,7 +379,7 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
                   <div className="ac-header-pills">
                     <WorkspaceAvailability admin={!!data.user.is_admin} />
                     <a className="ac-pill-ai-create" href="/create">
-                      <RocketOutlined aria-hidden />
+                      <YunzhiIcon src={YUNZHI_ICONS.actAiMagic} size={18} />
                       <span>AI 创作</span>
                     </a>
                   </div>
@@ -513,19 +502,19 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
         <aside className={`ac-service-dock${dockCollapsed ? ' is-collapsed' : ''}`} aria-label="快捷工具坞">
           <div className="ac-service-dock__list">
             <a className="ac-service-dock__item is-active" href="/create">
-              <RocketOutlined aria-hidden />
+              <YunzhiIcon src={YUNZHI_ICONS.navCreate} size={22} />
               <span>创作</span>
             </a>
             <a className="ac-service-dock__item" href="/create/image2k">
-              <ThunderboltOutlined aria-hidden />
+              <YunzhiIcon src={YUNZHI_ICONS.mod2kRedraw} size={22} />
               <span>2K图</span>
             </a>
             <a className="ac-service-dock__item" href="/video-studio">
-              <VideoCameraOutlined aria-hidden />
+              <YunzhiIcon src={YUNZHI_ICONS.navVideo} size={22} />
               <span>制片</span>
             </a>
             <a className="ac-service-dock__item" href="/distribution">
-              <ShareAltOutlined aria-hidden />
+              <YunzhiIcon src={YUNZHI_ICONS.navShare} size={22} />
               <span>发布</span>
             </a>
           </div>

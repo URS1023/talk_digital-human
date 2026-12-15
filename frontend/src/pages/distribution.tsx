@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Alert, Button, Card, Empty, Input, Select, Space, Spin, Tag } from 'antd';
-import { ReloadOutlined, ShareAltOutlined } from '@ant-design/icons';
+import { ReloadOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
+import { YUNZHI_BG, YUNZHI_ICONS, YunzhiIcon } from '../components/yunzhi-assets';
 import {
   dateOf, displayKind, distributionUrl, filterOf, findTarget, isLive, keyOf, targetKinds, targetSubtitle,
   type Target, type TargetFilter,
@@ -75,11 +76,20 @@ export default function DistributionPage(_props: { data: ApiData }) {
   }));
 
   return <div className="dist-page">
-    <div className="dist-hero">
-      <div><h1><ShareAltOutlined /> 发布与分享</h1><p>{item
-        ? '核对观看范围，分别管理互动讲解和视频链接。' : '选择要管理的作品。打开作品不会自动发布。'}</p></div>
-      {item ? <Button href={distributionUrl(filter, search)} disabled={busy || dirty}>返回作品选择</Button> :
-        !error && <Button loading={loading} onClick={refresh} icon={<ReloadOutlined />}>刷新作品</Button>}
+    <div className="dist-hero ac-module-banner" style={{ backgroundImage: `url(${YUNZHI_BG.moduleShare})` }}>
+      <div className="ac-module-banner__lead">
+        <span className="ac-module-banner__badge" aria-hidden="true">
+          <YunzhiIcon src={YUNZHI_ICONS.navShare} size={36} />
+        </span>
+        <div className="ac-module-banner__copy">
+          <h1>发布与分享</h1>
+          <p>{item ? '核对观看范围，分别管理互动讲解和视频链接。' : '选择要管理的作品，支持防盗水印与双链独立发布。打开作品不会自动发布。'}</p>
+        </div>
+      </div>
+      <div className="ac-module-banner__actions">
+        {item ? <Button size="large" href={distributionUrl(filter, search)} disabled={busy || dirty}>返回作品选择</Button> :
+          !error && <Button size="large" loading={loading} onClick={refresh} icon={<ReloadOutlined />}>刷新作品</Button>}
+      </div>
     </div>
     {loading ? <Spin size="large" /> : error ? <Alert type="error" showIcon title="暂时无法载入作品" description={error}
       action={<Button onClick={refresh}>重试</Button>} /> :

@@ -5,6 +5,7 @@ import { request } from '../api';
 import { useAvatarForms } from '../components/digital-human/avatar-forms';
 import { useMediaPreview } from '../components/digital-human/use-media-preview';
 import { MediaHeader, useMediaResource, videoHref, type DHAvatarItem } from '../components/digital-human/studio';
+import { YUNZHI_BG, YUNZHI_ICONS } from '../components/yunzhi-assets';
 import '../components/workspace-bento.css';
 
 const STUDIO_BACKDROPS = [
@@ -70,6 +71,9 @@ export default function AvatarLibrary() {
         title="数字人形象库"
         description="按风格挑选演播室讲师形象，弹窗试看高清预览或配置默认音色与绿幕参数。"
         icon={<UserOutlined />}
+        iconSrc={YUNZHI_ICONS.navAvatars}
+        bannerBg={YUNZHI_BG.moduleAvatar}
+        vivid
         loading={loading}
         error={error}
         refresh={refreshAll}

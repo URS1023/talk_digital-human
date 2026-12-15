@@ -5,7 +5,7 @@ import { request, type ApiData } from '../api';
 import { useAdminActions } from '../components/admin-data';
 import { modalFocus } from '../components/modal-focus';
 import { downloadTemplate, templateAPI, TemplateMore, TemplatePreview, TemplateThumbnail } from '../components/templates';
-import { YUNZHI_ASSETS } from '../components/yunzhi-assets';
+import { YUNZHI_BG, YUNZHI_ICONS, YunzhiIcon } from '../components/yunzhi-assets';
 import { TemplateEdit, TemplateGeneration } from './template-edit';
 import '../components/ambient-wizard.css';
 import './templates.css';
@@ -73,7 +73,23 @@ export default function Templates({ data }: { data: ApiData }) {
         <div className="ac-glass-ring ac-glass-ring--right" />
       </div>
     )}
-    <div className="page-heading"><div><h1>{selecting ? '选择 PPT 模板' : '模板管理'}</h1>{selecting && data.projectTopic && <p>{data.projectTopic}</p>}</div><Button size="large" href={selecting ? `/projects/${encodeURIComponent(data.projectId || '')}` : 'https://landppt-template.52yyds.top/'} target={selecting ? undefined : '_blank'} rel={selecting ? undefined : 'noopener noreferrer'}>{selecting ? '返回项目' : '模板广场'}</Button></div>
+    <div
+      className="ac-module-banner"
+      style={{ backgroundImage: `url(${YUNZHI_BG.moduleTemplates})`, marginBottom: 18 }}
+    >
+      <div className="ac-module-banner__lead">
+        <span className="ac-module-banner__badge" aria-hidden="true">
+          <YunzhiIcon src={YUNZHI_ICONS.wizTemplate} size={38} />
+        </span>
+        <div className="ac-module-banner__copy">
+          <h1>{selecting ? '选择 PPT 模板' : '模板管理'}</h1>
+          <p>{selecting && data.projectTopic ? `为「${data.projectTopic}」挑选视觉母版，确认后直达 AI 编辑器实时生成。` : '管理、预览与导入自定义母版和企业级模板包。'}</p>
+        </div>
+      </div>
+      <div className="ac-module-banner__actions">
+        <Button size="large" href={selecting ? `/projects/${encodeURIComponent(data.projectId || '')}` : 'https://landppt-template.52yyds.top/'} target={selecting ? undefined : '_blank'} rel={selecting ? undefined : 'noopener noreferrer'}>{selecting ? '返回项目' : '模板广场'}</Button>
+      </div>
+    </div>
     {selecting && (
       <div className="ac-guide-bubble">
         <span className="ac-guide-bubble__dot" aria-hidden="true" />
@@ -147,8 +163,11 @@ function RegularTemplates({ selecting, isAdmin, busy, selected, onSelect, onStar
       {selecting && (
         <Card className={`template-card template-free-card${selected?.free ? ' is-selected' : ''}`} size="small">
           {selected?.free && <span className="template-card-check" aria-hidden><CheckOutlined /></span>}
-          <div className="template-free-preview">
-            <img className="ac-3d-icon ac-3d-icon--lg" src={freeKind === 'super' ? YUNZHI_ASSETS.paramVisual : YUNZHI_ASSETS.paramSmart} alt="" />
+          <div
+            className="template-free-preview"
+            style={{ backgroundImage: `url(${YUNZHI_BG.emptyStudio})`, backgroundSize: 'cover', backgroundPosition: 'center' }}
+          >
+            <YunzhiIcon src={freeKind === 'super' ? YUNZHI_ICONS.actAiMagic : YUNZHI_ICONS.wizFreeform} size={68} />
             <strong>从大纲开始设计</strong>
             <span>专属风格 · AI 自动设计</span>
           </div>

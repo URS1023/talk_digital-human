@@ -5,6 +5,7 @@ import { request, type ApiData } from '../api';
 import { useAdminActions } from '../components/admin-data';
 import { ImageCardActions, downloadImageFile, fileSize, imageEndpoint, imageSources, sourceLabel } from '../components/images';
 import { modalFocus } from '../components/modal-focus';
+import { YUNZHI_BG, YUNZHI_ICONS, YunzhiIcon } from '../components/yunzhi-assets';
 import ImageUpload from './image-upload';
 import ImageDetail from './image-detail';
 
@@ -51,10 +52,24 @@ export default function ImageGallery() {
       event.preventDefault(); if (!loading) setSelected(values => Array.from(new Set([...values, ...images.map(image => image.image_id)])));
     } else if (event.key === 'Delete' && selected.length) { event.preventDefault(); deleteImages(selected); }
   }}>
-    <div className="page-heading"><h1>本地图床</h1><Space wrap>
-      <Button href="/image-generation-test" icon={<PictureOutlined aria-hidden />}>AI 生成</Button><Button aria-pressed={batch} disabled={busy} onClick={() => { setBatch(!batch); setSelected([]); }}>批量选择</Button>
-      <Button id="upload-trigger" type="primary" icon={<UploadOutlined aria-hidden />} onClick={() => setUpload(true)}>上传图片</Button>
-    </Space></div>
+    <header className="ac-module-banner" style={{ backgroundImage: `url(${YUNZHI_BG.moduleImage2k})` }}>
+      <div className="ac-module-banner__lead">
+        <div className="ac-module-banner__badge">
+          <YunzhiIcon src={YUNZHI_ICONS.modImageGallery} size={38} />
+        </div>
+        <div className="ac-module-banner__copy">
+          <h1>本地图床</h1>
+          <p>统一管理课件插图、AI 生图与本地上传素材，支持快速检索与批量下载。</p>
+        </div>
+      </div>
+      <div className="ac-module-banner__actions">
+        <Space wrap>
+          <Button href="/image-generation-test" icon={<PictureOutlined aria-hidden />}>AI 生成</Button>
+          <Button aria-pressed={batch} disabled={busy} onClick={() => { setBatch(!batch); setSelected([]); }}>批量选择</Button>
+          <Button id="upload-trigger" type="primary" icon={<UploadOutlined aria-hidden />} onClick={() => setUpload(true)}>上传图片</Button>
+        </Space>
+      </div>
+    </header>
     <Card size="small"><div className="image-toolbar">
       <Select aria-label="图片分类" value={category} options={[{ value: '', label: '全部分类' }, ...imageSources]} onChange={setCategory} />
       <Input.Search aria-label="搜索图片" placeholder="搜索标题、描述或标签" allowClear value={search} onChange={event => setSearch(event.target.value)} onSearch={setQuery} />

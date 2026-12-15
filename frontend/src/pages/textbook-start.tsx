@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Select, Upload } from 'antd';
 import { BookOutlined, CheckOutlined, SlidersOutlined } from '@ant-design/icons';
 import { errorText, request, type ApiData } from '../api';
-import { YUNZHI_ASSETS } from '../components/yunzhi-assets';
+import { YUNZHI_ASSETS, YUNZHI_BG, YUNZHI_ICONS, YunzhiIcon } from '../components/yunzhi-assets';
 import type { Summary } from './eduslide';
 import '../components/ambient-wizard.css';
 
@@ -57,12 +57,19 @@ export default function TextbookStart() {
         <div className="ac-glass-ring ac-glass-ring--right" />
       </div>
 
-      <div className="page-heading ac-wizard-hero">
-        <div>
-          <h1>教材拆章</h1>
-          <p>自动识别长教材章节并保留原书高清插图，按课次批量备课并登记主课件。</p>
+      <div className="ac-module-banner" style={{ backgroundImage: `url(${YUNZHI_BG.moduleTextbook})`, marginBottom: 18 }}>
+        <div className="ac-module-banner__lead">
+          <span className="ac-module-banner__badge" aria-hidden="true">
+            <YunzhiIcon src={YUNZHI_ICONS.modChapterSplit} size={38} />
+          </span>
+          <div className="ac-module-banner__copy">
+            <h1>教材拆章</h1>
+            <p>自动识别长教材章节并保留原书高清插图，按课次批量备课并登记主课件。</p>
+          </div>
         </div>
-        <Button size="large" href="/library/textbooks" icon={<BookOutlined />}>我的教材</Button>
+        <div className="ac-module-banner__actions">
+          <Button size="large" href="/library/textbooks" icon={<BookOutlined />}>我的教材</Button>
+        </div>
       </div>
 
       <div className="ac-guide-bubble">
@@ -93,7 +100,7 @@ export default function TextbookStart() {
               className={`ac-select-card${parser === 'fast' ? ' is-active' : ''}`}
               onClick={() => setParser('fast')}
             >
-              <img className="ac-select-card__img" src={YUNZHI_ASSETS.paramConcise} alt="" />
+              <YunzhiIcon src={YUNZHI_ICONS.modTextbookFast} size={52} className="ac-select-card__img" />
               <div className="ac-select-card__body">
                 <div className="ac-select-card__title">快速提取 · 文字版 PDF</div>
                 <div className="ac-select-card__desc">极速读取文字章节目录与内嵌插图，适合常规电子版教材</div>
@@ -109,7 +116,7 @@ export default function TextbookStart() {
               className={`ac-select-card${parser === 'mineru' ? ' is-active' : ''}`}
               onClick={() => setParser('mineru')}
             >
-              <img className="ac-select-card__img" src={YUNZHI_ASSETS.modeTextbook} alt="" />
+              <YunzhiIcon src={YUNZHI_ICONS.modTextbookMineru} size={52} className="ac-select-card__img" />
               <div className="ac-select-card__body">
                 <div className="ac-select-card__title">深度解析 · 扫描件、公式与原图</div>
                 <div className="ac-select-card__desc">通过 MinerU 高精识别复杂公式、扫描版面与高精度原书图注</div>

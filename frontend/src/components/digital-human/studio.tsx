@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, Button, Space } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { request } from '../../api';
+import { YunzhiIcon } from '../yunzhi-assets';
 import './digital-human.css';
 
 export interface DHModelItem {
@@ -47,26 +48,50 @@ export interface DHVoiceItem {
 
 export const MIMO_PROVIDER = 'xiaomi_mimo_tts';
 
-export function MediaHeader({ title, description, icon, refresh, loading, error, children }: {
+export function MediaHeader({ title, description, icon, iconSrc, bannerBg, vivid, refresh, loading, error, children }: {
   title: string;
   description: string;
   icon: ReactNode;
+  iconSrc?: string;
+  bannerBg?: string;
+  vivid?: boolean;
   refresh: () => void;
   loading: boolean;
   error?: string;
   children?: ReactNode;
 }) {
   return <>
-    <div className="dh-header">
-      <div className="dh-title-row">
-        <span className="dh-icon-badge" aria-hidden>{icon}</span>
-        <div><h1>{title}</h1><p className="dh-sub">{description}</p></div>
+    {bannerBg ? (
+      <div
+        className={`ac-module-banner${vivid ? ' is-vivid' : ''}`}
+        style={{ backgroundImage: `url(${bannerBg})` }}
+      >
+        <div className="ac-module-banner__lead">
+          <span className="ac-module-banner__badge" aria-hidden="true">
+            {iconSrc ? <YunzhiIcon src={iconSrc} size={36} /> : icon}
+          </span>
+          <div className="ac-module-banner__copy">
+            <h1>{title}</h1>
+            <p>{description}</p>
+          </div>
+        </div>
+        <div className="ac-module-banner__actions">
+          {children}
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={refresh}>刷新</Button>
+        </div>
       </div>
-      <Space wrap size={8}>
-        {children}
-        <Button icon={<ReloadOutlined />} loading={loading} onClick={refresh}>刷新</Button>
-      </Space>
-    </div>
+    ) : (
+      <div className="dh-header">
+        <div className="dh-title-row">
+          <span className="dh-icon-badge" aria-hidden>{iconSrc ? <YunzhiIcon src={iconSrc} size={28} /> : icon}</span>
+          <div><h1>{title}</h1><p className="dh-sub">{description}</p></div>
+        </div>
+        <Space wrap size={8}>
+          {children}
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={refresh}>刷新</Button>
+        </Space>
+      </div>
+    )}
     {error && <Alert showIcon type="error" title={error}
       action={<Button onClick={refresh} loading={loading}>重试</Button>} />}
   </>;

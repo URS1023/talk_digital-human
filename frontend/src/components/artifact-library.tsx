@@ -7,6 +7,7 @@ import { fileSize } from './images';
 import { ArtifactMediaPreview } from './artifact-media-preview';
 import { modalFocus } from './modal-focus';
 import { MoreMenu } from './more-menu';
+import { YUNZHI_BG, YUNZHI_ICONS, YunzhiIcon } from './yunzhi-assets';
 
 const kinds = [{ value: '', label: '全部类型' }, { value: 'pdf', label: 'PDF' }, { value: 'pptx', label: 'PPTX' }, { value: 'audio', label: '讲解音频' }, { value: 'video', label: '讲解视频' }];
 const icons = { pdf: FilePdfOutlined, pptx: FilePptOutlined, audio: AudioOutlined, video: VideoCameraOutlined };
@@ -61,7 +62,20 @@ export function ArtifactLibrary({ active, projectId: fixedProjectId }: { active:
   }
   const clear = () => { setSearch(''); setQuery(''); setCategory(''); setSort('newest'); setPage(1); };
   return <div className="artifact-library settings-stack">
-    <div className="page-heading"><div><h1>导出文件</h1><p>文稿、音频和视频</p></div><ResourceReturn project={projectId} /></div>
+    <header className="ac-module-banner" style={{ backgroundImage: `url(${YUNZHI_BG.moduleShare})` }}>
+      <div className="ac-module-banner__lead">
+        <div className="ac-module-banner__badge">
+          <YunzhiIcon src={YUNZHI_ICONS.modExports} size={38} />
+        </div>
+        <div className="ac-module-banner__copy">
+          <h1>导出文件</h1>
+          <p>集中回看与下载系统归档的 PPTX、PDF 文稿、讲解音频与成片视频。</p>
+        </div>
+      </div>
+      <div className="ac-module-banner__actions">
+        <ResourceReturn project={projectId} />
+      </div>
+    </header>
     <Flex align="center" gap={8} wrap><Typography.Text type="secondary">仅展示系统已保存的文件。</Typography.Text><Popover title="文件范围" trigger="click" content={<Typography.Paragraph style={{ maxWidth: 240, margin: 0 }}>客户端 PPTX 和 HTML 文件包不会自动入库，请在浏览器下载目录中查找。</Typography.Paragraph>}><Button type="link" size="small">文件范围</Button></Popover></Flex>
     {projectId && <Flex align="center" gap={8} className="artifact-library-scope"><Tag><Typography.Text ellipsis={{ tooltip: project?.title }}>项目：{project?.title || '当前项目'}</Typography.Text></Tag>{!fixedProjectId && <Button type="link" size="small" aria-label="查看所有项目文件" onClick={clearProject}>所有项目</Button>}</Flex>}
     <Card size="small"><div className="artifact-library-toolbar">

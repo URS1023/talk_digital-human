@@ -4,7 +4,7 @@ import { useVoiceForm } from '../components/digital-human/voice-form';
 import { useAvatarForms } from '../components/digital-human/avatar-forms';
 import { useMediaPreview } from '../components/digital-human/use-media-preview';
 import { MediaHeader, useMediaResource, videoHref, type DHAvatarItem, type DHVoiceItem } from '../components/digital-human/studio';
-import { YUNZHI_ASSETS } from '../components/yunzhi-assets';
+import { YUNZHI_ASSETS, YUNZHI_BG, YUNZHI_ICONS } from '../components/yunzhi-assets';
 import '../components/workspace-bento.css';
 
 export default function Customizations() {
@@ -22,6 +22,8 @@ export default function Customizations() {
         title="我的定制"
         description="上传已获授权的照片、视频或个人录音，打造专属数字讲师分身与音色。"
         icon={<UserOutlined />}
+        iconSrc={YUNZHI_ICONS.navCustom}
+        bannerBg={YUNZHI_BG.moduleCustom}
         loading={avatars.loading || voices.loading}
         error={avatars.error || voices.error}
         refresh={() => { void avatars.refresh(); void voices.refresh(); }}
