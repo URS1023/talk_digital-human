@@ -138,10 +138,9 @@ async def web_project_todo_board(
         await ppt_service.reconcile_stale_slides_generation(project_id)
         todo_board = await ppt_service.get_project_todo_board(project_id, user_id=user.id)
         if not todo_board:
-            return templates.TemplateResponse(
-                "error.html",
-                {"request": request, "error": f"项目 '{project.topic}' 的TODO看板不存在。请联系技术支持。"},
-            )
+            # Imported and image-based decks can start directly with finished pages.
+            suffix = "/edit" if project.slides_data or getattr(project, "slides_html", None) else ""
+            return RedirectResponse(f"/projects/{quote(project_id, safe='')}{suffix}", status_code=307)
 
         project = await ppt_service.project_manager.get_project(project_id, user_id=user.id)
         project_metadata = project.project_metadata if project and isinstance(project.project_metadata, dict) else {}

@@ -210,7 +210,7 @@ export default function SlidesEditor({ data }: { data: ApiData }) {
       ] }}><Button disabled={!state.count} title="重新生成" icon={<ReloadOutlined aria-hidden />}>重新生成</Button></Dropdown>
       {window.parent === window && exportChooser}
       <Dropdown trigger={['click']} onOpenChange={open => { if (!open) queueMicrotask(() => moreRef.current?.focus()); }} menu={{ items: [
-        { key: 'template', label: '更换模板', onClick: () => call('showChangeTemplateDialog') }, { key: 'share', label: '分享链接', onClick: () => call('showShareDialog') }, { key: 'speech', label: '生成演讲稿', onClick: () => call('showSpeechScriptDialog') }, { key: 'chat', label: '自由对话（当前页）', disabled: state.svg, onClick: () => call('openNativeChatDialog') },
+        { key: 'template', label: '更换模板', onClick: () => call('showChangeTemplateDialog') }, ...(window.parent === window ? [{ key: 'share', label: '分享链接', onClick: () => call('showShareDialog') }] : []), { key: 'speech', label: '生成演讲稿', onClick: () => call('showSpeechScriptDialog') }, { key: 'chat', label: '自由对话（当前页）', disabled: state.svg, onClick: () => call('openNativeChatDialog') },
       ] }}><Button ref={moreRef} aria-label="更多工具" icon={<EllipsisOutlined aria-hidden />} /></Dropdown>
     </Space>
   </div>;

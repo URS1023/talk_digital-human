@@ -113,3 +113,10 @@ def test_explicit_planning_view_stays_accessible_after_slides_exist(
         call.kwargs == {"user_id": 7} for call in manager.get_project.await_args_list
     )
     service.get_project_todo_board.assert_awaited_once_with("owned", user_id=7)
+
+    service.get_project_todo_board.return_value = None
+    for slides, target in [([{"html_content": "Saved"}], "/projects/owned/edit"), ([], "/projects/owned")]:
+        project.slides_data = slides
+        legacy = TestClient(app).get("/projects/owned/todo" + query, follow_redirects=False)
+        assert legacy.status_code == 307
+        assert legacy.headers["location"] == target

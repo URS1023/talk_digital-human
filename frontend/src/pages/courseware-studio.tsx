@@ -172,17 +172,17 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
   }}>重新载入</Button>} />;
   return <section className="cw-studio">
     <header className="cw-head">
-      <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => go('/projects')}>作品库</Button>
+      <Button type="text" icon={<ArrowLeftOutlined aria-hidden />} onClick={() => go('/projects')}>作品库</Button>
       <div className="cw-title"><strong>{data.title}</strong><small>编辑课件 {deck && ' · v' + deck.version}{dirty && ' · 待应用'}</small></div>
       <Space wrap size={6}>
-        <Button onClick={() => openTool('design')} disabled={!row || saving} icon={<EditOutlined />}>页面设计</Button>
-        <Button onClick={() => openTool('export')} disabled={!row || saving} icon={<DownloadOutlined />}>导出</Button>
-        <Button disabled={!row || saving} icon={<VideoCameraOutlined />} onClick={() => go('/video-studio?source=landppt&project=' + pid)}>制作视频</Button>
+        <Button onClick={() => openTool('design')} disabled={!row || saving} icon={<EditOutlined aria-hidden />}>页面设计</Button>
+        <Button onClick={() => openTool('export')} disabled={!row || saving} icon={<DownloadOutlined aria-hidden />}>导出</Button>
+        <Button disabled={!row || saving} icon={<VideoCameraOutlined aria-hidden />} onClick={() => go('/video-studio?source=landppt&project=' + pid)}>制作视频</Button>
         <Button type="primary" disabled={!row || saving} onClick={() => go('/distribution?kind=landppt&id=' + pid)}>发布</Button>
         <Dropdown trigger={['click']} menu={{ items: [
           { key: 'present', label: '放映课件', disabled: !row, onClick: () => window.open(projectUrl + '/fullscreen', '_blank', 'noopener') },
           { key: 'detail', label: '项目详情与版本', onClick: () => go(projectUrl) },
-          { key: 'outline', label: '课件大纲', onClick: () => go(projectUrl + '/todo?view=planning') },
+          ...(data.hasPlanning ? [{ key: 'outline', label: '课件大纲', onClick: () => go(projectUrl + '/todo?view=planning') }] : []),
           { key: 'sources', label: '项目资料', onClick: () => go('/project-sources?project=' + pid) },
           { key: 'exports', label: '导出文件', onClick: () => go('/exports?project=' + pid) },
           ...(info?.artwork_id && info?.artwork_page ? [{ key: 'original', label: '维护本页原图', onClick: () =>

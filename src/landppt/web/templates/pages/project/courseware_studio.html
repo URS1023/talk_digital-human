@@ -3,5 +3,6 @@
 {% block page_data %}
 "page": "courseware-studio",
 "projectId": {{ project.project_id | tojson }},
+"hasPlanning": {{ (true if project.todo_board else false) | tojson }},
 "title": {{ project.title | tojson }}
 {% endblock %}

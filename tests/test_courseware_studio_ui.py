@@ -1,4 +1,5 @@
 """Proofreading uses the real editor bundle and isolated, deterministic page data."""
+import re
 from urllib.parse import urlsplit
 
 import pytest
@@ -54,3 +55,78 @@ def test_mixed_studio_preserves_page_identity_and_layout(ui_page, width, height)
     expect(page.get_by_role("textbox", name="本页讲稿")).to_have_value("开头")
     assert "slide=first" in page.url
     assert not errors
+
+@pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
+def test_embedded_design_and_export_keep_the_selected_page(ui_page, width, height):
+    from urllib.parse import parse_qs
+    from test_app_ui import ROOT, template_environment
+
+    page, load = ui_page
+    page.set_viewport_size({"width": width, "height": height})
+    errors, writes, tools = [], [], []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    pages = [dict(slide_id=sid, title=name, page_number=i + 1, render_mode="html",
+                  html_content=f'<html><body style="margin:0;width:1280px;height:720px">{name}</body></html>')
+             for i, (sid, name) in enumerate([("first", "引言"), ("second", "应用")])]
+    project = dict(project_id="ui-test", title="示例项目", topic="示例", scenario="general", status="completed", slides_data=pages,
+                   project_metadata={}, outline=dict(slides=[dict(title=p["title"]) for p in pages]))
+    slides = [dict(id=p["slide_id"], title=p["title"], index=i, script=p["title"], kind="vector", digest=p["slide_id"])
+              for i, p in enumerate(pages)]
+    template = template_environment(ROOT / "src/landppt/web/templates").get_template("pages/project/project_slides_editor.html")
+
+    def host(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        tools.append(query)
+        route.fulfill(content_type="text/html", body=template.render(
+            project=project, user=dict(username="ui-test", is_admin=False), native_tool=query["tool"][0],
+            has_speech_scripts=False, narration_languages=[], enable_auto_layout_repair=False,
+            narration_video_tools_enabled=False))
+
+    def api(route):
+        path = urlsplit(route.request.url).path
+        if route.request.method != "GET":
+            writes.append(path)
+        if path.endswith("/courseware/projects/ui-test"):
+            return route.fulfill(json=dict(slides=slides, version=1, title="示例项目"))
+        if "/courseware/projects/ui-test/slides/" in path:
+            sid = path.split("/")[-1]
+            return route.fulfill(json=dict(html=pages[int(sid == "second")]["html_content"], version=1,
+                                           digest=sid, reference="", regions=[], history=[]))
+        if path.endswith("/template-package"):
+            return route.fulfill(status=404, json=dict(detail="没有模板包"))
+        route.fulfill(json=dict(success=True, status="success", project=project, scripts=[], images=[],
+                                notifications=[], unread_count=0, enabled=False, templates=[], template=None, run=None))
+
+    page.route("**/projects/ui-test/page-tools?*", host)
+    page.route("**/api/**", api)
+    load("pages/project/courseware_studio.html", path="/projects/ui-test/edit?slide=second", project=project)
+    script = page.get_by_role("textbox", name="本页讲稿")
+    expect(script).to_have_value("应用")
+    page.get_by_role("button", name="更多课件操作").click()
+    expect(page.get_by_role("menuitem", name="课件大纲")).to_have_count(0)
+    page.keyboard.press("Escape")
+    script.fill("暂存")
+    page.get_by_role("button", name="页面设计").click()
+    expect(page.locator(".cw-native-dialog")).to_have_count(0)
+    script.fill("应用")
+    for label, tool in [("页面设计", "design"), ("导出", "export")]:
+        page.get_by_role("button", name=label, exact=True).click()
+        dialog = page.locator(".cw-native-dialog")
+        frame = dialog.frame_locator("iframe")
+        if tool == "design":
+            expect(frame.get_by_role("button", name="保存", exact=True)).to_be_visible()
+            expect(frame.locator("#slideFrame")).to_have_attribute("srcdoc", re.compile("应用"))
+            expect(frame.locator("html")).to_have_attribute("data-slide", "second")
+            expect(frame.locator(".project-stages")).to_have_count(0)
+        else:
+            expect(frame.get_by_role("region", name="导出格式")).to_be_visible()
+            expect(frame.get_by_role("button", name="图片形式 PPTX")).to_be_enabled()
+            expect(frame.get_by_role("button", name="导出 PDF")).to_be_enabled()
+            expect(frame.get_by_role("button", name="保存", exact=True)).not_to_be_visible()
+        assert tools[-1] == {"slide": ["second"], "tool": [tool]}
+        assert frame.locator("html").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+        dialog.locator(".ant-modal-close").click()
+        expect(dialog).to_have_count(0)
+        expect(script).to_have_value("应用")
+        assert page.url.endswith("/edit?slide=second")
+    assert not writes and not errors
