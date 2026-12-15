@@ -2,18 +2,12 @@ import { useEffect, useState } from 'react';
 import { App, Button, Empty, Modal, Progress, Tag } from 'antd';
 import {
   ArrowRightOutlined,
-  BookOutlined,
-  FilePptOutlined,
   PlayCircleOutlined,
-  RocketOutlined,
-  ShareAltOutlined,
-  TeamOutlined,
-  ThunderboltOutlined,
-  VideoCameraOutlined,
 } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { progressPercent } from '../progress';
 import { projectDestination, ProjectCover, ProjectStatus, useProjectActions, type Project } from '../components/projects';
+import { YUNZHI_BG, YUNZHI_ICONS, YunzhiIcon } from '../components/yunzhi-assets';
 import '../components/workspace-bento.css';
 import './dashboard.css';
 
@@ -28,18 +22,24 @@ const DH_BACKDROPS = [
 
 const HERO_SLIDES = [
   {
+    kicker: 'AI 智能生成 PPT · 一键创作',
+    title: '专业级 AI 课件与播讲视频',
+    desc: '输入主题或上传资料，一键规划大纲、匹配母版，并无缝衔接 2D 极速 / 真人绿幕播讲与双链交付。',
+    cta: '立即体验',
+    href: '/create',
+    bg: YUNZHI_BG.modulePpt,
+    icon: YUNZHI_ICONS.navCreate,
+    chips: ['自动生成大纲', 'AI 逐页精修', '海量母版'],
+  },
+  {
     kicker: '专业级 PPT 播讲视频',
     title: '一份课件，一键成片与双链交付',
     desc: '选定已有课件或导入本地 PPTX，支持极速 2D 与真人绿幕双轨播讲、智能小手指针与品牌防盗水印。',
     cta: '立即制作视频',
     href: '/video-studio',
-  },
-  {
-    kicker: '矢量 + 2K 视觉双模创作',
-    title: '从主题、文档或大纲快速成稿',
-    desc: '可编辑矢量排版与 2K 整页视觉生图随心组合，同一份工程内自由混排、OCR 校对与框选重绘。',
-    cta: '开始 AI 创作',
-    href: '/create',
+    bg: YUNZHI_BG.moduleVideo,
+    icon: YUNZHI_ICONS.modPptVideo,
+    chips: ['1080p 真人绿幕', '智能手势指针', '实时字幕'],
   },
   {
     kicker: '教材 PDF 智能拆章备课',
@@ -47,6 +47,9 @@ const HERO_SLIDES = [
     desc: '深度解析长教材章节与原书图注，批量生成每节课次课件与讲稿，直接进入精修与数字人制片。',
     cta: '导入教材 PDF',
     href: '/eduslide',
+    bg: YUNZHI_BG.moduleTextbook,
+    icon: YUNZHI_ICONS.modChapterSplit,
+    chips: ['原书插图提取', '按课次分章', '批量入库'],
   },
 ];
 
@@ -56,15 +59,15 @@ const HOT_TILES: Array<{
   href: string;
   bg: string;
   badge?: { text: string; tone: 'new' | 'hot' | 'indigo' };
-  icon: React.ReactNode;
+  iconSrc: string;
 }> = [
-  { title: '主题生成 PPT', sub: '流式大纲 · 可编辑', href: '/create/topic', bg: 'var(--ac-pastel-indigo)', icon: <RocketOutlined aria-hidden /> },
-  { title: '2K 视觉生图', sub: '海报感 · 局部重绘', href: '/create/image2k', bg: 'var(--ac-pastel-violet)', badge: { text: '上新', tone: 'new' }, icon: <ThunderboltOutlined aria-hidden /> },
-  { title: '教材 PDF 拆章', sub: '保留原书插图', href: '/eduslide', bg: 'var(--ac-pastel-cream)', badge: { text: '热门', tone: 'hot' }, icon: <BookOutlined aria-hidden /> },
-  { title: '导入已有 PPTX', sub: '保留原页与备注', href: '/create/pptx', bg: 'var(--ac-pastel-sky)', icon: <FilePptOutlined aria-hidden /> },
-  { title: '数字人播讲', sub: '2D 极速 · 真人绿幕', href: '/video-studio', bg: 'var(--ac-pastel-azure)', icon: <VideoCameraOutlined aria-hidden /> },
-  { title: '数字人形象', sub: '影棚形象试看配置', href: '/avatars', bg: 'var(--ac-pastel-mint)', icon: <TeamOutlined aria-hidden /> },
-  { title: '发布与双链', sub: '品牌水印 · 只读外链', href: '/distribution', bg: 'var(--ac-pastel-blush)', badge: { text: '双链', tone: 'indigo' }, icon: <ShareAltOutlined aria-hidden /> },
+  { title: 'AI 创作 PPT', sub: '输入主题一键成稿', href: '/create', bg: 'var(--ac-pastel-indigo)', badge: { text: '上新', tone: 'new' }, iconSrc: YUNZHI_ICONS.wizSmart },
+  { title: 'PPT 转视频', sub: '课件一键转播讲视频', href: '/video-studio', bg: 'var(--ac-pastel-azure)', badge: { text: '热门', tone: 'hot' }, iconSrc: YUNZHI_ICONS.modPptVideo },
+  { title: '2K 视觉画册', sub: '海报感整页 · 框选重绘', href: '/create/image2k', bg: 'var(--ac-pastel-violet)', badge: { text: '热门', tone: 'hot' }, iconSrc: YUNZHI_ICONS.mod2kRedraw },
+  { title: '教材 PDF 拆章', sub: '保留原书插图分课', href: '/eduslide', bg: 'var(--ac-pastel-cream)', badge: { text: '热门', tone: 'hot' }, iconSrc: YUNZHI_ICONS.modChapterSplit },
+  { title: '导入文档 / PPTX', sub: 'Word · PDF · 原页备注', href: '/create/pptx', bg: 'var(--ac-pastel-sky)', iconSrc: YUNZHI_ICONS.actExportPptx },
+  { title: '形象 / 声音定制', sub: '定制专属数字分身', href: '/my-customizations', bg: 'var(--ac-pastel-mint)', iconSrc: YUNZHI_ICONS.navAvatars },
+  { title: '发布与双链', sub: '互动课件与视频双链', href: '/distribution', bg: 'var(--ac-pastel-blush)', badge: { text: '双链', tone: 'indigo' }, iconSrc: YUNZHI_ICONS.navShare },
 ];
 
 interface OverviewPayload {
@@ -162,35 +165,31 @@ export default function Dashboard({ data }: { data: ApiData }) {
     <div id="dashboardRoot" className="ac-bento-home">
       <h1 className="sr-only">创作空间</h1>
 
-      {/* Section 1: 300px Three-Column Hero Bento */}
+      {/* Section 1: Enlarged Luminous Three-Column Hero Bento */}
       <section className="ac-bento-hero" aria-label="核心创作入口">
-        <div className="ac-bento-carousel">
-          <div className="ac-carousel-slide">
+        <div
+          className="ac-bento-carousel"
+          style={{ backgroundImage: `url(${activeHero.bg})` }}
+        >
+          <div className="ac-carousel-slide" key={activeHero.title}>
             <div className="ac-carousel-copy">
               <span className="ac-carousel-kicker">{activeHero.kicker}</span>
               <h2>{activeHero.title}</h2>
               <p>{activeHero.desc}</p>
-              <a className="ac-btn-ai" href={activeHero.href}>
-                {activeHero.cta}
+              <a className="ac-btn-ai ac-btn-ai--hero" href={activeHero.href}>
+                <span>{activeHero.cta}</span>
                 <ArrowRightOutlined aria-hidden />
               </a>
             </div>
             <div className="ac-carousel-art" aria-hidden="true">
-              <svg width="160" height="145" viewBox="0 0 180 155" fill="none">
-                <rect x="16" y="16" width="132" height="88" rx="12" fill="#fff" stroke="#c7d2fe" strokeWidth="2" transform="rotate(-5 82 60)" />
-                <rect x="30" y="30" width="132" height="88" rx="12" fill="url(#yzHeroGrad)" stroke="#fff" strokeWidth="2.5" />
-                <rect x="44" y="46" width="62" height="9" rx="4.5" fill="#fff" />
-                <rect x="44" y="62" width="48" height="6.5" rx="3" fill="rgba(255,255,255,.72)" />
-                <rect x="44" y="75" width="56" height="6.5" rx="3" fill="rgba(255,255,255,.55)" />
-                <circle cx="134" cy="78" r="20" fill="rgba(255,255,255,.94)" />
-                <polygon points="129,70 143,78 129,86" fill="#6366f1" />
-                <defs>
-                  <linearGradient id="yzHeroGrad" x1="30" y1="30" x2="162" y2="118">
-                    <stop stopColor="#4f6ef7" />
-                    <stop offset="1" stopColor="#9b5cf6" />
-                  </linearGradient>
-                </defs>
-              </svg>
+              <div className="ac-carousel-stage-card">
+                <YunzhiIcon src={activeHero.icon} size={96} className="ac-carousel-stage-icon" />
+                <div className="ac-carousel-stage-chips">
+                  {activeHero.chips.map(chip => (
+                    <span key={chip}>{chip}</span>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
           <div className="ac-carousel-dots" role="tablist" aria-label="精选轮播">
@@ -208,40 +207,64 @@ export default function Dashboard({ data }: { data: ApiData }) {
           </div>
         </div>
 
-        <a className="ac-bento-video" href="/video-studio">
-          <div>
+        <a
+          className="ac-bento-video"
+          href="/video-studio"
+          style={{ backgroundImage: `linear-gradient(155deg, rgba(64, 134, 255, 0.88) 0%, rgba(105, 102, 248, 0.90) 100%), url(${YUNZHI_BG.moduleVideo})` }}
+        >
+          <div className="ac-bento-video__head">
             <h3>视频制作</h3>
-            <p>导入 PPTX 或选已有课件<br />2D 极速 / 真人绿幕 + 智能指针</p>
+            <p>简单操作，打造高品质<br />PPT 播讲与数字人视频</p>
+          </div>
+          <div className="ac-bento-video__visual" aria-hidden="true">
+            <YunzhiIcon src={YUNZHI_ICONS.modPptVideo} size={86} />
           </div>
           <span className="ac-hero-cta" style={{ color: 'var(--ac-hero-video-cta-ink)' }}>立即制作</span>
         </a>
 
         <div className="ac-bento-stack">
-          <a className="ac-bento-mini ac-bento-mini--ppt" href="/create">
-            <span className="ac-upgrade-tip">双模升级</span>
-            <div>
+          <a
+            className="ac-bento-mini ac-bento-mini--ppt"
+            href="/create"
+            style={{ backgroundImage: `linear-gradient(125deg, rgba(255, 128, 72, 0.90) 0%, rgba(255, 166, 98, 0.88) 100%), url(${YUNZHI_BG.modulePpt})` }}
+          >
+            <span className="ac-upgrade-tip">全新升级!</span>
+            <div className="ac-bento-mini__copy">
               <h3>PPT 制作</h3>
-              <p>矢量可编辑 · 2K 视觉 · 教材拆章</p>
+              <p>AI 一键智能生成专业 PPT</p>
+              <span className="ac-hero-cta" style={{ color: 'var(--ac-hero-ppt-cta-ink)' }}>立即制作</span>
             </div>
-            <span className="ac-hero-cta" style={{ color: 'var(--ac-hero-ppt-cta-ink)' }}>立即制作</span>
+            <div className="ac-bento-mini__art" aria-hidden="true">
+              <YunzhiIcon src={YUNZHI_ICONS.navCreate} size={74} />
+            </div>
           </a>
-          <a className="ac-bento-mini ac-bento-mini--avatar" href="/my-customizations">
-            <div>
+          <a
+            className="ac-bento-mini ac-bento-mini--avatar"
+            href="/my-customizations"
+            style={{ backgroundImage: `linear-gradient(125deg, rgba(111, 88, 255, 0.90) 0%, rgba(154, 102, 255, 0.88) 100%), url(${YUNZHI_BG.moduleAvatar})` }}
+          >
+            <div className="ac-bento-mini__copy">
               <h3>形象 / 声音定制</h3>
-              <p>上传专属形象，克隆个人音色</p>
+              <p>为您量身定制专属数字分身</p>
+              <span className="ac-hero-cta" style={{ color: 'var(--ac-hero-avatar-cta-ink)' }}>立即制作</span>
             </div>
-            <span className="ac-hero-cta" style={{ color: 'var(--ac-hero-avatar-cta-ink)' }}>去定制</span>
+            <div className="ac-bento-mini__art" aria-hidden="true">
+              <YunzhiIcon src={YUNZHI_ICONS.navAvatars} size={74} />
+            </div>
           </a>
         </div>
       </section>
 
-      {/* Section 2: 7-Column Pastel Quick Recommendations */}
+      {/* Section 2: Enlarged Pastel Quick Recommendations with 3D Vector Icons */}
       <section className="ac-section-card" aria-labelledby="hotRecommendTitle">
         <div className="ac-section-head">
-          <h2 id="hotRecommendTitle" className="ac-section-title">热门推荐</h2>
+          <h2 id="hotRecommendTitle" className="ac-section-title">
+            <YunzhiIcon src={YUNZHI_ICONS.actAiMagic} size={24} />
+            <span>热门推荐</span>
+          </h2>
           <a className="ac-more-link" href="/create">全部创作方式 &gt;&gt;</a>
         </div>
-        <div className="ac-hot-grid">
+        <div className="ac-hot-grid ac-stagger">
           {HOT_TILES.map(tile => (
             <a key={tile.title} className="ac-hot-tile" style={{ background: tile.bg }} href={tile.href}>
               <div>
@@ -251,7 +274,11 @@ export default function Dashboard({ data }: { data: ApiData }) {
                 </div>
                 <div className="ac-hot-tile__sub">{tile.sub}</div>
               </div>
-              <div className="ac-hot-tile__icon">{tile.icon}</div>
+              <div className="ac-hot-tile__icon" aria-hidden="true">
+                <span className="ac-hot-tile__pedestal">
+                  <YunzhiIcon src={tile.iconSrc} size={56} />
+                </span>
+              </div>
             </a>
           ))}
         </div>
@@ -274,7 +301,10 @@ export default function Dashboard({ data }: { data: ApiData }) {
       {overview?.avatars_preview?.length ? (
         <section className="ac-dh-wall" aria-labelledby="dhWallTitle">
           <div className="ac-section-head">
-            <h2 id="dhWallTitle" className="ac-section-title">数字人专区</h2>
+            <h2 id="dhWallTitle" className="ac-section-title">
+              <YunzhiIcon src={YUNZHI_ICONS.navAvatars} size={24} />
+              <span>数字人专区</span>
+            </h2>
             <a className="ac-more-link" href="/avatars">查看更多 &gt;&gt;</a>
           </div>
           <div className="ac-dh-wall-grid">
@@ -308,7 +338,8 @@ export default function Dashboard({ data }: { data: ApiData }) {
       <section className="ac-section-card" aria-labelledby="recentTitle">
         <div className="ac-section-head">
           <h2 id="recentTitle" className="ac-section-title">
-            {projects.some(row => row.is_pinned) ? '置顶与最近作品' : '最近作品'}
+            <YunzhiIcon src={YUNZHI_ICONS.navDecks} size={24} />
+            <span>{projects.some(row => row.is_pinned) ? '置顶与最近作品' : '最近作品'}</span>
           </h2>
           <a className="ac-more-link dashboard-stat" href="/projects">
             查看全部{totalWorks ? ` (${totalWorks})` : ''} &gt;&gt;
@@ -346,8 +377,12 @@ export default function Dashboard({ data }: { data: ApiData }) {
             })}
           </div>
         ) : (
-          <Empty description="还没有作品，点击上方任意方式开始创作吧">
-            <Button type="primary" href="/create">创建第一份课件</Button>
+          <Empty
+            className="ac-lib-empty"
+            image={YUNZHI_BG.emptyStudio}
+            description="还没有作品，点击上方任意方式开始创作吧"
+          >
+            <Button type="primary" size="large" href="/create">创建第一份课件</Button>
           </Empty>
         )}
       </section>
