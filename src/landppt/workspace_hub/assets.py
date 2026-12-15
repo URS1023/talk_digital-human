@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
@@ -51,6 +52,50 @@ def inherit_image_placement(db, user_id: int, source_id: str, project_id: str) -
                                         is_pinned=saved.is_pinned, is_favorite=saved.is_favorite))
 
 
+def _book_job(book: Path, job_id: str, user_id: int) -> dict:
+    """Read only the latest recorded generation. Never return prompts or provider errors."""
+    from ..eduslide.recovery import recoverable_lesson
+    from ..eduslide.router import _ACTIVE_JOBS
+
+    if not isinstance(job_id, str) or not re.fullmatch(r"[0-9a-f]{32}", job_id):
+        raise ValueError("Invalid generation record")
+    folder = book / job_id
+    path = folder / "job.json"
+    if folder.resolve() != folder or path.resolve() != path:
+        raise ValueError("Invalid generation path")
+    job = json.loads(path.read_text(encoding="utf-8"))
+    if job.get("project_id", book.name) != book.name or job.get("id", job_id) != job_id:
+        raise ValueError("Mismatched generation record")
+    status = job.get("status")
+    total = int(job.get("total") or len(job.get("units") or []))
+    done = int(job.get("done", len(job.get("results") or [])))
+    if done < 0 or total < done or status not in ("queued", "running", "failed", "interrupted", "completed", "cancelled"):
+        raise ValueError("Invalid generation progress")
+    # Mirror the jobs endpoint after a restart, but leave the saved file untouched.
+    if status in ("queued", "running") and (user_id, book.name) not in _ACTIVE_JOBS:
+        status = "interrupted"
+    if status == "completed" and done < total:
+        status = "interrupted"
+    pending_registration = sum(bool(row.get("registration_error")) for row in job.get("results") or [])
+    state = "in_progress" if status in ("queued", "running") else status
+    if state == "completed" and pending_registration:
+        state = "interrupted"
+    summary = {
+        "status": state, "job_status": status, "job_id": job_id, "job_updated_at": path.stat().st_mtime,
+        "job_href": f"/eduslide/jobs?project={quote(book.name, safe='')}&job={job_id}",
+        "finished": done, "total": total, "pending_registration": pending_registration,
+    }
+    if state == "in_progress" and total:
+        summary["progress"] = round(100 * done / total)
+    if state in ("failed", "interrupted", "cancelled") and done < total and len(job.get("units") or []) == total:
+        recoverable = recoverable_lesson(folder, {**job, "status": status, "done": done})
+        if recoverable:
+            summary["recoverable_lesson"] = recoverable
+        else:
+            summary["retry_href"] = f"/eduslide?project={quote(book.name, safe='')}&retry={job_id}"
+    return summary
+
+
 def scan_books(user_id: int) -> list[dict]:
     custom = os.getenv("LANDPPT_EDUSLIDE_ROOT", "").strip()
     root = (Path(custom) if custom else Path("temp/eduslide")).resolve() / str(user_id)
@@ -70,16 +115,39 @@ def scan_books(user_id: int) -> list[dict]:
             chapters = raw.get("units") or raw.get("chapters") or []
             pages = raw.get("pages") or []
             parsed = (raw.get("parse") or {}).get("status")
-            status = {"queued": "in_progress", "running": "in_progress",
-                      "failed": "failed", "interrupted": "failed"}.get(parsed, "completed")
-            books.append({
+            if parsed in ("queued", "running"):
+                from ..eduslide.router import _PARSING_PROJECTS
+
+                if (user_id, child.name) not in _PARSING_PROJECTS:
+                    parsed = "interrupted"
+            updated = meta.stat().st_mtime
+            plan = f"/eduslide?project={quote(child.name, safe='')}"
+            stage = {"queued": "in_progress", "running": "in_progress",
+                     "failed": "failed", "interrupted": "interrupted"}.get(parsed, "draft")
+            row = {
                 "id": child.name, "title": str(raw.get("title") or raw.get("name") or child.name),
                 "chapters": len(chapters), "pages": int(raw.get("page_count") or
                                                      (len(pages) if isinstance(pages, list) else pages)),
                 "mineru_parsed": parsed == "completed" or (not parsed and bool(raw.get("mineru_ready"))),
-                "status": status, "updated_at": meta.stat().st_mtime,
-                "href": f"/eduslide?project={quote(child.name, safe='')}",
-            })
+                "status": stage, "updated_at": updated, "href": plan, "plan_href": plan,
+            }
+            jobs = raw.get("jobs")
+            if isinstance(jobs, list) and jobs:
+                try:
+                    job = _book_job(child, jobs[-1], user_id)
+                except (OSError, ValueError, TypeError, AttributeError, RuntimeError, OverflowError):
+                    # Keep the book available for planning if the latest record was
+                    # lost. Never substitute an unrelated or earlier successful run.
+                    row.update(job_unavailable=True, status="interrupted")
+                else:
+                    row.update(job, updated_at=max(updated, job["job_updated_at"]), href=job["job_href"])
+                    if stage == "in_progress" or (stage in ("failed", "interrupted") and
+                                                  updated > job["job_updated_at"] and job["status"] != "in_progress"):
+                        # A later re-parse is managed from the book itself.
+                        row.update(status=stage, href=plan)
+                        row.pop("progress", None)
+                        row.pop("retry_href", None)
+            books.append(row)
         except (OSError, ValueError, TypeError, AttributeError):
             # Ignore interrupted uploads without hiding other valid books.
             continue
@@ -203,7 +271,7 @@ def list_assets(
         folders = sorted({r["folder"] for r in rows if r["folder"]}, key=str.casefold)
         term = search.strip().casefold()
         rows = [r for r in rows if (not folder or r["folder"] == folder) and (not status or r["status"] == status)
-                and (not term or any(term in str(r.get(k) or "").casefold() for k in ("title", "topic", "id", "source_id")))]
+                and (not term or any(term in str(r.get(k) or "").casefold() for k in ("title", "topic", "id", "source_id", "job_id")))]
         counts = _collection_counts(rows)
         statuses = {key: sum(r["status"] == key for r in rows) for key in ("completed", "in_progress", "draft")}
         if tab == "favorites":

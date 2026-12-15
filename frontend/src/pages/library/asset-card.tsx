@@ -7,6 +7,8 @@ import type { openImageDeck } from '../../components/courseware/import-pptx';
 
 export interface Asset extends Project {
   source_kind?: string; source_id?: string;
+  plan_href?: string; job_href?: string; retry_href?: string; recoverable_lesson?: number;
+  pending_registration?: number; job_unavailable?: boolean;
   id: string; kind: 'landppt' | 'banana' | 'video' | 'textbook'; href: string; updated_at: number; folder: string;
   pages?: number; chapters?: number; ready_pages?: number; page_count?: number; finished?: number; total?: number; video_url?: string;
 }
@@ -23,7 +25,16 @@ type CardProps = {
 
 function details(row: Asset) {
   switch (row.kind) {
-    case 'textbook': return '教材 · ' + row.pages + ' 页 · ' + row.chapters + ' 章节或课次';
+    case 'textbook': {
+      if (row.job_unavailable) return '最新生成记录暂时不可用 · 可继续编排课次';
+      if (row.job_href && row.href === row.job_href) {
+        const completed = '已生成 ' + row.finished + ' / ' + row.total + ' 课';
+        if (row.pending_registration) return completed + ' · ' + row.pending_registration + ' 课待入库';
+        if (row.recoverable_lesson) return completed + ' · 第 ' + row.recoverable_lesson + ' 课可恢复';
+        return completed + ' · 教材 ' + row.pages + ' 页';
+      }
+      return '教材 · ' + row.pages + ' 页 · ' + row.chapters + ' 章节或课次';
+    }
     case 'banana': return '2K 图像课件 · 已出图 ' + row.ready_pages + ' / ' + row.page_count + ' 页';
     case 'video': return '讲解视频 · 已合成 ' + row.finished + ' / ' + row.total + ' 页';
     default: {
@@ -34,6 +45,18 @@ function details(row: Asset) {
   }
 }
 
+function bookAction(row: Asset) {
+  if (!row.job_href || row.href !== row.job_href) {
+    if (row.status === 'in_progress') return '查看解析进度';
+    if (!row.job_unavailable && (row.status === 'failed' || row.status === 'interrupted')) return '检查教材解析';
+    return '编排课次';
+  }
+  if (row.status === 'in_progress') return '查看生成进度';
+  if (row.recoverable_lesson) return '查看恢复方案';
+  if (row.pending_registration) return '查看待入库课件';
+  return '查看生成记录';
+}
+
 export function AssetCard({ item, cards, checked, saving, opening, toggle, organize, projectMenu, openImage }: CardProps) {
   const project = { ...item, project_id: item.id };
   const encoded = encodeURIComponent(item.id);
@@ -41,13 +64,24 @@ export function AssetCard({ item, cards, checked, saving, opening, toggle, organ
   const completeImage = item.kind === 'banana' && item.status === 'completed' && !!item.ready_pages && item.ready_pages === item.page_count;
   const href = item.kind === 'landppt' ? projectDestination(project) : item.href;
   const primary = deck || completeImage ? '编辑课件' : item.kind === 'banana' ? '继续制作' : item.kind === 'video' ?
-    '查看任务' : item.kind === 'textbook' ? '编排课次' : item.status === 'in_progress' ? '查看进度' : '打开课件';
+    '查看任务' : item.kind === 'textbook' ? bookAction(item) : item.status === 'in_progress' ? '查看进度' : '打开课件';
   const open = (event: MouseEvent<HTMLElement>) => {
     if (!completeImage || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
     if (!opening) openImage(item.id, 'edit_url');
   };
   const items: MenuItems = [];
+  if (item.kind === 'textbook') {
+    if (item.plan_href && item.plan_href !== href) {
+      items.push({ key: 'plan', label: <a href={item.plan_href}>编排课次</a> });
+    }
+    if (item.job_href && item.job_href !== href) {
+      items.push({ key: 'history', label: <a href={item.job_href}>查看生成记录</a> });
+    }
+    if (item.retry_href && item.total) {
+      items.push({ key: 'retry', label: <a href={item.retry_href}>核对剩余 {item.total - (item.finished || 0)} 课</a> });
+    }
+  }
   if (deck || completeImage) {
     const video = '/video-studio?source=landppt&project=' + encoded;
     items.push({ key: 'video', icon: <VideoCameraOutlined aria-hidden />,

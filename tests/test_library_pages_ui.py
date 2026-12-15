@@ -147,3 +147,35 @@ def test_cross_collection_search_folders_retry_and_refresh(catalogue, width):
     }
     assert requests[-1]["tab"] == ["all"]
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_textbook_entries_retain_the_job_plan_and_remaining_lessons(catalogue, width):
+    page, visit = catalogue
+    page.set_viewport_size(dict(width=width, height=900))
+    job = "/eduslide/jobs?project=book&job=recent"
+    plan = "/eduslide?project=book"
+    rows = [
+        asset("textbook", "book", title="本学期教材", status="failed", href=job, job_href=job, plan_href=plan,
+              retry_href=plan + "&retry=recent", pages=30, finished=1, total=4),
+        asset("textbook", "next", title="可恢复课次", status="interrupted", href=job, job_href=job, plan_href=plan,
+              recoverable_lesson=2, pages=30, finished=1, total=4),
+    ]
+    writes = []
+    page.on("request", lambda req: writes.append(req.url) if req.method != "GET" else None)
+    page.route("**/api/workspace/assets?*", lambda r: r.fulfill(json=response(rows)))
+    visit("textbooks")
+    card = page.locator(".cw-asset").filter(has_text="本学期教材")
+    expect(card.locator(".cw-detail")).to_contain_text("已生成 1 / 4 课")
+    expect(card.locator(".cw-status")).to_contain_text("失败")
+    expect(card.get_by_role("link", name="查看生成记录")).to_have_attribute("href", job)
+    expect(card.locator(".project-cover-link")).to_have_attribute("href", job)
+    card.get_by_role("button", name="本学期教材 更多操作").click()
+    expect(page.get_by_role("link", name="编排课次")).to_have_attribute("href", plan)
+    expect(page.get_by_role("link", name="核对剩余 3 课")).to_have_attribute("href", plan + "&retry=recent")
+    page.keyboard.press("Escape")
+    recoverable = page.locator(".cw-asset").filter(has_text="可恢复课次")
+    expect(recoverable.get_by_role("link", name="查看恢复方案")).to_have_attribute("href", job)
+    expect(recoverable.locator(".cw-detail")).to_contain_text("第 2 课可恢复")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    assert not writes
