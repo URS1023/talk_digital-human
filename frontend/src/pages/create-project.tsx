@@ -10,6 +10,7 @@ import {
 } from '@ant-design/icons';
 import type { ApiData } from '../api';
 import CreateComposer from '../components/create-composer';
+import { bananaApi, type BananaStylePreset } from '../components/banana-slides/types';
 import { navigatePage } from '../navigation';
 import '../components/ambient-wizard.css';
 
@@ -56,13 +57,6 @@ const MODE_CARDS: Array<{
   },
 ];
 
-const STYLE_PRESETS = [
-  { value: 'business-simple', label: '现代商务极简' },
-  { value: 'tech-dark', label: '前沿科技深邃' },
-  { value: 'academic-clean', label: '高校教研学术' },
-  { value: 'editorial-magazine', label: '杂志海报画报' },
-];
-
 export default function CreateProject({ data }: { data: ApiData }) {
   const initialMode = (() => {
     const m = new URLSearchParams(location.search).get('mode');
@@ -71,6 +65,9 @@ export default function CreateProject({ data }: { data: ApiData }) {
   })();
 
   const [mode, setMode] = useState<WizardMode>(initialMode);
+  const [presets, setPresets] = useState<BananaStylePreset[]>([]);
+  const [styleError, setStyleError] = useState('');
+  const [retry, setRetry] = useState(0);
   const [imgTitle, setImgTitle] = useState('');
   const [imgPrompt, setImgPrompt] = useState('');
   const [imgPages, setImgPages] = useState<number>(8);
@@ -95,41 +92,42 @@ export default function CreateProject({ data }: { data: ApiData }) {
     return () => controller.abort();
   }, [mode, videoSources]);
 
+  useEffect(() => {
+    if (mode !== 'image2k' || presets.length) return;
+    let current = true;
+    setStyleError('');
+    void bananaApi.getStatus().then(status => {
+      if (!current) return;
+      if (!status.presets?.length) throw new Error('暂时没有可用的视觉风格');
+      setPresets(status.presets);
+      setImgStyle(value => status.presets.some(p => p.id === value) ? value : status.presets[0].id);
+    }).catch(err => { if (current) setStyleError(err.message || '风格载入失败'); });
+    return () => { current = false; };
+  }, [mode, presets.length, retry]);
+
   async function handleCreateBananaDeck() {
     const topic = imgTitle.trim();
-    const idea = imgPrompt.trim() || topic;
-    if (!idea) {
-      message.warning('请先输入课件主题或核心内容要求');
-      return;
-    }
+    const idea = [topic, imgPrompt.trim()].filter(Boolean).join('\n');
+    if (!idea) return void message.warning('请输入课件主题或内容要求');
+    if (!presets.some(p => p.id === imgStyle) || creatingImageDeck) return;
     setCreatingImageDeck(true);
+    let draftId = '';
     try {
-      const resp = await fetch('/api/banana-slides/projects', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: topic || idea.slice(0, 40),
-          creation_type: 'idea',
-          idea_prompt: idea,
-          target_page_count: imgPages,
-          style_preset_id: imgStyle,
-          resolution: '2K',
-          detail_level: imgDetail,
-          language: 'zh',
-        }),
+      const draft = await bananaApi.createProject({
+        title: topic || idea.slice(0, 40), creation_type: 'idea', idea_prompt: idea,
+        target_page_count: imgPages, style_preset_id: imgStyle, resolution: '2K',
+        detail_level: imgDetail, language: 'zh',
       });
-      const body = await resp.json().catch(() => ({}));
-      if (!resp.ok || !body?.project?.id) {
-        throw new Error(body?.detail || '创建 2K 图像课件失败');
-      }
-      message.success('已创建 2K 视觉课件工程，正在进入画布…');
-      navigatePage(`/banana-slides?project=${encodeURIComponent(body.project.id)}`);
+      draftId = draft.id;
+      await bananaApi.generateOutline(draftId);
     } catch (err) {
-      message.error((err as Error).message || '创建失败，请重试');
+      const reason = (err as Error).message || '请稍后重试';
+      if (!draftId) return void message.error(reason);
+      message.warning('大纲生成失败，已保留草稿。' + reason, 8);
     } finally {
       setCreatingImageDeck(false);
     }
+    if (draftId) navigatePage('/banana-slides?project=' + encodeURIComponent(draftId));
   }
 
   return (
@@ -198,11 +196,12 @@ export default function CreateProject({ data }: { data: ApiData }) {
             <textarea
               value={imgPrompt}
               onChange={e => setImgPrompt(e.target.value)}
-              placeholder="描述目标受众、核心要点、数据指标与画面风格要求。创建后将在画布中自动生成分组大纲、2K 整页图像，并支持框选 Alpha Mask 局部重绘…"
+              placeholder="描述目标受众、核心要点、数据指标与画面风格要求。先生成大纲，确认页面内容后再生成整页图片。"
               aria-label="2K 视觉课件内容要求"
             />
           </div>
 
+          {styleError && <div role="alert">{styleError} <Button size="small" onClick={() => setRetry(n => n + 1)}>重新读取风格</Button></div>}
           <div className="ac-wizard-param-bar">
             <Space wrap size={14}>
               <Flex align="center" gap={6}>
@@ -211,7 +210,7 @@ export default function CreateProject({ data }: { data: ApiData }) {
               </Flex>
               <Flex align="center" gap={6}>
                 <span style={{ fontSize: 13, color: 'var(--ac-ink-secondary)' }}>视觉风格</span>
-                <Select value={imgStyle} onChange={setImgStyle} options={STYLE_PRESETS} style={{ width: 150 }} />
+                <Select value={presets.length ? imgStyle : undefined} placeholder="选择风格" onChange={setImgStyle} loading={!presets.length && !styleError} disabled={!presets.length} options={presets.map(p => ({ value: p.id, label: p.name }))} style={{ width: 150 }} />
               </Flex>
               <Flex align="center" gap={6}>
                 <span style={{ fontSize: 13, color: 'var(--ac-ink-secondary)' }}>内容详略</span>
@@ -232,11 +231,11 @@ export default function CreateProject({ data }: { data: ApiData }) {
               <button
                 type="button"
                 className="ac-btn-ai"
-                disabled={creatingImageDeck}
+                disabled={creatingImageDeck || !presets.length}
                 onClick={() => void handleCreateBananaDeck()}
               >
                 <ThunderboltOutlined aria-hidden />
-                <span>{creatingImageDeck ? '正在创建工程…' : '创建并进入 2K 生图画布'}</span>
+                <span>{creatingImageDeck ? '正在生成大纲…' : '生成大纲并确认'}</span>
               </button>
             </Space>
           </div>
@@ -286,7 +285,7 @@ export default function CreateProject({ data }: { data: ApiData }) {
                 自动载入 LandPPT 演讲稿或 Banana 2K 图像课件，对接 Qwen 3 TTS · MiMo TTS · QuickTalk HD 绿幕合成
               </div>
             </div>
-            <a className="ac-btn-ai" href="/digital-human">
+            <a className="ac-btn-ai" href="/digital-human?tab=video">
               <VideoCameraOutlined aria-hidden />
               <span>打开数字人演播室</span>
             </a>
@@ -301,7 +300,7 @@ export default function CreateProject({ data }: { data: ApiData }) {
                     <div style={{ fontWeight: 700, marginTop: 6 }}>{item.title}</div>
                     <div style={{ fontSize: 12, color: 'var(--ac-ink-muted)' }}>{item.slide_count} 页</div>
                   </div>
-                  <Button size="small" type="primary" href="/digital-human">选此课件配数字人</Button>
+                  <Button size="small" type="primary" href={`/digital-human?tab=video&source=landppt&project=${encodeURIComponent(item.id)}`}>选此课件配数字人</Button>
                 </div>
               ))}
               {videoSources.banana.slice(0, 4).map(item => (
@@ -311,13 +310,13 @@ export default function CreateProject({ data }: { data: ApiData }) {
                     <div style={{ fontWeight: 700, marginTop: 6 }}>{item.title}</div>
                     <div style={{ fontSize: 12, color: 'var(--ac-ink-muted)' }}>{item.slide_count} 页已生图</div>
                   </div>
-                  <Button size="small" type="primary" href="/digital-human">选此课件配数字人</Button>
+                  <Button size="small" type="primary" href={`/digital-human?tab=video&source=banana&project=${encodeURIComponent(item.id)}`}>选此课件配数字人</Button>
                 </div>
               ))}
             </div>
           ) : (
             <Empty style={{ marginTop: 24 }} description="可直接进入数字人演播室自由口播，或先创建一份课件">
-              <Button type="primary" href="/digital-human">进入数字人演播室</Button>
+              <Button type="primary" href="/digital-human?tab=video">进入数字人演播室</Button>
             </Empty>
           )}
         </div>

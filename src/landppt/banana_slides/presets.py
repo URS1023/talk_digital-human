@@ -126,13 +126,24 @@ BUILTIN_STYLE_PRESETS: List[Dict[str, Any]] = [
     },
 ]
 
+# Old creation-wizard drafts used three identifiers unknown to the studio.
+_LEGACY_NAMES = {"tech-dark": "tech-modern", "academic-clean": "academic-formal",
+                 "editorial-magazine": "editorial"}
+BUILTIN_STYLE_PRESETS.append({
+    "id": "editorial", "name": "杂志画报", "tagline": "大幅摄影 · 衬线标题 · 编辑网格",
+    "color": "#8e3727", "accent": "#bd5239", "bg_preview": "linear-gradient(135deg,#f7f0e3,#c98260)",
+    "prompt": "采用当代编辑设计。米白纸张基底，清晰的多栏网格与不对称留白，深色衬线中文标题，"
+              "赤陶色页码和细线。使用一张切题的高质量主图，配以简短图注，正文克制易读。",
+})
+
 _PRESETS_BY_ID: Dict[str, Dict[str, Any]] = {p["id"]: p for p in BUILTIN_STYLE_PRESETS}
 
 
 def get_style_preset(preset_id: Optional[str]) -> Optional[Dict[str, Any]]:
     if not preset_id:
         return None
-    return _PRESETS_BY_ID.get(preset_id.strip())
+    key = preset_id.strip()
+    return _PRESETS_BY_ID.get(_LEGACY_NAMES.get(key, key))
 
 
 def resolve_effective_style_prompt(style_preset_id: Optional[str], custom_style_prompt: Optional[str]) -> str:

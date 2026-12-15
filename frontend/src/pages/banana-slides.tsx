@@ -140,7 +140,9 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
 
   const syncConfigFields = useCallback((project: BananaProjectItem) => {
     setCfgTitle(project.title);
-    setCfgPresetId(project.style_preset_id || 'business-simple');
+    const legacy: Record<string, string> = { 'tech-dark': 'tech-modern', 'academic-clean': 'academic-formal', 'editorial-magazine': 'editorial' };
+    const preset = project.style_preset_id || 'business-simple';
+    setCfgPresetId(legacy[preset] || preset);
     setCfgStylePrompt(project.style_prompt || '');
     setCfgAspectRatio(project.aspect_ratio || '16:9');
     setCfgResolution(project.resolution || '2K');
