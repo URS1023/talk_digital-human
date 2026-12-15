@@ -3,6 +3,7 @@ import importlib
 import sys
 import types
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from starlette.requests import Request
@@ -405,11 +406,14 @@ def test_resolve_registration_invite_uses_env_default_when_no_db_setting(monkeyp
         db.close()
 
 
-def test_github_oauth_new_user_requires_and_consumes_invite_code():
+@pytest.mark.parametrize("enabled,initial", [(True, 137), (False, 0)])
+def test_github_oauth_new_user_requires_and_consumes_invite_code(monkeypatch, enabled, initial):
     from landppt.auth.github_oauth_service import get_or_create_user_by_github
     from landppt.core.config import app_config
     from landppt.database.models import InviteCodeUsage
 
+    monkeypatch.setattr(app_config, "enable_credits_system", enabled)
+    monkeypatch.setattr(app_config, "default_credits_for_new_users", 137)
     db = _create_db()
     try:
         _create_user(db, "admin", "admin@example.com")
@@ -442,17 +446,20 @@ def test_github_oauth_new_user_requires_and_consumes_invite_code():
         assert created is True
         assert user is not None
         assert user.registration_channel == "github"
-        assert user.credits_balance == app_config.default_credits_for_new_users + 15
+        assert user.credits_balance == initial + 15
         assert db.query(InviteCodeUsage).filter(InviteCodeUsage.user_id == user.id).count() == 1
     finally:
         db.close()
 
 
-def test_github_oauth_new_user_can_register_without_invite_when_switch_disabled():
+@pytest.mark.parametrize("enabled,initial", [(True, 137), (False, 0)])
+def test_github_oauth_new_user_can_register_without_invite_when_switch_disabled(monkeypatch, enabled, initial):
     from landppt.auth.github_oauth_service import get_or_create_user_by_github
     from landppt.core.config import app_config
     from landppt.database.models import InviteCodeUsage
 
+    monkeypatch.setattr(app_config, "enable_credits_system", enabled)
+    monkeypatch.setattr(app_config, "default_credits_for_new_users", 137)
     db = _create_db()
     try:
         _create_user(db, "admin", "admin@example.com")
@@ -473,7 +480,7 @@ def test_github_oauth_new_user_can_register_without_invite_when_switch_disabled(
         assert user is not None
         assert user.registration_channel == "github"
         assert user.invite_code_id is None
-        assert user.credits_balance == app_config.default_credits_for_new_users
+        assert user.credits_balance == initial
         assert db.query(InviteCodeUsage).filter(InviteCodeUsage.user_id == user.id).count() == 0
     finally:
         db.close()
