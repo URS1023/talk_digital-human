@@ -1,3 +1,4 @@
+import { ResourceReturn, useResourceSearch } from './resource-context';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Collapse, Empty, Flex, Input, Pagination, Select, Space, Spin, Tag, Typography } from 'antd';
 import { FileTextOutlined, LinkOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
@@ -27,12 +28,12 @@ function SourceItems({ project, expanded }: { project: ApiData; expanded?: boole
 
 export function SourceLibrary({ active, projectId: fixedProjectId, onSourcesSaved }: { active: boolean; projectId?: string; onSourcesSaved?: (projectId: string, summary: SourceSummary) => void }) {
   const [projects, setProjects] = useState<ApiData[]>([]), [page, setPage] = useState(1), [total, setTotal] = useState(0);
-  const [search, setSearch] = useState(''), [query, setQuery] = useState(''), [kind, setKind] = useState(''), [sort, setSort] = useState('newest');
+  const [kind, setKind] = useState(''), [sort, setSort] = useState('newest');
   const [projectId, setProjectId] = useState(() => fixedProjectId ?? (new URLSearchParams(location.search).get('project') || '')), [scope, setScope] = useState<ApiData | null>(null);
   const [loading, setLoading] = useState(false), [error, setError] = useState(''), [reload, setReload] = useState(0), [editing, setEditing] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null), region = useRef<HTMLElement>(null), returnProject = useRef<string | null>(null);
   useEffect(() => { if (active) { const id = fixedProjectId ?? (new URLSearchParams(location.search).get('project') || ''); if (id !== projectId) { setProjectId(id); setScope(null); setPage(1); } } }, [active, fixedProjectId]);
-  useEffect(() => { const timer = setTimeout(() => setQuery(search), 200); return () => clearTimeout(timer); }, [search]);
+  const { search, query, setSearch, setQuery } = useResourceSearch();
   useEffect(() => {
     if (!active || editing || projectId !== (fixedProjectId ?? (new URLSearchParams(location.search).get('project') || ''))) return;
     const controller = new AbortController();
@@ -62,10 +63,10 @@ export function SourceLibrary({ active, projectId: fixedProjectId, onSourcesSave
     const card = Array.from(region.current?.querySelectorAll<HTMLElement>('[data-source-project]') || []).find(node => node.dataset.sourceProject === id);
     (card?.querySelector<HTMLButtonElement>('.source-library-project-heading button') || heading.current)?.focus({ preventScroll: true });
   }, [active, loading, projects]);
-  function clearScope() { setProjectId(''); setScope(null); setPage(1); const url = new URL(location.href); url.searchParams.delete('project'); history.replaceState(history.state, '', url); }
+  function clearScope() { setProjectId(''); setScope(null); setPage(1); const url = new URL(location.href); url.searchParams.delete('project'); url.searchParams.delete('slide'); history.replaceState(history.state, '', url); }
   const clear = () => { setSearch(''); setQuery(''); setKind(''); setSort('newest'); setPage(1); };
   return <div className="source-library settings-stack">
-    <div className="page-heading"><div><h1 ref={heading} tabIndex={-1}>项目资料</h1><p>按项目整理附件和网页链接</p></div><Button href="/projects">打开项目</Button></div>
+    <div className="page-heading"><div><h1 ref={heading} tabIndex={-1}>项目资料</h1><p>按项目整理附件和网页链接</p></div><ResourceReturn project={projectId} /></div>
     <Typography.Text type="secondary">修改资料后，需重新生成大纲才会应用到内容。</Typography.Text>
     {projectId && <Flex align="center" gap={8} className="source-library-scope"><Tag><Typography.Text ellipsis={{ tooltip: scope?.title }}>项目：{scope?.title || '当前项目'}</Typography.Text></Tag>{!fixedProjectId && <Button type="link" size="small" disabled={!!editing} aria-label="查看所有项目资料" onClick={clearScope}>所有项目</Button>}</Flex>}
     <Card size="small"><div className="source-library-toolbar">

@@ -1,4 +1,4 @@
-"""Project source tab reuses the real material drawer and isolated API fixtures."""
+"""The project sources page uses the real material drawer and isolated API fixtures."""
 
 import json
 from pathlib import Path
@@ -15,7 +15,7 @@ from test_antd_todo_ui import multipart
 OUT = Path("artifacts/source-library-20261022")
 
 
-def source_setup(page, load, path="/image-gallery"):
+def source_setup(page, load, path="/project-sources"):
     deferred = []
     state = library_setup(
         page, lambda *args, **kwargs: deferred.append((args, kwargs)), path=path
@@ -175,7 +175,7 @@ def source_setup(page, load, path="/image-gallery"):
 
 
 def source_tab(page):
-    page.get_by_role("tab", name="项目资料", exact=True).click()
+    expect(page.get_by_role("tab", name="项目资料", exact=True)).to_have_count(0)
     expect(page.get_by_role("heading", name="项目资料", exact=True)).to_be_visible()
     return page.get_by_role("region", name="资料项目列表", exact=True)
 
@@ -185,7 +185,7 @@ def test_sources_lazy_load_and_long_records_fit_native_cards(ui_page, width, hei
     page, load = ui_page
     page.set_viewport_size(dict(width=width, height=height))
     state = source_setup(page, load)
-    assert not state["source_reads"]
+    assert not state["reads"] and not state["images"]["reads"]
     region = source_tab(page)
     expect(page.get_by_text("共 19 个项目", exact=True)).to_be_visible()
     expect(region.locator(".ant-card")).to_have_count(6)
@@ -265,7 +265,7 @@ def test_existing_material_drawer_preserves_conflict_draft_and_refreshes_after_c
     page, load = ui_page
     page.set_viewport_size(dict(width=width, height=height))
     state = source_setup(
-        page, load, path="/image-gallery?tab=sources&project=source-01"
+        page, load, path="/project-sources?project=source-01"
     )
     expect(page.get_by_text("共 1 个项目", exact=True)).to_be_visible()
     region = page.get_by_role("region", name="资料项目列表", exact=True)
@@ -349,10 +349,10 @@ def test_clear_last_project_on_last_page_returns_to_valid_page_and_restores_focu
     assert state["source_reads"][-1]["page"] == "3"
 
 
-def test_scope_clear_and_tab_change_abort_pending_reads_and_retain_search(ui_page):
+def test_scope_clear_and_reload_abort_pending_reads_and_retain_search(ui_page):
     page, load = ui_page
     state = source_setup(
-        page, load, path="/image-gallery?tab=sources&project=source-01"
+        page, load, path="/project-sources?project=source-01"
     )
     expect(page.get_by_text("共 1 个项目", exact=True)).to_be_visible()
     page.get_by_role("button", name="查看所有项目资料", exact=True).click()
@@ -363,7 +363,7 @@ def test_scope_clear_and_tab_change_abort_pending_reads_and_retain_search(ui_pag
     search.fill("资料项目 12")
     expect(page.get_by_text("正在读取项目资料…", exact=True)).to_be_visible()
     assert len(state["held"]) == 1
-    page.get_by_role("tab", name="图片素材", exact=True).click()
+    page.reload(wait_until="networkidle")
     source_tab(page)
     expect(page.get_by_text("共 1 个项目", exact=True)).to_be_visible()
     expect(search).to_have_value("资料项目 12")
@@ -373,7 +373,7 @@ def test_scope_clear_and_tab_change_abort_pending_reads_and_retain_search(ui_pag
 def test_busy_source_project_is_readable_but_existing_drawer_prevents_writes(ui_page):
     page, load = ui_page
     state = source_setup(
-        page, load, path="/image-gallery?tab=sources&project=source-01"
+        page, load, path="/project-sources?project=source-01"
     )
     state["source_busy"] = True
     page.get_by_role("region", name="资料项目列表").get_by_role(
@@ -403,22 +403,26 @@ def test_project_source_menu_link_never_opens_delete_confirmation(
     page.get_by_role("button", name="项目更多操作", exact=True).click()
     link = page.get_by_role("link", name="查看项目资料", exact=True)
     expect(link).to_have_attribute(
-        "href", "/image-gallery?tab=sources&project=ui-detail"
+        "href", "/project-sources?project=ui-detail"
     )
     link.evaluate("e=>e.addEventListener('click',event=>event.preventDefault())")
     link.click()
     expect(page.get_by_role("dialog")).to_have_count(0)
 
 
-def test_project_scope_follows_url_when_switching_existing_asset_panes(ui_page):
+def test_project_scope_follows_url_when_opening_separate_resource_pages(ui_page):
     page, load = ui_page
-    state = source_setup(page, load, path="/image-gallery?tab=exports&project=ui-a")
+    state = source_setup(page, load, path="/exports?project=ui-a")
     state["source_projects"][0]["id"] = "ui-a"
     expect(page.get_by_text("共 31 个文件", exact=True)).to_be_visible()
+    load("pages/project/tools.html", path="/project-sources?project=ui-a&slide=s2",
+         tool_page="project-sources", tool_title="项目资料")
+    expect(page.get_by_role("link", name="返回课件")).to_have_attribute("href", "/projects/ui-a/edit?slide=s2")
     source_tab(page)
     expect(page.get_by_text("共 1 个项目", exact=True)).to_be_visible()
     page.get_by_role("button", name="查看所有项目资料", exact=True).click()
     expect(page.get_by_text("共 19 个项目", exact=True)).to_be_visible()
-    page.get_by_role("tab", name="导出文件", exact=True).click()
+    assert "slide=" not in page.url
+    load("pages/project/tools.html", path="/exports", tool_page="exports", tool_title="导出文件")
     expect(page.get_by_text("共 61 个文件", exact=True)).to_be_visible()
     assert "project_id" not in state["reads"][-1] and "project=" not in page.url

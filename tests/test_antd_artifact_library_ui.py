@@ -1,4 +1,4 @@
-"""Stored-export catalogue UI on the existing image route; isolated APIs."""
+"""Stored exports on a standalone page using isolated APIs."""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,7 +15,7 @@ from test_antd_images_ui import image_api
 SIZES = [(1440, 900), (1024, 768), (390, 844), (320, 568), (844, 390)]
 
 
-def library_setup(page, load, path="/image-gallery"):
+def library_setup(page, load, path="/exports"):
     images = image_api(page)
     state = dict(
         reads=[],
@@ -134,13 +134,15 @@ def library_setup(page, load, path="/image-gallery"):
     page.route("**/api/artifact-library*", endpoint)
     # Native URL downloads may be dispatched outside the page target.
     page.context.route("**/api/artifacts/*/download", download)
-    load("pages/image/image_gallery.html", path=path)
+    sources = path.startswith("/project-sources")
+    load("pages/project/tools.html", path=path, tool_page="project-sources" if sources else "exports",
+         tool_title="项目资料" if sources else "导出文件")
     state["images"] = images
     return state
 
 
 def files_tab(page):
-    page.get_by_role("tab", name="导出文件", exact=True).click()
+    expect(page.get_by_role("tab", name="导出文件", exact=True)).to_have_count(0)
     expect(page.get_by_role("heading", name="导出文件", exact=True)).to_be_visible()
     return page.get_by_role("region", name="已保存的导出文件", exact=True)
 
@@ -150,8 +152,8 @@ def test_catalogue_lazy_loads_and_stays_inside_viewport(ui_page, width, height):
     page, load = ui_page
     page.set_viewport_size(dict(width=width, height=height))
     state = library_setup(page, load)
-    expect(page.locator(".image-card").first).to_be_visible()
-    assert not state["reads"]
+    expect(page.locator(".image-card")).to_have_count(0)
+    assert not state["images"]["reads"]
     region = files_tab(page)
     expect(region.locator(".ant-card")).to_have_count(20)
     expect(page.get_by_text("共 61 个文件", exact=True)).to_be_visible()
@@ -180,8 +182,7 @@ def test_catalogue_lazy_loads_and_stays_inside_viewport(ui_page, width, height):
     page.screenshot(
         path=str(output / f"library-{width}x{height}.png"), animations="disabled"
     )
-    page.get_by_role("tab", name="图片素材", exact=True).click()
-    expect(page.locator(".image-card").first).to_be_visible()
+    expect(page.get_by_role("tab", name="图片素材")).to_have_count(0)
     assert (
         not state["images"]["writes"] and not state["downloads"] and not state["errors"]
     )
@@ -232,14 +233,14 @@ def test_failed_or_invalid_list_keeps_filters_and_retries(ui_page, malformed):
 
 def test_project_deep_link_and_removal_update_scope_without_image_writes(ui_page):
     page, load = ui_page
-    state = library_setup(page, load, path="/image-gallery?tab=exports&project=ui-a")
+    state = library_setup(page, load, path="/exports?project=ui-a")
     expect(page.get_by_role("heading", name="导出文件", exact=True)).to_be_visible()
     expect(page.get_by_text("共 31 个文件", exact=True)).to_be_visible()
     assert state["reads"][-1]["project_id"] == "ui-a"
     page.get_by_role("button", name="查看所有项目文件", exact=True).click()
     expect(page.get_by_text("共 61 个文件", exact=True)).to_be_visible()
     assert "project_id" not in state["reads"][-1]
-    assert "project=" not in page.url and "tab=exports" in page.url
+    assert "project=" not in page.url and urlsplit(page.url).path == "/exports"
     assert not state["images"]["writes"] and not state["errors"]
 
 
@@ -276,7 +277,7 @@ def test_native_download_retains_filename_and_does_not_navigate_or_buffer_in_app
         page.context.route(
             "**/api/artifacts/*/download", lambda route: route.continue_()
         )
-        page.goto(f"http://127.0.0.1:{server.server_port}/image-gallery")
+        page.goto(f"http://127.0.0.1:{server.server_port}/exports")
         region = files_tab(page)
         link = region.get_by_role("link", name="下载 交付文件-60.pdf", exact=True)
         expect(link).to_have_attribute("download", "")
@@ -293,7 +294,7 @@ def test_native_download_retains_filename_and_does_not_navigate_or_buffer_in_app
         server.server_close()
 
 
-def test_tab_switch_aborts_pending_read_and_preserves_filter(ui_page):
+def test_page_reload_aborts_pending_read_and_preserves_search(ui_page):
     page, load = ui_page
     state = library_setup(page, load)
     files_tab(page)
@@ -303,7 +304,7 @@ def test_tab_switch_aborts_pending_read_and_preserves_filter(ui_page):
     search.fill("交付文件-12")
     expect(page.get_by_text("正在读取导出文件…", exact=True)).to_be_visible()
     assert len(state["held"]) == 1
-    page.get_by_role("tab", name="图片素材", exact=True).click()
+    page.reload(wait_until="networkidle")
     files_tab(page)
     expect(page.get_by_text("共 1 个文件", exact=True)).to_be_visible()
     expect(search).to_have_value("交付文件-12")
@@ -323,7 +324,7 @@ def test_project_menu_file_link_does_not_open_delete_confirmation(
     page.get_by_role("button", name="项目更多操作", exact=True).click()
     link = page.get_by_role("link", name="查看导出文件", exact=True)
     expect(link).to_have_attribute(
-        "href", "/image-gallery?tab=exports&project=ui-detail"
+        "href", "/exports?project=ui-detail"
     )
     link.evaluate("node=>node.addEventListener('click',event=>event.preventDefault())")
     link.click()
@@ -367,7 +368,8 @@ def test_delete_asks_first_then_removes_the_file(ui_page):
     target = "交付文件-60.pdf"
     expect(region.get_by_text(target, exact=True)).to_be_visible()
 
-    region.get_by_role("button", name=f"删除 {target}", exact=True).click()
+    region.get_by_role("button", name=f"{target} 更多操作", exact=True).click()
+    page.get_by_role("menuitem", name="删除", exact=True).click()
     dialog = page.get_by_role("dialog")
     expect(dialog.locator(".ant-modal-confirm-title")).to_have_text("删除这个导出文件？")
     expect(dialog.get_by_role("button", name="取消", exact=True)).to_be_focused()
@@ -375,7 +377,8 @@ def test_delete_asks_first_then_removes_the_file(ui_page):
     expect(dialog).to_have_count(0)
     assert not deletes
 
-    region.get_by_role("button", name=f"删除 {target}", exact=True).click()
+    region.get_by_role("button", name=f"{target} 更多操作", exact=True).click()
+    page.get_by_role("menuitem", name="删除", exact=True).click()
     page.get_by_role("dialog").get_by_role("button", name="删除", exact=True).click()
     expect(page.get_by_text("已删除导出文件")).to_be_visible()
     expect(region.get_by_text(target, exact=True)).to_have_count(0)

@@ -22,7 +22,8 @@ AUDIO = audio.getvalue()
 
 
 def preview_setup(page, load):
-    state = library_setup(page, load)
+    deferred = []
+    state = library_setup(page, lambda *args, **kwargs: deferred.append((args, kwargs)))
     base = state["files"][0]
     state["files"][:] = [
         {
@@ -85,6 +86,8 @@ def preview_setup(page, load):
         )
 
     page.route("**/api/artifact-library/*/preview", media_endpoint)
+    args, kwargs = deferred[0]
+    load(*args, **kwargs)
     region = files_tab(page)
     expect(page.get_by_text("共 5 个文件", exact=True)).to_be_visible()
     state["region"] = region
@@ -210,7 +213,7 @@ def test_zip_and_pdf_remain_downloads_and_filename_is_never_rendered_as_html(ui_
     assert not state["media_reads"] and not state["images"]["writes"]
 
 
-def test_preview_preserves_library_filters_and_unmounts_when_tab_changes(ui_page):
+def test_preview_preserves_search_and_releases_player_when_closed(ui_page):
     page, load = ui_page
     state = preview_setup(page, load)
     search = page.get_by_role("searchbox", name="搜索导出文件", exact=True)
@@ -219,8 +222,7 @@ def test_preview_preserves_library_filters_and_unmounts_when_tab_changes(ui_page
     dialog, _ = open_preview(page, state, "audio")
     player = dialog.locator("audio")
     player.evaluate("e=>{window.closedPreview=e; return e.play()}")
-    # A parent navigation can change the active pane while a Drawer is open.
-    page.get_by_role("tab", name="图片素材", exact=True).evaluate("e=>e.click()")
+    page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
     assert page.evaluate(
         "window.closedPreview.paused && !window.closedPreview.getAttribute('src')"

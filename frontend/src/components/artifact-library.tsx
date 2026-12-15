@@ -1,3 +1,4 @@
+import { ResourceReturn, useResourceSearch } from './resource-context';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, App, Button, Card, Empty, Flex, Input, Pagination, Popover, Select, Space, Spin, Tag, Tooltip, Typography } from 'antd';
 import { AudioOutlined, DeleteOutlined, DownloadOutlined, FilePdfOutlined, FilePptOutlined, PlayCircleOutlined, ReloadOutlined, SearchOutlined, VideoCameraOutlined } from '@ant-design/icons';
@@ -14,7 +15,7 @@ const downloadURL = (file: ApiData) => `/api/artifacts/${encodeURIComponent(file
 
 export function ArtifactLibrary({ active, projectId: fixedProjectId }: { active: boolean; projectId?: string }) {
   const [files, setFiles] = useState<ApiData[]>([]), [total, setTotal] = useState(0), [page, setPage] = useState(1);
-  const [category, setCategory] = useState(''), [search, setSearch] = useState(''), [query, setQuery] = useState(''), [sort, setSort] = useState('newest');
+  const [category, setCategory] = useState(''), [sort, setSort] = useState('newest');
   const [projectId, setProjectId] = useState(() => fixedProjectId ?? (new URLSearchParams(location.search).get('project') || '')), [project, setProject] = useState<ApiData | null>(null);
   const [loading, setLoading] = useState(false), [error, setError] = useState(''), [reload, setReload] = useState(0);
   const [preview, setPreview] = useState<ApiData | null>(null);
@@ -23,7 +24,7 @@ export function ArtifactLibrary({ active, projectId: fixedProjectId }: { active:
   const [deleting, setDeleting] = useState('');
   useEffect(() => { if (!active) setPreview(null); }, [active]);
   useEffect(() => { if (active) { const id = fixedProjectId ?? (new URLSearchParams(location.search).get('project') || ''); if (id !== projectId) { setProjectId(id); setProject(null); setPage(1); } } }, [active, fixedProjectId]);
-  useEffect(() => { const timer = setTimeout(() => setQuery(search), 200); return () => clearTimeout(timer); }, [search]);
+  const { search, query, setSearch, setQuery } = useResourceSearch();
   useEffect(() => {
     if (!active || projectId !== (fixedProjectId ?? (new URLSearchParams(location.search).get('project') || ''))) return;
     const controller = new AbortController();
@@ -40,7 +41,7 @@ export function ArtifactLibrary({ active, projectId: fixedProjectId }: { active:
   }, [active, page, category, query, sort, projectId, reload]);
   function clearProject() {
     setProjectId(''); setProject(null); setPage(1);
-    const url = new URL(location.href); url.searchParams.delete('project'); history.replaceState(history.state, '', url);
+    const url = new URL(location.href); url.searchParams.delete('project'); url.searchParams.delete('slide'); history.replaceState(history.state, '', url);
   }
   function remove(file: ApiData) {
     if (deleting) return;
@@ -60,7 +61,7 @@ export function ArtifactLibrary({ active, projectId: fixedProjectId }: { active:
   }
   const clear = () => { setSearch(''); setQuery(''); setCategory(''); setSort('newest'); setPage(1); };
   return <div className="artifact-library settings-stack">
-    <div className="page-heading"><div><h1>导出文件</h1><p>文稿、音频和视频</p></div><Button href="/projects">打开项目</Button></div>
+    <div className="page-heading"><div><h1>导出文件</h1><p>文稿、音频和视频</p></div><ResourceReturn project={projectId} /></div>
     <Flex align="center" gap={8} wrap><Typography.Text type="secondary">仅展示系统已保存的文件。</Typography.Text><Popover title="文件范围" trigger="click" content={<Typography.Paragraph style={{ maxWidth: 240, margin: 0 }}>客户端 PPTX 和 HTML 文件包不会自动入库，请在浏览器下载目录中查找。</Typography.Paragraph>}><Button type="link" size="small">文件范围</Button></Popover></Flex>
     {projectId && <Flex align="center" gap={8} className="artifact-library-scope"><Tag><Typography.Text ellipsis={{ tooltip: project?.title }}>项目：{project?.title || '当前项目'}</Typography.Text></Tag>{!fixedProjectId && <Button type="link" size="small" aria-label="查看所有项目文件" onClick={clearProject}>所有项目</Button>}</Flex>}
     <Card size="small"><div className="artifact-library-toolbar">

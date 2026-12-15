@@ -163,6 +163,7 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
   };
   const finish = () => { drawing.current = null; setRect(r => r && r.w > .004 && r.h > .004 ? r : undefined); };
   const projectUrl = '/projects/' + pid;
+  const resourceQuery = new URLSearchParams({ project: data.projectId, ...(row ? { slide: row.id } : {}) });
   const active = hot >= 0 ? hot : selected;
   const line = info?.regions[selected];
   const match = line?.suggestion || (line && reference.split(/[\n。！？]/).map(s => s.trim()).find(s => s.length > 1 && s !== line.text && s.includes(line.text)));
@@ -183,8 +184,8 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
           { key: 'present', label: '放映课件', disabled: !row, onClick: () => window.open(projectUrl + '/fullscreen', '_blank', 'noopener') },
           { key: 'detail', label: '项目详情与版本', onClick: () => go(projectUrl) },
           ...(data.hasPlanning ? [{ key: 'outline', label: '课件大纲', onClick: () => go(projectUrl + '/todo?view=planning') }] : []),
-          { key: 'sources', label: '项目资料', onClick: () => go('/project-sources?project=' + pid) },
-          { key: 'exports', label: '导出文件', onClick: () => go('/exports?project=' + pid) },
+          { key: 'sources', label: '项目资料', onClick: () => go('/project-sources?' + resourceQuery) },
+          { key: 'exports', label: '导出文件', onClick: () => go('/exports?' + resourceQuery) },
           ...(info?.artwork_id && info?.artwork_page ? [{ key: 'original', label: '维护本页原图', onClick: () =>
             go('/courseware/artwork/' + encodeURIComponent(info.artwork_id!) + '?' +
               new URLSearchParams({ source: '1', step: 'studio', page: info.artwork_page!, slide: row!.id })) }] : []),
