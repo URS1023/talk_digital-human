@@ -38,6 +38,7 @@ import {
   type BananaProjectItem,
   type MaskBBox,
 } from '../components/banana-slides/types';
+import '../components/ambient-wizard.css';
 import '../components/banana-slides/banana-slides.css';
 
 const stages = { config: '原稿设置', outline: '编排大纲', descriptions: '逐页描述', studio: '绘制原图' };
@@ -519,7 +520,14 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
       : 0;
 
   return (
-    <div className="banana-studio">
+    <div className="banana-studio ac-wizard-wrap">
+      <div className="ac-ambient-bg" aria-hidden="true">
+        <div className="ac-ambient-blob ac-ambient-blob--blue" />
+        <div className="ac-ambient-blob ac-ambient-blob--pink" />
+        <div className="ac-ambient-blob ac-ambient-blob--purple" />
+        <div className="ac-glass-ring ac-glass-ring--left" />
+        <div className="ac-glass-ring ac-glass-ring--right" />
+      </div>
       <div className="banana-header">
         <div className="banana-title-group">
           <div>

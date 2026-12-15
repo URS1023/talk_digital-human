@@ -1,11 +1,12 @@
 .book-workspace { display:grid; gap:18px; max-width:1440px; margin:0 auto; padding:20px; width:100%; color:var(--lp-text); }
 .book-workspace h1,.book-workspace h2,.book-workspace h3,.book-workspace p { margin:0; overflow-wrap:anywhere; }
-.book-workspace h1,.book-workspace h2 { font-size:24px; font-weight:650; margin-bottom:5px; }
-.book-workspace h3 { font-size:17px; font-weight:650; }
-.book-line, .book-chapters > div { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.book-workspace h1,.book-workspace h2 { font-size:clamp(24px,2.2vw,30px); font-weight:800; color:var(--ac-ink-heading); margin-bottom:6px; letter-spacing:-0.02em; }
+.book-workspace h3 { font-size:18px; font-weight:750; color:var(--ac-ink-heading); }
+.book-line, .book-chapters > div { display:flex; justify-content:space-between; align-items:center; gap:12px; }
 .book-line { flex-wrap:wrap; }
-.book-panel,.book-unit,.book-output { display:flex; flex-direction:column; min-width:0; gap:14px; }
-.book-panel { padding:20px; border:1px solid var(--lp-border); border-radius:18px; background:var(--lp-surface); box-shadow:0 6px 24px #193d7308; }
+.book-panel,.book-unit,.book-output { display:flex; flex-direction:column; min-width:0; gap:16px; }
+.book-panel { padding:24px 28px; border:1.5px solid rgba(255,255,255,0.9); border-radius:22px; background:var(--ac-bg-surface-glass); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); box-shadow:0 16px 40px rgba(79,70,229,0.08); }
+:root[data-theme="dark"] .book-panel { border-color:var(--ac-border-lavender); }
 .book-empty { min-height:330px; justify-content:center; }
 .book-panel .ant-upload-drag { padding:8px; }
 .book-panel .ant-select { min-width:118px; max-width:100%; }
@@ -38,8 +39,8 @@
   .book-workspace { grid-template-columns:minmax(0,1fr); }
   .book-panel .ant-btn-lg { font-size:14px; }
 }
-.book-start { max-width:740px; }
-.book-plan { max-width:960px; }
+.book-start { max-width:1080px; }
+.book-plan { max-width:1160px; }
 .book-summary { margin:0; padding-inline-start:22px; line-height:1.9; overflow-wrap:anywhere; }
 .book-units,.book-line > div { min-width:0; overflow-wrap:anywhere; }
 .book-plan .ant-alert { flex-wrap:wrap; gap:8px; }

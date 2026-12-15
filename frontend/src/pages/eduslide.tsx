@@ -3,6 +3,7 @@ import { Alert, App, Button, Checkbox, Collapse, Drawer, Empty, Input, InputNumb
 import { BookOutlined, DeleteOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { request } from '../api';
 import type { Job } from './textbook-jobs';
+import '../components/ambient-wizard.css';
 import './eduslide.css';
 
 const Start = lazy(() => import('./textbook-start'));
@@ -162,7 +163,14 @@ function TextbookPlan({ bookId }: { bookId: string }) {
   }
   const records = '/eduslide/jobs?project=' + encodeURIComponent(bookId);
   const blocked = disabled || generating || !selected.length || (!!retryId && !retry);
-  return <div data-unsaved={dirty} className="book-workspace book-plan">
+  return <div data-unsaved={dirty} className="book-workspace book-plan ac-wizard-wrap">
+    <div className="ac-ambient-bg" aria-hidden="true">
+      <div className="ac-ambient-blob ac-ambient-blob--blue" />
+      <div className="ac-ambient-blob ac-ambient-blob--pink" />
+      <div className="ac-ambient-blob ac-ambient-blob--purple" />
+      <div className="ac-glass-ring ac-glass-ring--left" />
+      <div className="ac-glass-ring ac-glass-ring--right" />
+    </div>
     <div className="book-line">
       <div><h1>{review ? '核对生成范围' : retryId ? '核对剩余课次' : '编排课次'}</h1><span className="subtle">{book?.name}</span></div>
       <Space wrap>

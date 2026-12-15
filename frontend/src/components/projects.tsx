@@ -6,6 +6,7 @@ import { modalFocus } from './modal-focus';
 import { MoreMenu } from './more-menu';
 import { navigatePage } from '../navigation';
 import { progressPercent } from '../progress';
+import { YUNZHI_ASSETS } from './yunzhi-assets';
 
 export interface Project {
   project_id: string; title: string; topic?: string; scenario: string; updated: string; status: string; progress: number | null; cover_url?: string | null;
@@ -17,9 +18,24 @@ export const projectDestination = (project: Project) => projectPath(project) + (
   project.status === 'completed' ? '/edit' : project.status === 'in_progress' ? '/todo' : ''
 );
 const coverTones = 6;
-export function ProjectTitleCover({ project }: { project: Project }) {
+export function ProjectTitleCover({ project }: { project: Project & { kind?: string } }) {
   const tone = [...project.project_id].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7) % coverTones;
-  return <div className={`project-title-cover project-title-cover--${tone}`} aria-hidden="true"><FileTextOutlined className="project-cover-mark" /><strong>{project.title}</strong></div>;
+  const art =
+    project.kind === 'video'
+      ? YUNZHI_ASSETS.modeVideo
+      : project.kind === 'textbook'
+        ? YUNZHI_ASSETS.modeTextbook
+        : project.kind === 'banana'
+          ? YUNZHI_ASSETS.modeImage2k
+          : YUNZHI_ASSETS.coverDefaultDeck;
+  return (
+    <div className={`project-title-cover project-title-cover--${tone} project-title-cover--art`} aria-hidden="true">
+      <img className="project-title-cover__bg" src={art} alt="" loading="lazy" decoding="async" />
+      <div className="project-title-cover__veil">
+        <strong>{project.title}</strong>
+      </div>
+    </div>
+  );
 }
 export function ProjectCover({ project }: { project: Project }) {
   return project.cover_url ? <ProjectImageCover key={project.cover_url} project={project} /> : <ProjectTitleCover project={project} />;

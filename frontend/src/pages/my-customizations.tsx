@@ -1,9 +1,10 @@
 import { Button, Card, Empty, Space } from 'antd';
-import { AudioOutlined, PictureOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { AudioOutlined, UserOutlined } from '@ant-design/icons';
 import { useVoiceForm } from '../components/digital-human/voice-form';
 import { useAvatarForms } from '../components/digital-human/avatar-forms';
 import { useMediaPreview } from '../components/digital-human/use-media-preview';
 import { MediaHeader, useMediaResource, videoHref, type DHAvatarItem, type DHVoiceItem } from '../components/digital-human/studio';
+import { YUNZHI_ASSETS } from '../components/yunzhi-assets';
 import '../components/workspace-bento.css';
 
 export default function Customizations() {
@@ -26,29 +27,23 @@ export default function Customizations() {
         refresh={() => { void avatars.refresh(); void voices.refresh(); }}
       />
 
-      {/* 3-Card Customization Launcher (aligned with Reference Screenshot 4) */}
-      <section className="dh-custom-launcher" aria-label="选择定制类型">
+      {/* 3-Card Customization Launcher with Generated 3D Illustrations */}
+      <section className="dh-custom-launcher ac-stagger" aria-label="选择定制类型">
         <button type="button" className="dh-custom-tile" onClick={() => setUploadAvatarOpen(true)}>
           <span className="dh-custom-tile__badge ac-badge ac-badge--new">推荐</span>
-          <span className="dh-custom-tile__icon" style={{ background: 'var(--ac-pastel-violet)', color: '#7c3aed' }}>
-            <PictureOutlined aria-hidden />
-          </span>
+          <img className="ac-3d-icon ac-3d-icon--lg" src={YUNZHI_ASSETS.customPhoto} alt="" loading="lazy" />
           <strong>上传照片定制数字人</strong>
           <p>上传清晰正面照片，快速生成高保真专属 2D 讲师形象，适用于日常课件讲解。</p>
         </button>
 
         <button type="button" className="dh-custom-tile" onClick={() => setUploadAvatarOpen(true)}>
-          <span className="dh-custom-tile__icon" style={{ background: 'var(--ac-pastel-azure)', color: '#2563eb' }}>
-            <VideoCameraOutlined aria-hidden />
-          </span>
+          <img className="ac-3d-icon ac-3d-icon--lg" src={YUNZHI_ASSETS.customVideo} alt="" loading="lazy" />
           <strong>上传视频定制数字人</strong>
           <p>上传绿幕或演播室录制视频片段，支持绿幕抠像与 1080p 真人口型合成。</p>
         </button>
 
         <button type="button" className="dh-custom-tile" onClick={() => setUploadVoiceOpen(true)}>
-          <span className="dh-custom-tile__icon" style={{ background: 'var(--ac-pastel-cream)', color: '#d97706' }}>
-            <AudioOutlined aria-hidden />
-          </span>
+          <img className="ac-3d-icon ac-3d-icon--lg" src={YUNZHI_ASSETS.customVoice} alt="" loading="lazy" />
           <strong>声音音色定制</strong>
           <p>采集本人或授权音频样本并填写参考原文，克隆高度逼真的个人专属音色。</p>
         </button>

@@ -1,12 +1,12 @@
-import { AudioOutlined, FilePptOutlined, TeamOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import type { ApiData } from '../../api';
+import { YUNZHI_ASSETS } from '../../components/yunzhi-assets';
 import LibraryBrowser, { type QuickActionCard } from './browser';
 
 const VIDEO_QUICK_ACTIONS: QuickActionCard[] = [
-  { title: '课件转数字人视频', sub: '2D 极速 / 真人绿幕 + 智能指针', href: '/video-studio', bg: 'var(--ac-pastel-azure)', badge: { text: '推荐', tone: 'indigo' }, icon: <VideoCameraOutlined /> },
-  { title: '导入 PPTX 配讲解', sub: '保留原页与备注一键制片', href: '/create/pptx', bg: 'var(--ac-pastel-sky)', icon: <FilePptOutlined /> },
-  { title: '数字人形象库', sub: '挑选演播室绿幕与照片形象', href: '/avatars', bg: 'var(--ac-pastel-violet)', icon: <TeamOutlined /> },
-  { title: '音色工坊', sub: '试听 Qwen3 / MiMo 与自定义音色', href: '/voices', bg: 'var(--ac-pastel-cream)', icon: <AudioOutlined /> },
+  { title: '课件转数字人视频', sub: '2D 极速 / 真人绿幕 + 智能指针', href: '/video-studio', bg: 'var(--ac-pastel-azure)', badge: { text: '推荐', tone: 'indigo' }, image: YUNZHI_ASSETS.modeVideo },
+  { title: '导入 PPTX 配讲解', sub: '保留原页与备注一键制片', href: '/create/pptx', bg: 'var(--ac-pastel-sky)', image: YUNZHI_ASSETS.modePptx },
+  { title: '数字人形象库', sub: '挑选演播室绿幕与照片形象', href: '/avatars', bg: 'var(--ac-pastel-violet)', image: YUNZHI_ASSETS.customPhoto },
+  { title: '音色工坊', sub: '试听 Qwen3 / MiMo 与自定义音色', href: '/voices', bg: 'var(--ac-pastel-cream)', image: YUNZHI_ASSETS.customVoice },
 ];
 
 export default function VideosLibrary({ data }: { data: ApiData }) {

@@ -17,7 +17,8 @@ export interface QuickActionCard {
   href: string;
   bg: string;
   badge?: { text: string; tone: 'new' | 'hot' | 'indigo' };
-  icon: ReactNode;
+  icon?: ReactNode;
+  image?: string;
 }
 
 export interface SubFilterOption {
@@ -186,7 +187,7 @@ export default function LibraryBrowser({
   return (
     <div className="projects-page library-browser">
       {quickActions && quickActions.length > 0 && (
-        <section className="ac-lib-quick-grid" aria-label="快捷创作入口">
+        <section className="ac-lib-quick-grid ac-stagger" aria-label="快捷创作入口">
           {quickActions.map(card => (
             <a key={card.title} className="ac-lib-quick-card" style={{ background: card.bg }} href={card.href}>
               <div className="ac-lib-quick-copy">
@@ -196,7 +197,11 @@ export default function LibraryBrowser({
                 </div>
                 <div className="ac-lib-quick-sub">{card.sub}</div>
               </div>
-              <span className="ac-lib-quick-icon" aria-hidden>{card.icon}</span>
+              {card.image ? (
+                <img className="ac-3d-icon ac-lib-quick-img" src={card.image} alt="" loading="lazy" />
+              ) : (
+                <span className="ac-lib-quick-icon" aria-hidden>{card.icon}</span>
+              )}
             </a>
           ))}
         </section>

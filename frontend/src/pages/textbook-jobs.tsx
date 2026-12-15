@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Empty, Image, Progress, Select, Space, Spin } from 'antd';
 import { request, type ApiData } from '../api';
 import type { Unit } from './eduslide';
+import '../components/ambient-wizard.css';
 import './eduslide.css';
 
 const booksApi = '/api/eduslide/projects';
@@ -85,7 +86,14 @@ export default function TextbookJobs() {
     setError(''); void load().catch(report);
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [url, id, revision]);
-  return <div className="book-workspace">
+  return <div className="book-workspace ac-wizard-wrap">
+    <div className="ac-ambient-bg" aria-hidden="true">
+      <div className="ac-ambient-blob ac-ambient-blob--blue" />
+      <div className="ac-ambient-blob ac-ambient-blob--pink" />
+      <div className="ac-ambient-blob ac-ambient-blob--purple" />
+      <div className="ac-glass-ring ac-glass-ring--left" />
+      <div className="ac-glass-ring ac-glass-ring--right" />
+    </div>
     <div className="book-line"><div><h1>生成记录</h1><span>{book?.name}</span></div>
       <Space wrap><Button href={project ? '/eduslide?project=' + encodeURIComponent(project) : '/library/textbooks'}>返回教材</Button>
         <Button onClick={refresh} disabled={working}>刷新记录</Button></Space></div>

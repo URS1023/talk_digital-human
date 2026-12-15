@@ -8,6 +8,7 @@ import { projectPath, projectStates } from '../components/projects';
 import { navigatePage } from '../navigation';
 import { progressPercent } from '../progress';
 import { ProjectAgent } from '../components/project-agent';
+import '../components/ambient-wizard.css';
 
 type Confirmation = { kind: 'archive' | 'delete' | 'restore' | 'slide-delete'; version?: number; index?: number; final?: boolean };
 const text = (value: unknown) => typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value, null, 2);
@@ -156,7 +157,14 @@ export default function ProjectDetail({ data }: { data: ApiData }) {
     </Dropdown>
   </Space>;
   const points = (slide: ApiData) => Array.isArray(slide.content_points) && slide.content_points.length ? <ul>{slide.content_points.map((point: unknown, index: number) => <li key={index}>{text(point)}</li>)}</ul> : <p className="outline-content">{text(slide.content) || '暂无内容'}</p>;
-  return <div className="project-detail-page">
+  return <div className="project-detail-page ac-wizard-wrap">
+    <div className="ac-ambient-bg" aria-hidden="true">
+      <div className="ac-ambient-blob ac-ambient-blob--blue" />
+      <div className="ac-ambient-blob ac-ambient-blob--pink" />
+      <div className="ac-ambient-blob ac-ambient-blob--purple" />
+      <div className="ac-glass-ring ac-glass-ring--left" />
+      <div className="ac-glass-ring ac-glass-ring--right" />
+    </div>
     <div className="page-heading project-detail-hero"><div className="detail-title-group">
       <Tooltip title="返回项目列表"><Button href="/projects" aria-label="返回项目列表" icon={<ArrowLeftOutlined aria-hidden />} /></Tooltip>
       <div><h1>{project.title}</h1><p><Tag color={state[1]} icon={project.status === 'completed' ? <CheckCircleOutlined aria-hidden /> : <ClockCircleOutlined aria-hidden />}>{state[0]}</Tag></p></div>

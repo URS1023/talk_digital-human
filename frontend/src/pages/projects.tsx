@@ -1,19 +1,13 @@
-import {
-  BookOutlined,
-  FilePptOutlined,
-  FileTextOutlined,
-  RocketOutlined,
-  ThunderboltOutlined,
-} from '@ant-design/icons';
 import type { ApiData } from '../api';
+import { YUNZHI_ASSETS } from '../components/yunzhi-assets';
 import LibraryBrowser, { type QuickActionCard, type SubFilterOption } from './library/browser';
 
 const PPT_QUICK_ACTIONS: QuickActionCard[] = [
-  { title: 'AI 生成 PPT', sub: '输入主题生成矢量大纲', href: '/create/topic', bg: 'var(--ac-pastel-indigo)', icon: <RocketOutlined /> },
-  { title: '2K 视觉生图', sub: '高清整页 · 框选重绘', href: '/create/image2k', bg: 'var(--ac-pastel-violet)', badge: { text: '上新', tone: 'new' }, icon: <ThunderboltOutlined /> },
-  { title: '教材 PDF 拆章', sub: '保留原书插图分课', href: '/eduslide', bg: 'var(--ac-pastel-cream)', badge: { text: '热门', tone: 'hot' }, icon: <BookOutlined /> },
-  { title: '导入文档生成', sub: 'Word / PDF / Markdown', href: '/create/document', bg: 'var(--ac-pastel-mint)', icon: <FileTextOutlined /> },
-  { title: '导入已有 PPTX', sub: '保留原页与演讲备注', href: '/create/pptx', bg: 'var(--ac-pastel-sky)', icon: <FilePptOutlined /> },
+  { title: 'AI 生成 PPT', sub: '输入主题生成矢量大纲', href: '/create/topic', bg: 'var(--ac-pastel-indigo)', image: YUNZHI_ASSETS.modeTopic },
+  { title: '2K 视觉生图', sub: '高清整页 · 框选重绘', href: '/create/image2k', bg: 'var(--ac-pastel-violet)', badge: { text: '上新', tone: 'new' }, image: YUNZHI_ASSETS.modeImage2k },
+  { title: '教材 PDF 拆章', sub: '保留原书插图分课', href: '/eduslide', bg: 'var(--ac-pastel-cream)', badge: { text: '热门', tone: 'hot' }, image: YUNZHI_ASSETS.modeTextbook },
+  { title: '导入文档生成', sub: 'Word / PDF / Markdown', href: '/create/document', bg: 'var(--ac-pastel-mint)', image: YUNZHI_ASSETS.modeDocument },
+  { title: '导入已有 PPTX', sub: '保留原页与演讲备注', href: '/create/pptx', bg: 'var(--ac-pastel-sky)', image: YUNZHI_ASSETS.modePptx },
 ];
 
 const PPT_SUB_FILTERS: SubFilterOption[] = [
