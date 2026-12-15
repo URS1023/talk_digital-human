@@ -62,13 +62,18 @@ async def test_rest_request_omits_sampling_params_for_gemini_3(rest_calls, model
     generation_config = rest_calls[0]["generationConfig"]
     assert "temperature" not in generation_config
     assert "topP" not in generation_config
+    assert generation_config["thinkingConfig"] == {"includeThoughts": True}
 
 
 @pytest.mark.asyncio
-async def test_rest_request_keeps_sampling_params_for_older_models(rest_calls):
-    await _google_provider("gemini-2.5-flash").text_completion("hello", temperature=0.2, top_p=0.9)
+@pytest.mark.parametrize("model,extra", [
+    ("gemini-2.0-flash", {}),
+    ("gemini-2.5-flash", {"thinkingConfig": {"includeThoughts": True}}),
+])
+async def test_rest_request_keeps_sampling_params_for_older_models(rest_calls, model, extra):
+    await _google_provider(model).text_completion("hello", temperature=0.2, top_p=0.9)
 
-    assert rest_calls[0]["generationConfig"] == {"temperature": 0.2, "topP": 0.9}
+    assert rest_calls[0]["generationConfig"] == {"temperature": 0.2, "topP": 0.9, **extra}
 
 
 @pytest.mark.asyncio
