@@ -60,11 +60,32 @@ RESULT = dict(
 )
 
 
+def advanced(page):
+    toggle = page.locator(".creation-composer .ac-advanced-toggle")
+    if toggle.get_attribute("aria-expanded") != "true":
+        toggle.click()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+
+
 def select(page, name, choice):
-    page.get_by_role("combobox", name=name, exact=True).click()
-    page.locator(".ant-select-dropdown:visible .ant-select-item-option-content").filter(
-        has_text=re.compile("^" + re.escape(choice) + "$")
-    ).click()
+    if name == "添加资料":
+        action = {"文件资料": "上传参考文档", "网页链接": "添加网页链接", "仅用主题与需求": "仅用主题与需求"}[choice]
+        page.get_by_role("group", name="添加参考资料方式").get_by_role("button", name=action, exact=True).click()
+        return
+    if name in {"生成方式", "PPT 风格"}:
+        label = {"快速模式（模板包）": "快速模式 · 模板包", "自由设计": "智能自由设计"}.get(choice, choice)
+        radio = page.get_by_role("radio").filter(has=page.get_by_text(label, exact=True))
+        radio.click()
+        expect(radio).to_have_attribute("aria-checked", "true")
+        return
+    if name in {"页面绘制方式", "场景"}:
+        advanced(page)
+    combo = page.get_by_role("combobox", name=name, exact=True)
+    combo.click()
+    dropdown = page.locator(".ant-select-dropdown:visible")
+    expect(dropdown).to_be_visible()
+    option = dropdown.locator(f'.ant-select-item-option[title="{choice}"]')
+    option.click()
 
 
 def multipart(req):
@@ -153,7 +174,7 @@ def creation(page, load, **kwargs):
         ],
         **kwargs,
     )
-    page.get_by_role("heading", name="从主题创建", exact=True).wait_for()
+    expect(page.get_by_text("PPT 参数配置", exact=True)).to_be_visible()
 
 
 def research(page, load):
@@ -211,17 +232,15 @@ def test_responsive_creation_research_geometry(ui_page, width, height, scene):
         elif scene == "advanced":
             select(page, "目标受众", "自定义")
             select(page, "PPT 风格", "自定义风格")
+            advanced(page)
             page.get_by_role("checkbox", name="无人值守", exact=True).check()
         page.evaluate("window.scrollTo(0, 0)")
         bounds = page.get_by_role("button", name="开始生成", exact=True).bounding_box()
         assert bounds["y"] >= 0 and bounds["y"] + bounds["height"] <= height + 1
         if width <= 600:
             assert bounds["height"] >= 44
-            assert (
-                page.get_by_role("textbox", name="PPT 主题").evaluate(
-                    "el => getComputedStyle(el).fontSize"
-                )
-                == "16px"
+            assert page.get_by_role("textbox", name="PPT 主题").evaluate(
+                "el => parseFloat(getComputedStyle(el).fontSize) >= 16"
             )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     assert not errors
@@ -303,12 +322,14 @@ def test_package_published_only_svg_and_refresh_failure_block_creation(ui_page):
     state = api(page)
     creation(page, load)
     select(page, "生成方式", "快速模式（模板包）")
+    advanced(page)
     expect(page.get_by_role("combobox", name="页面绘制方式")).to_be_disabled()
     expect(page.get_by_text("SVG（实验）", exact=True)).to_be_visible()
     page.get_by_role("combobox", name="已发布模板包").click()
     expect(
         page.locator(".ant-select-dropdown:visible .ant-select-item-option-content")
-    ).to_have_text(["研究报告 · v2"])
+    ).to_have_count(1)
+    expect(page.locator(".ant-select-dropdown:visible .ant-select-item-option")).to_have_attribute("title", "研究报告 · v2")
     page.locator(".ant-select-dropdown:visible .ant-select-item-option-content").click()
     page.get_by_role("textbox", name="PPT 主题").fill("包测试")
     page.get_by_role("button", name="开始生成", exact=True).click()
@@ -324,12 +345,12 @@ def test_package_published_only_svg_and_refresh_failure_block_creation(ui_page):
         route.fulfill(status=503, json=dict(detail="包列表暂不可用"))
 
     page.route("**/api/global-master-templates/packages", fail)
-    page.get_by_role("button", name="刷新模板包").click()
+    page.get_by_role("button", name="刷新列表").click()
     expect(page.get_by_text("包列表暂不可用")).to_be_visible()
     expect(page.get_by_role("button", name="开始生成", exact=True)).to_be_disabled()
     page.unroute("**/api/global-master-templates/packages", fail)
     state["packages"] = []
-    page.get_by_role("button", name="刷新模板包").click()
+    page.get_by_role("button", name="刷新列表").click()
     expect(page.get_by_text("暂无已发布模板包")).to_be_visible()
     page.get_by_role("button", name="开始生成", exact=True).click()
     expect(page.get_by_text("快速模式需要先选择一个已发布的模板包。")).to_be_visible()
@@ -398,7 +419,7 @@ def test_custom_guidance_page_range_and_admin_unattended_saved_defaults(ui_page)
     page.get_by_role("textbox", name="自定义受众描述").fill("  产品经理  ")
     select(page, "PPT 风格", "自定义风格")
     page.get_by_role("textbox", name="自定义风格描述").fill("  黑白极简  ")
-    select(page, "页数", "自定义范围")
+    select(page, "页数", "自定义页数")
     page.get_by_role("spinbutton", name="最少页数").fill("20")
     page.get_by_role("spinbutton", name="最多页数").fill("10")
     select(page, "语言", "English")
@@ -407,6 +428,7 @@ def test_custom_guidance_page_range_and_admin_unattended_saved_defaults(ui_page)
     page.get_by_role("checkbox", name="章节过渡页").check()
     page.get_by_role("checkbox", name="页码 / Footer").uncheck()
     # Unattended options only appear once the mode is switched on in the settings tray.
+    advanced(page)
     page.get_by_role("checkbox", name="无人值守", exact=True).check()
     expect(page.get_by_text("导出讲解视频", exact=True)).to_be_visible()
     expect(page.get_by_role("checkbox", name="系统通知")).not_to_be_checked()
@@ -450,6 +472,7 @@ def test_every_unattended_stop_stage_reaches_existing_payload(ui_page, stage):
         ),
     )
     page.get_by_role("textbox", name="PPT 主题").fill("无人值守")
+    advanced(page)
     page.get_by_role("checkbox", name="无人值守", exact=True).check()
     page.get_by_role("button", name="开始生成", exact=True).click()
     expect(page.get_by_text("保留草稿供重试")).to_be_visible()
@@ -495,7 +518,7 @@ def test_create_shortcut_pending_lock_success_redirect_and_partial_failure_link(
     page.evaluate(
         "window.completeRequest({status:'error',message:'大纲确认失败',redirect_url:'/projects/created/todo'})"
     )
-    expect(page.get_by_role("link", name="前往看板")).to_have_attribute(
+    expect(page.get_by_role("link", name="前往大纲页")).to_have_attribute(
         "href", "/projects/created/todo"
     )
     page.get_by_role("button", name="开始生成", exact=True).click()
@@ -704,42 +727,37 @@ def test_footer_links_stay_on_home_and_off_the_creation_page(ui_page, width, hei
     api(page)
     page.set_viewport_size(dict(width=width, height=height))
     creation(page, load)
-    # Only the product home shows external links in its footer.
     expect(page.locator(".app-footer")).to_have_count(0)
     load("pages/home/index.html", path="/home")
-    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
-    for name, href in [
-        ("GitHub", "https://github.com/sligter/LandPPT"),
-        ("商务合作", "mailto:support@landppt.com"),
-    ]:
-        link = page.get_by_role("link", name=name, exact=True)
-        expect(link).to_be_visible()
+    footer = page.locator(".app-footer")
+    expect(footer).to_be_visible()
+    expect(footer.get_by_role("link")).to_have_count(2)
+    for name, href in [("产品首页", "/home"), ("进入创作空间", "/dashboard")]:
+        link = footer.get_by_role("link", name=name, exact=True)
         expect(link).to_have_attribute("href", href)
-        assert link.inner_text() == ""
-        assert link.locator("svg").count() == 1
-        assert link.bounding_box()["height"] >= (44 if width <= 600 else 32)
+        link.focus()
+        expect(link).to_be_focused()
+        expect(link).to_be_in_viewport()
         assert link.evaluate(
             "el => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('a') === el; }"
         )
-        link.focus()
-        expect(page.get_by_role("tooltip")).to_have_text(name)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
 
 
 @pytest.mark.parametrize("width,height", [(1920, 1080), *SIZES])
-def test_creation_width_matches_dashboard_workspace(ui_page, width, height):
+def test_creation_wizard_uses_its_own_full_width_canvas(ui_page, width, height):
     page, load = ui_page
     page.set_viewport_size(dict(width=width, height=height))
     state = api(page)
     load("pages/project/project_dashboard.html", path="/dashboard")
-    page.get_by_role("heading", name="创作空间", exact=True).wait_for()
-    dashboard = page.locator(".cw-welcome").first.bounding_box()
-    load("pages/project/scenarios.html", path="/create/topic", creation_mode="topic", scenarios=SCENARIOS)
-    page.get_by_role("heading", name="从主题创建", exact=True).wait_for()
-    creation_bounds = page.locator(
-        ".create-project-page > .page-heading"
-    ).bounding_box()
-    assert abs(creation_bounds["x"] - dashboard["x"]) <= 1
-    assert abs(creation_bounds["width"] - dashboard["width"]) <= 1
+    expect(page.get_by_role("heading", name="创作空间", exact=True)).to_be_visible()
+    expect(page.locator(".app-sidebar")).to_have_count(1)
+    creation(page, load)
+    expect(page.locator(".app-sidebar, .ac-service-dock")).to_have_count(0)
+    expect(page.locator(".cw-back a[href='/dashboard']")).to_be_visible()
+    bounds = page.locator(".creation-composer").bounding_box()
+    assert abs(2 * bounds["x"] + bounds["width"] - width) <= 2
+    assert min(width - 104, 900) <= bounds["width"] <= min(width, 1040)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     assert not state["writes"]
 
@@ -769,8 +787,8 @@ def readable_select(element):
     [
         ("生成方式", "自由设计", "快速模式（模板包）", "ArrowUp", 1),
         ("场景", "科技技术", "通用", "ArrowDown", 1),
-        ("目标受众", "普通大众", "自定义", "ArrowUp", 1),
-        ("页数", "AI 智能决定", "自定义范围", "ArrowUp", 1),
+        ("目标受众", "普通大众", "自定义", "ArrowDown", 1),
+        ("页数", "智能决策", "自定义页数", "ArrowUp", 1),
         ("PPT 风格", "通用场景", "技术图解视频", "ArrowUp", 3),
         ("PPT 风格", "通用场景", "自定义风格", "ArrowUp", 4),
         ("语言", "中文", "English", "ArrowUp", 1),
@@ -784,6 +802,25 @@ def test_creation_selects_remain_readable_and_support_mouse_and_keyboard(
     page.set_viewport_size(dict(width=width, height=900))
     state = api(page)
     creation(page, load)
+    if name in {"PPT 风格", "生成方式"}:
+        selected_text = "智能自由设计" if name == "生成方式" else current
+        chosen_text = "快速模式 · 模板包" if name == "生成方式" else choice
+        before = page.get_by_role("radio").filter(has=page.get_by_text(selected_text, exact=True))
+        after = page.get_by_role("radio").filter(has=page.get_by_text(chosen_text, exact=True))
+        expect(before).to_have_attribute("aria-checked", "true")
+        assert readable_select(before.locator(".ac-select-card__title")) >= 4.5
+        after.click()
+        expect(after).to_have_attribute("aria-checked", "true")
+        expect(before).to_have_attribute("aria-checked", "false")
+        before.press("Space")
+        expect(before).to_have_attribute("aria-checked", "true")
+        after.press("Enter")
+        expect(after).to_have_attribute("aria-checked", "true")
+        assert readable_select(after.locator(".ac-select-card__title")) >= 4.5
+        assert not state["writes"]
+        return
+    if name in {"场景", "页面绘制方式"}:
+        advanced(page)
     combo = page.get_by_role("combobox", name=name, exact=True)
     content = combo.locator("..")
     expect(content).to_have_attribute("title", current)
@@ -804,10 +841,10 @@ def test_creation_selects_remain_readable_and_support_mouse_and_keyboard(
     expect(combo).to_have_attribute("aria-expanded", "false")
     combo.press("ArrowDown")
     active = page.locator(".ant-select-dropdown:visible .ant-select-item-option-active")
-    expect(active).to_have_text(choice)
+    expect(active).to_have_attribute("title", choice)
     for _ in range(steps):
         combo.press(key)
-    expect(active).to_have_text(current)
+    expect(active).to_have_attribute("title", current)
     assert readable_select(active) >= 4.5
     combo.press("Enter")
     expect(content).to_have_attribute("title", current)
@@ -832,6 +869,7 @@ def test_unattended_speech_style_template_reaches_payload(ui_page):
     speech_templates(page, [dict(id=7, name="路演说服型", settings={}), dict(id=8, name="课堂讲解", settings={})])
     creation(page, load, unattended_defaults=dict(stop_after="ppt", notify_in_app=True, notify_email=False))
     page.get_by_role("textbox", name="PPT 主题").fill("讲稿模板")
+    advanced(page)
     page.get_by_role("checkbox", name="无人值守", exact=True).check()
     # Only stages that generate speech scripts offer a speech style.
     expect(page.get_by_role("combobox", name="演讲稿风格模板")).to_have_count(0)
@@ -851,6 +889,7 @@ def test_speech_template_is_dropped_when_run_stops_before_speech(ui_page):
     speech_templates(page, [dict(id=7, name="路演说服型", settings={})])
     creation(page, load, unattended_defaults=dict(stop_after="speech_script", notify_in_app=True, notify_email=False))
     page.get_by_role("textbox", name="PPT 主题").fill("讲稿模板")
+    advanced(page)
     page.get_by_role("checkbox", name="无人值守", exact=True).check()
     select(page, "演讲稿风格模板", "路演说服型")
     select(page, "停止阶段", "生成 PPT")
@@ -865,5 +904,30 @@ def test_empty_speech_template_list_explains_where_to_create_one(ui_page):
     api(page)
     speech_templates(page, [])
     creation(page, load, unattended_defaults=dict(stop_after="video", notify_in_app=True, notify_email=False))
+    advanced(page)
     page.get_by_role("checkbox", name="无人值守", exact=True).check()
     expect(page.get_by_text("还没有风格模板，可在编辑器的“生成演讲稿”中保存。")).to_be_visible()
+
+
+def test_speech_template_error_keeps_draft_and_can_retry(ui_page):
+    page, load = ui_page
+    state = api(page)
+    reads = []
+
+    def read_templates(route):
+        reads.append(route.request.method)
+        if len(reads) == 1:
+            route.fulfill(status=503, json={"detail": "暂不可用"})
+        else:
+            route.fulfill(json={"templates": [{"id": 19, "name": "课堂案例"}]})
+
+    page.route("**/api/speech-style-templates", read_templates)
+    creation(page, load, unattended_defaults=dict(stop_after="video", notify_in_app=True, notify_email=False))
+    page.get_by_role("textbox", name="PPT 主题").fill("课件模板读取失败重试")
+    advanced(page)
+    page.get_by_role("checkbox", name="无人值守", exact=True).check()
+    expect(page.get_by_text("还没有风格模板", exact=False)).to_have_count(0)
+    page.get_by_role("button", name="重新读取讲稿模板").click()
+    select(page, "演讲稿风格模板", "课堂案例")
+    expect(page.get_by_role("textbox", name="PPT 主题")).to_have_value("课件模板读取失败重试")
+    assert reads == ["GET", "GET"] and not state["writes"]

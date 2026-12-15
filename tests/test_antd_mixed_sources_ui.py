@@ -7,8 +7,7 @@ import pytest
 from playwright.sync_api import expect
 
 from test_app_ui import browser, ui_page  # noqa: F401
-from test_antd_creation_workspace_ui import workspace
-from test_antd_navigation_ui import open_navigation
+from test_antd_creation_workspace_ui import back_to_start, next_parameters, workspace
 from test_antd_creation_research_ui import select
 
 
@@ -89,16 +88,17 @@ def test_mixed_draft_survives_switching_between_shared_creation_views(ui_page):
     page.get_by_role("textbox", name="内容链接", exact=True).fill(
         "https://example.invalid/source"
     )
-    open_navigation(page, "/create")
-    open_navigation(page, "/create/document")
+    back_to_start(page)
+    next_parameters(page, document=True)
+    choose_source(page, "网页链接")
     expect(page.get_by_role("textbox", name="内容链接", exact=True)).to_have_value(
         "https://example.invalid/source"
     )
     expect(
         page.get_by_role("button", name="移除附件 notes.txt", exact=True)
     ).to_be_visible()
-    open_navigation(page, "/create")
-    open_navigation(page, "/create/topic")
+    back_to_start(page)
+    next_parameters(page, document=False, reveal=False)
     page.get_by_role("button", name="开始生成", exact=True).click()
     expect(page.get_by_text("保留草稿供重试", exact=True)).to_be_visible()
     fields, files = calls["writes"][0][3]

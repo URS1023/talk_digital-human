@@ -17,6 +17,26 @@ def workspace(page, path="/create/topic"):
     return state, calls
 
 
+def back_to_start(page):
+    page.get_by_role("button", name="上一步", exact=True).click()
+    expect(page.get_by_role("heading", name="专业 PPT 创作", exact=True)).to_be_visible()
+
+
+def next_parameters(page, *, document, reveal=True):
+    if document:
+        page.get_by_role("tab", name="上传文档", exact=False).click()
+        page.get_by_role("button", name="下一步：参数配置", exact=True).click()
+    else:
+        page.get_by_role("tab", name="输入主题", exact=False).click()
+        page.get_by_role("button", name="开始创作", exact=True).click()
+    expect(page.get_by_text("PPT 参数配置", exact=True)).to_be_visible()
+    pill = page.locator(".creation-composer .ac-topic-pill")
+    expect(pill).to_have_attribute("aria-expanded", "false")
+    if reveal:
+        pill.click()
+        expect(page.get_by_role("textbox", name="PPT 主题", exact=True)).to_be_visible()
+
+
 @pytest.mark.parametrize("width", [1440, 390, 320])
 def test_creation_directory_and_account_settings_are_separate(ui_page, width):
     page, _ = ui_page
@@ -24,20 +44,23 @@ def test_creation_directory_and_account_settings_are_separate(ui_page, width):
     state = navigation_app(page)
     calls = api(page)
     page.goto("http://ui.test/dashboard", wait_until="networkidle")
-    nav = page.get_by_role("navigation", name="创作工具", exact=True)
-    assert nav.get_by_role("link").count() == 6
-    assert not page.locator(".app-sidebar, .app-header nav, .creation-composer").count()
+    expect(page.locator(".app-sidebar")).to_have_count(1)
+    expect(page.locator(".creation-composer")).to_have_count(0)
     page.get_by_role("button", name="账户菜单").click()
-    expect(page.get_by_role("link", name="系统配置", exact=True)).to_be_visible()
+    expect(page.locator('.app-account-menu a[href="/ai-config"]')).to_be_visible()
     page.keyboard.press("Escape")
     open_navigation(page, "/create")
-    assert not page.locator(".creation-composer, .ac-mode-grid").count()
-    open_navigation(page, "/create/topic")
-    expect(page.locator("#creationAdvancedSummary")).to_have_text("中文 · AI 智能页数 · 通用场景")
+    expect(page.locator(".app-sidebar, .ac-service-dock, .creation-composer")).to_have_count(0)
+    expect(page.get_by_role("tablist", name="选择创作方式").get_by_role("tab")).to_have_count(4)
+    page.get_by_role("textbox", name="输入 PPT 主题").fill("新课程")
+    next_parameters(page, document=False, reveal=False)
+    expect(page.locator(".ac-topic-pill")).to_contain_text("新课程")
+    expect(page.locator(".ac-advanced-toggle")).to_have_attribute("aria-expanded", "false")
+    expect(page.get_by_text("智能决策", exact=True)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     open_navigation(page, "/dashboard")
     open_navigation(page, "/projects")
-    expect(page.locator('.app-header a[href="/create"]')).to_have_count(0)
+    expect(page.locator(".creation-composer")).to_have_count(0)
     assert not calls["writes"] and not state["errors"]
 
 
@@ -74,13 +97,12 @@ def test_draft_files_and_advanced_values_survive_both_creation_presentations(ui_
     page.get_by_role("textbox", name="具体需求", exact=True).fill("保留原始需求")
     select(page, "目标受众", "自定义")
     page.get_by_role("textbox", name="自定义受众描述", exact=True).fill("产品团队")
-    page.locator(".create-advanced-trigger").click()
     select(page, "添加资料", "文件资料")
     page.locator("input[type=file]").set_input_files(
         dict(name="notes.txt", mimeType="text/plain", buffer=b"draft file")
     )
-    open_navigation(page, "/create")
-    open_navigation(page, "/create/document")
+    back_to_start(page)
+    next_parameters(page, document=True)
     expect(page.get_by_role("textbox", name="PPT 主题", exact=True)).to_have_value(
         "会话中的创作"
     )
@@ -90,8 +112,8 @@ def test_draft_files_and_advanced_values_survive_both_creation_presentations(ui_
     expect(
         page.get_by_role("button", name="移除附件 notes.txt", exact=True)
     ).to_be_visible()
-    open_navigation(page, "/create")
-    open_navigation(page, "/create/topic")
+    back_to_start(page)
+    next_parameters(page, document=False)
     expect(page.get_by_role("textbox", name="具体需求", exact=True)).to_have_value(
         "保留原始需求"
     )
@@ -110,10 +132,9 @@ def test_collapsed_required_field_reopens_before_focusing_validation_error(ui_pa
     page.get_by_role("textbox", name="PPT 主题", exact=True).fill("需要受众")
     select(page, "目标受众", "自定义")
     select(page, "语言", "English")
-    page.locator(".create-advanced-trigger").click()
-    expect(page.locator("#creationAdvancedSummary")).to_have_text(
-        "English · AI 智能页数 · 通用场景"
-    )
+    page.locator(".ac-topic-pill").click()
+    expect(page.get_by_role("textbox", name="PPT 主题", exact=True)).not_to_be_visible()
+    expect(page.locator(".ac-select-val").get_by_text("English", exact=True)).to_be_visible()
     page.get_by_role("button", name="开始生成", exact=True).click()
     expect(
         page.get_by_role("textbox", name="自定义受众描述", exact=True)
@@ -129,8 +150,8 @@ def test_pending_submit_stays_locked_when_switching_to_create(ui_page):
     page.get_by_role("textbox", name="PPT 主题", exact=True).fill("仅创建一次")
     page.get_by_role("button", name="开始生成", exact=True).click()
     expect(page.get_by_role("button", name="开始生成", exact=True)).to_be_disabled()
-    open_navigation(page, "/create")
-    open_navigation(page, "/create/document")
+    back_to_start(page)
+    next_parameters(page, document=True)
     expect(page.get_by_role("button", name="开始生成", exact=True)).to_be_disabled()
     page.keyboard.press("Control+Enter")
     assert len(pending) == 1
@@ -166,8 +187,9 @@ def test_dashboard_never_reads_or_renders_a_different_accounts_creation_settings
     assert page.get_by_role("button", name="开始生成", exact=True).count() == 0
     del state["handlers"]["/create/topic"]
     open_navigation(page, "/create")
-    open_navigation(page, "/create/topic")
-    expect(page.get_by_role("textbox", name="PPT 主题", exact=True)).to_be_visible()
+    page.get_by_role("textbox", name="输入 PPT 主题").fill("本账号的主题")
+    next_parameters(page, document=False)
+    expect(page.get_by_role("textbox", name="PPT 主题", exact=True)).to_have_value("本账号的主题")
 
 
 @pytest.mark.parametrize("role_change", [True, False])
@@ -178,9 +200,12 @@ def test_account_or_role_change_discards_in_memory_creation_draft(ui_page, role_
     state["values"]["user"] = dict(
         username="nav-user" if role_change else "another-user", is_admin=False
     )
-    open_navigation(page, "/create")
-    open_navigation(page, "/create/document")
-    expect(page.get_by_role("textbox", name="PPT 主题", exact=True)).to_have_value("")
+    back_to_start(page)
+    expect(page.get_by_role("textbox", name="输入 PPT 主题")).to_have_value("")
+    expect(page.get_by_role("textbox", name="补充说明")).to_have_value("")
+    page.get_by_role("tab", name="上传文档", exact=False).click()
+    expect(page.get_by_placeholder("可选：自定义课件标题", exact=False)).to_have_value("")
+    expect(page.locator(".create-file")).to_have_count(0)
 
 
 @pytest.mark.parametrize("width", [1440, 390, 320])

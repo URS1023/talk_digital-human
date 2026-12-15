@@ -17,43 +17,34 @@ def test_settings_drawer_retains_fields_and_returns_keyboard_focus(
     page.set_viewport_size(dict(width=width, height=height))
     state, calls = workspace(page)
     page.get_by_role("textbox", name="PPT 主题", exact=True).fill("我的演示草稿")
-    collapse = page.locator(".create-advanced-trigger")
-    collapse.click()
-    trigger = page.get_by_role("button", name="高级参数", exact=True)
+    trigger = page.get_by_role("button", name="更多高级选项", exact=False)
+    region = page.get_by_role("region", name="高级选项", exact=True)
+    expect(trigger).to_have_attribute("aria-expanded", "false")
     trigger.click()
-    # The settings tray is inline under the composer, not a dialog.
-    drawer = page.locator("#creationAdvanced")
-    expect(drawer).to_be_visible()
+    expect(region).to_be_visible()
     expect(page.get_by_role("dialog")).to_have_count(0)
-    bounds = drawer.bounding_box()
+    bounds = region.bounding_box()
     assert bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= width + 1
-    assert bounds["y"] >= 0
     select(page, "目标受众", "自定义")
-    drawer.get_by_role("textbox", name="自定义受众描述", exact=True).fill("产品团队")
+    audience = page.get_by_role("textbox", name="自定义受众描述", exact=True)
+    audience.fill("产品团队")
     if width <= 600:
-        assert (
-            drawer.get_by_role("textbox", name="自定义受众描述", exact=True).evaluate(
-                "node => getComputedStyle(node).fontSize"
-            )
-            == "16px"
-        )
+        assert audience.evaluate("node => parseFloat(getComputedStyle(node).fontSize) >= 16")
     select(page, "语言", "English")
-    collapse = page.locator(".create-advanced-trigger")
-    collapse.click()
-    expect(drawer).not_to_be_visible()
-    expect(collapse).to_be_focused()
-    expect(page.locator("#creationAdvancedSummary")).to_contain_text("English")
+    research = region.get_by_role("checkbox", name="联网深度研究")
+    research.check()
     trigger.click()
-    expect(
-        drawer.get_by_role("textbox", name="自定义受众描述", exact=True)
-    ).to_have_value("产品团队")
-    drawer.get_by_role("textbox", name="自定义受众描述", exact=True).focus()
+    expect(region).not_to_be_visible()
+    expect(trigger).to_be_focused()
+    expect(audience).to_have_value("产品团队")
+    expect(page.locator(".ac-select-val").get_by_text("English", exact=True)).to_be_visible()
+    trigger.click()
+    expect(research).to_be_checked()
+    research.focus()
     page.keyboard.press("Escape")
-    expect(drawer).not_to_be_visible()
-    expect(collapse).to_be_focused()
-    expect(page.get_by_role("textbox", name="PPT 主题", exact=True)).to_have_value(
-        "我的演示草稿"
-    )
+    expect(region).not_to_be_visible()
+    expect(trigger).to_be_focused()
+    expect(page.get_by_role("textbox", name="PPT 主题", exact=True)).to_have_value("我的演示草稿")
     assert not calls["writes"] and not state["errors"]
 
 
@@ -82,7 +73,7 @@ def test_package_detail_selection_or_cancel_keeps_draft_and_never_starts_creatio
         dict(name="source.txt", mimeType="text/plain", buffer=b"keep original file")
     )
     select(page, "生成方式", "快速模式（模板包）")
-    browse = page.get_by_role("button", name="浏览模板包", exact=True)
+    browse = page.get_by_role("button", name="浏览全部模板包", exact=True)
     browse.click()
     picker = page.get_by_role("dialog", name="选择模板包", exact=True)
     expect(picker.locator('[data-package-id="12"]')).to_be_visible()
@@ -171,7 +162,7 @@ def test_creation_package_picker_retries_failures_and_explains_no_published_vers
     catalogue = template_api(page)
     page.get_by_role("textbox", name="PPT 主题", exact=True).fill("网络失败也保留主题")
     select(page, "生成方式", "快速模式（模板包）")
-    browse = page.get_by_role("button", name="浏览模板包", exact=True)
+    browse = page.get_by_role("button", name="浏览全部模板包", exact=True)
     expect(browse).to_be_enabled()
 
     def unavailable(route):

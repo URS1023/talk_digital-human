@@ -51,6 +51,12 @@ def test_2k_topic_pill_preserves_notes_and_advanced_options(workspace, width):
                  "商业宣传手册", "真人写实摄影", "高级信息图", "教学插画"]:
         expect(page.get_by_role("radio", name=name, exact=True)).to_be_enabled()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    submit = page.get_by_role("button", name="生成大纲并确认")
+    expect(submit).to_be_in_viewport(ratio=1)
+    assert submit.evaluate("""el => {
+        const box = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }""")
     pill.click()
     expect(title).to_have_value(initial)
     expect(page.get_by_role("textbox", name="2K 视觉课件内容要求")).to_have_value("保留 A&B 的备注")

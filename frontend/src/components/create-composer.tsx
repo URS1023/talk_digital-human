@@ -91,6 +91,9 @@ export default function CreateComposer({ data }: { data: ApiData }) {
   const [topicExpanded, setTopicExpanded] = useState(() => !(fromStartStep && String(initial.topic || '').trim()));
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const pptStyleId = useId();
+  const advancedId = useId();
+  const topicId = useId();
+  const advancedTrigger = useRef<HTMLButtonElement>(null);
   const watched = Form.useWatch(values => values, { form, preserve: true });
   const values = creationModeFields({ ...initial, ...watched });
   const isVideo = values.content_mode === videoExplainer;
@@ -121,21 +124,23 @@ export default function CreateComposer({ data }: { data: ApiData }) {
   const source = contentSource(files.length, links.length);
   const sourceSummary = [files.length ? `${files.length} 个附件` : '', links.length ? `${links.length} 个链接` : ''].filter(Boolean).join(' · ') || '仅主题与需求';
   const [speechTemplates, setSpeechTemplates] = useState<ApiData[] | null>(null);
+  const [speechUnavailable, setSpeechUnavailable] = useState(false);
   const wantsSpeechTemplates = !!data.user?.is_admin && !!values.unattended_mode && speechStages.includes(values.stop_at_stage);
   const selectedPackage = packages.find(item => String(item.id) === String(values.package_version_id));
 
   useEffect(() => {
-    if (!wantsSpeechTemplates || speechTemplates) return;
+    if (!wantsSpeechTemplates || speechTemplates || speechUnavailable) return;
     const controller = new AbortController();
     request('/api/speech-style-templates', 'GET', undefined, controller.signal).then(result => {
       if (controller.signal.aborted) return;
-      const list = Array.isArray(result.templates) ? result.templates : [];
+      if (!Array.isArray(result.templates)) throw new Error('讲稿模板列表无效');
+      const list = result.templates;
       setSpeechTemplates(list);
       const current = form.getFieldValue('unattended_speech_template_id');
       if (current && !list.some((item: ApiData) => String(item.id) === String(current))) form.setFieldValue('unattended_speech_template_id', '');
-    }).catch(() => { if (!controller.signal.aborted) setSpeechTemplates([]); });
+    }).catch(() => { if (!controller.signal.aborted) setSpeechUnavailable(true); });
     return () => controller.abort();
-  }, [wantsSpeechTemplates, speechTemplates, form]);
+  }, [wantsSpeechTemplates, speechTemplates, speechUnavailable, form]);
 
   useEffect(() => {
     if (!fast) return;
@@ -313,11 +318,13 @@ export default function CreateComposer({ data }: { data: ApiData }) {
           <span>已进入参数配置。确认后，我会为你生成可编辑的 PPT 大纲。</span>
         </div>
 
-        <Space size={8} wrap>
+        <Space size={8} wrap className="creation-composer__step-actions">
           {String(values.topic || '').trim() && (
             <button
               type="button"
               className="ac-topic-pill"
+              aria-expanded={topicExpanded}
+              aria-controls={topicId}
               onClick={() => setTopicExpanded(v => !v)}
             >
               <EditOutlined style={{ color: 'var(--ac-primary)' }} aria-hidden />
@@ -326,7 +333,7 @@ export default function CreateComposer({ data }: { data: ApiData }) {
             </button>
           )}
           <Button
-            icon={<ArrowLeftOutlined />}
+            icon={<ArrowLeftOutlined aria-hidden />}
             onClick={() => { remember(); navigatePage('/create'); }}
           >
             上一步
@@ -366,7 +373,7 @@ export default function CreateComposer({ data }: { data: ApiData }) {
           )}
 
           {/* Compact Topic / Reference Block (hidden neatly when already entered on Step 1) */}
-          <div style={{ display: topicExpanded ? 'flex' : 'none', flexDirection: 'column', gap: 14 }}>
+          <div id={topicId} style={{ display: topicExpanded ? 'flex' : 'none', flexDirection: 'column', gap: 14 }}>
             <div className="ac-ai-prompt-box" style={{ minHeight: 132 }}>
               <Form.Item name="topic" rules={[{ required: true, whitespace: true, message: '请先填写 PPT 主题' }]} style={{ margin: 0 }}>
                 <Input
@@ -510,6 +517,7 @@ export default function CreateComposer({ data }: { data: ApiData }) {
                 <Form.Item name="audience_type" style={{ flex: 1, margin: 0 }}>
                   <Select
                     aria-label="目标受众"
+                    virtual={false}
                     disabled={pending}
                     options={AUDIENCE_META.map(item => ({ value: item.value, label: item.value, data: item }))}
                     optionRender={opt => (
@@ -717,6 +725,8 @@ export default function CreateComposer({ data }: { data: ApiData }) {
             <button
               type="button"
               className="ac-advanced-toggle"
+              ref={advancedTrigger}
+              aria-controls={advancedId}
               aria-expanded={advancedOpen}
               onClick={() => setAdvancedOpen(v => !v)}
             >
@@ -729,7 +739,14 @@ export default function CreateComposer({ data }: { data: ApiData }) {
               {advancedOpen ? <UpOutlined aria-hidden /> : <DownOutlined aria-hidden />}
             </button>
 
-            <div style={{ display: advancedOpen ? 'flex' : 'none', flexDirection: 'column', gap: 14 }}>
+            <div id={advancedId} role="region" aria-label="高级选项"
+              style={{ display: advancedOpen ? 'flex' : 'none', flexDirection: 'column', gap: 14 }}
+              onKeyDown={event => {
+                if (event.key !== 'Escape' || event.defaultPrevented || event.currentTarget.querySelector('[aria-expanded="true"]')) return;
+                event.stopPropagation();
+                setAdvancedOpen(false);
+                advancedTrigger.current?.focus();
+              }}>
               <div className="ac-spec-row">
                 <div className="ac-spec-pill">
                   <span className="ac-spec-pill__label">应用场景</span>
@@ -749,7 +766,7 @@ export default function CreateComposer({ data }: { data: ApiData }) {
 
               <div className="creation-composer__toggles">
                 {check('network_mode', '联网深度研究')}
-                <Tooltip title="联网研究需先在系统配置填写 Tavily Key / SearXNG 地址。">
+                <Tooltip title={data.user?.is_admin ? '联网研究需先在系统配置填写 Tavily Key / SearXNG 地址。' : '联网研究由管理员统一配置。可在研究页查看服务状态。'}>
                   <a className="create-research-help" href="/research" aria-label="查看研究状态"><InfoCircleOutlined aria-hidden /></a>
                 </Tooltip>
                 {check('include_transition_pages', '章节过渡页')}
@@ -769,8 +786,10 @@ export default function CreateComposer({ data }: { data: ApiData }) {
                       </Form.Item>
                     )}
                     {wantsSpeechTemplates && (
-                      <Form.Item name="unattended_speech_template_id" label="演讲稿风格模板">
-                        <Select aria-label="演讲稿风格模板" loading={!speechTemplates} disabled={pending} options={[{ value: '', label: '默认风格' }, ...(speechTemplates || []).map((item: ApiData) => ({ value: String(item.id), label: item.name }))]} />
+                      <Form.Item name="unattended_speech_template_id" label="演讲稿风格模板"
+                        extra={speechUnavailable ? <span role="alert">讲稿模板暂时无法读取。<Button type="link" size="small" onClick={() => setSpeechUnavailable(false)}>重新读取讲稿模板</Button></span>
+                          : speechTemplates?.length === 0 ? '还没有风格模板，可在编辑器的“生成演讲稿”中保存。' : undefined}>
+                        <Select aria-label="演讲稿风格模板" loading={!speechTemplates && !speechUnavailable} disabled={pending} options={[{ value: '', label: '默认风格' }, ...(speechTemplates || []).map((item: ApiData) => ({ value: String(item.id), label: item.name }))]} />
                       </Form.Item>
                     )}
                   </div>
