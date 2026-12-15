@@ -86,6 +86,7 @@ def credits_page_context(enabled):
         for node in tree.body
         if isinstance(node, ast.AsyncFunctionDef) and node.name == "admin_credits_page"
     )
+    render = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_admin_page")
     handler.decorator_list = []
     namespace = dict(
         Request=object,
@@ -95,11 +96,11 @@ def credits_page_context(enabled):
         app_config=SimpleNamespace(enable_credits_system=enabled),
         HTTPException=lambda **kwargs: CreditsPageRejected(kwargs),
         templates=SimpleNamespace(
-            TemplateResponse=lambda name, context: (name, context)
+            TemplateResponse=lambda request, name, context, **kwargs: (name, context)
         ),
     )
     exec(
-        compile(ast.Module(body=[handler], type_ignores=[]), str(source), "exec"),
+        compile(ast.Module(body=[render, handler], type_ignores=[]), str(source), "exec"),
         namespace,
     )
     # Playwright's sync driver already owns the calling thread's event loop.
