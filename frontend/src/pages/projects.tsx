@@ -29,14 +29,14 @@ function initialFilters(data: ApiData) {
   const url = new URLSearchParams(location.search);
   const tab = url.get('tab') || (data.favoriteFilter ? 'favorites' : 'all');
   return { tab: Object.hasOwn(tabs, tab) ? tab : 'all', search: String(data.searchQuery || ''),
-    page: Math.max(1, Number(data.currentPage) || 1), status: String(data.statusFilter || ''),
+    page: Math.max(1, Number(url.get('page')) || Number(data.currentPage) || 1), status: String(data.statusFilter || ''),
     folder: url.get('folder') || '', sort: String(data.sortOrder || 'pinned') };
 }
 type Filters = ReturnType<typeof initialFilters>;
 function urlFor(f: Filters) {
   const url = new URL(location.href);
   const values = { ...f, page: f.page > 1 ? String(f.page) : '', sort: f.sort === 'pinned' ? '' : f.sort,
-    tab: ['all', 'favorites'].includes(f.tab) ? '' : f.tab, favorite: f.tab === 'favorites' ? 'true' : '' };
+    tab: f.tab === 'all' ? '' : f.tab, favorite: f.tab === 'favorites' ? 'true' : '' };
   Object.entries(values).forEach(([key, value]) => value ? url.searchParams.set(key, value) : url.searchParams.delete(key));
   return url;
 }
@@ -80,6 +80,10 @@ export default function Projects({ data }: { data: ApiData }) {
         if (!Array.isArray(response.items)) throw new Error('作品库暂时不可用');
         if (controller.signal.aborted) return;
         setLibrary(response); setFailure('');
+        setSelected(previous => {
+          const keys = new Set(previous.map(assetKey));
+          return response.items.filter(row => keys.has(assetKey(row)));
+        });
         if (response.page !== filters.page) {
           const corrected = { ...filters, page: response.page };
           setFilters(corrected); history.replaceState(history.state, '', urlFor(corrected));
@@ -88,14 +92,19 @@ export default function Projects({ data }: { data: ApiData }) {
           timer = window.setTimeout(() => { if (!document.hidden) void load(); }, 15000);
         }
       } catch (error) {
-        if (!controller.signal.aborted) setFailure((error as Error).message);
+        if (!controller.signal.aborted) {
+          setFailure((error as Error).message);
+          if (data.projects?.some((row: Project) => row.status === 'in_progress')) {
+            timer = window.setTimeout(load, 30000);
+          }
+        }
       } finally { if (!controller.signal.aborted) setLoading(false); }
     }
     function visible() { if (!document.hidden) refresh(); }
     document.addEventListener('visibilitychange', visible);
     void load();
     return () => { controller.abort(); window.clearTimeout(timer); document.removeEventListener('visibilitychange', visible); };
-  }, [filters, pageSize, revision]);
+  }, [filters, pageSize, revision, data.projects]);
 
   async function organize(items: Asset[], fields: Record<string, string | boolean>) {
     setSaving(true);

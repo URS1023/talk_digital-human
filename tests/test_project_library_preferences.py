@@ -364,6 +364,7 @@ def test_api_list_filters_use_authenticated_owner_and_keep_update_default(monkey
 
 
 def test_web_favorite_query_preserves_scope_and_clamps_empty_last_page(monkeypatch):
+    from fastapi import Response
     from landppt.api.models import ProjectListResponse
     from landppt.auth.middleware import get_current_user_required
     from landppt.web.route_modules import project_lifecycle_routes as routes
@@ -395,3 +396,8 @@ def test_web_favorite_query_preserves_scope_and_clamps_empty_last_page(monkeypat
         favorite=True,
         user_id=17,
     )
+
+    # Additional textbook/image/video favourites can fill an otherwise empty vector page.
+    monkeypatch.setattr(routes.templates, "TemplateResponse", lambda *_args: Response(status_code=200))
+    mixed = TestClient(app).get("/projects?favorite=true&tab=favorites&page=2", follow_redirects=False)
+    assert mixed.status_code == 200

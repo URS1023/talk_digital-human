@@ -180,7 +180,8 @@ async def web_projects_list(
             **({"sort": sort} if sort != "updated" else {}),
         )
         last_page = max(1, (projects_response.total + 9) // 10)
-        if favorite and page > last_page:
+        # The cross-type catalogue clamps its own pages after adding image, video and book favourites.
+        if favorite and page > last_page and request.query_params.get("tab") != "favorites":
             # Removing the final favorite on a page must not leave an empty,
             # out-of-range page; preserve every committed filter in the URL.
             return RedirectResponse(
