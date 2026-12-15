@@ -1,6 +1,6 @@
 """
 Database-backed configuration management service for LandPPT
-Supports per-user isolated configuration settings
+A single administrator-controlled configuration for all creators.
 """
 
 import os
@@ -54,16 +54,12 @@ def _sync_cache_put(key: Tuple[str, Any, Optional[int]], value: Any) -> None:
 
 
 class DatabaseConfigService:
+    """Resolve system settings without applying historical personal overrides.
+
+    The user_id argument remains on reads for compatibility with existing callers.
+    The database retains legacy rows, but they are never consulted by generation.
     """
-    Database-backed configuration management service with per-user isolation.
-    
-    Configuration hierarchy:
-    1. User-specific config (stored in DB with user_id)
-    2. System default config (stored in DB with user_id=NULL)
-    3. Schema default (hardcoded in config_schema)
-    4. Environment variables (only for SYSTEM_ONLY_KEYS)
-    """
-    
+
     # System-only keys that should not be stored in database
     # These are read from environment variables only
     SYSTEM_ONLY_KEYS = {
@@ -219,7 +215,7 @@ class DatabaseConfigService:
             "enable_network_mode": {"type": "boolean", "category": "feature_flags", "default": "true"},
             "enable_local_models": {"type": "boolean", "category": "feature_flags", "default": "false"},
             "enable_streaming": {"type": "boolean", "category": "feature_flags", "default": "true"},
-            "enable_auto_layout_repair": {"type": "boolean", "category": "generation_params", "default": "false"},
+            "enable_auto_layout_repair": {"type": "boolean", "category": "generation_params", "default": "true"},
             "log_level": {"type": "select", "category": "feature_flags", "default": "INFO"},
             "log_ai_requests": {"type": "boolean", "category": "feature_flags", "default": "false"},
             "debug": {"type": "boolean", "category": "feature_flags", "default": "true"},
@@ -336,29 +332,17 @@ class DatabaseConfigService:
         db_configs_user: Dict[str, Dict[str, Any]],
         db_configs_system: Dict[str, Dict[str, Any]],
     ) -> Dict[str, Any]:
-        """Resolve the final config map from user, system and schema defaults."""
+        """Accept system rows, including explicitly marked inherited rows only."""
         config: Dict[str, Any] = {}
-
         for key, schema in self.config_schema.items():
             if key in self.SYSTEM_ONLY_KEYS:
-                env_key = key.upper()
-                value = os.getenv(env_key, schema.get("default", ""))
-            elif schema.get("admin_only", False):
-                system_value = db_configs_system.get(key)
-                merged_value = db_configs_user.get(key)
-                if system_value is not None:
-                    value = system_value["value"]
-                elif merged_value is not None and not merged_value.get("is_user_override", False):
-                    # System-scope reads pass system rows through db_configs_user with is_user_override=False.
-                    value = merged_value["value"]
-                else:
-                    value = schema.get("default", "")
-            elif key in db_configs_user:
-                value = db_configs_user[key]["value"]
-            elif key in db_configs_system:
-                value = db_configs_system[key]["value"]
+                value = os.getenv(key.upper(), schema.get("default", ""))
             else:
-                value = schema.get("default", "")
+                row = db_configs_system.get(key)
+                inherited = db_configs_user.get(key, {})
+                if row is None and inherited.get("is_user_override") is False:
+                    row = inherited
+                value = row["value"] if row is not None else schema.get("default", "")
 
             if key in {"tavily_base_url", "deepseek_base_url"} and (value is None or str(value).strip() == ""):
                 value = schema.get("default", "")
@@ -396,27 +380,22 @@ class DatabaseConfigService:
 
         async with AsyncSessionLocal() as session:
             repo = UserConfigRepository(session)
-            # Load both user-specific and system-level defaults (user_id=None).
-            # User-specific values override system defaults.
-            db_configs_user = await repo.get_all_configs(user_id)
-            db_configs_system = {} if user_id is None else await repo.get_all_configs(None)
-
-        return self._resolve_config_values(db_configs_user, db_configs_system)
+            system = await repo.get_all_configs(None)
+        return self._resolve_config_values({}, system)
 
     def get_all_config_sync(self, user_id: Optional[int] = None) -> Dict[str, Any]:
         """Get all configuration values for a user using the sync database session."""
         from ..database.database import SessionLocal
 
-        cache_key = ("all", None, user_id)
+        cache_key = ("all", None, None)
         hit, cached = _sync_cache_get(cache_key)
         if hit:
             return dict(cached)
 
         with SessionLocal() as session:
-            db_configs_user = self._load_db_configs_sync(session, user_id)
-            db_configs_system = {} if user_id is None else self._load_db_configs_sync(session, None)
+            system = self._load_db_configs_sync(session, None)
 
-        resolved = self._resolve_config_values(db_configs_user, db_configs_system)
+        resolved = self._resolve_config_values({}, system)
         _sync_cache_put(cache_key, resolved)
         return dict(resolved)
     
@@ -436,20 +415,15 @@ class DatabaseConfigService:
         *,
         allow_admin_only: bool = False,
     ) -> bool:
-        """Update configuration values for a user
-
-        admin_only keys are system-wide (user_id=None). They are written only through an
-        explicit system-scope update (user_id=None) or when the caller has verified admin
-        rights and passes allow_admin_only=True. A per-user update never promotes them to
-        system scope on its own.
-        """
+        """Only trusted system callers and explicitly authorized admins may write."""
+        if user_id is not None and not allow_admin_only:
+            return False
         from ..database.database import AsyncSessionLocal
         from ..database.repositories import UserConfigRepository
 
         try:
             # Track which categories were updated for selective reload
             updated_categories = set()
-            updated_system_scope = False
             system_only_updates: Dict[str, Any] = {}
 
             async with AsyncSessionLocal() as session:
@@ -462,7 +436,6 @@ class DatabaseConfigService:
                         if key == "base_url":
                             system_only_updates[key] = value
                             updated_categories.add("app_config")
-                            updated_system_scope = True
                             continue
 
                         logger.warning(f"Skipping system-only key: {key}")
@@ -471,25 +444,15 @@ class DatabaseConfigService:
                     if key in self.config_schema:
                         schema = self.config_schema[key]
 
-                        # For admin_only keys, always save to system-level config (user_id=None)
-                        # This ensures keys like landppt_api_key are accessible to all users
-                        effective_user_id = user_id
-                        if schema.get("admin_only", False):
-                            if user_id is not None and not allow_admin_only:
-                                # Never let a per-user update escalate to system scope.
-                                logger.warning(f"Skipping admin-only key '{key}' in per-user config update")
-                                continue
-                            effective_user_id = None
-                            logger.info(f"Saving admin-only key '{key}' to system-level config")
-                            updated_system_scope = True
-                        
-                        await repo.set_config(
-                            user_id=effective_user_id,
+                        saved = await repo.set_config(
+                            user_id=None,
                             key=key,
                             value=self._serialize_value(value, schema["type"]),
                             config_type=schema["type"],
                             category=schema["category"]
                         )
+                        if saved is False:
+                            raise RuntimeError(f"Failed to persist configuration key {key}")
                         updated_categories.add(schema["category"])
                 
                 await session.commit()
@@ -505,15 +468,12 @@ class DatabaseConfigService:
                 except Exception as e:
                     logger.error(f"Failed to apply system-only config updates: {e}")
 
-            logger.info(f"Updated {len(config)} config values for user {user_id}, categories: {updated_categories}")
-             
-            # Reload global services when system-scope values changed (user_id=None or admin-only keys saved to system scope).
-            # Per-user config is otherwise read dynamically from DB when services are used.
-            if user_id is None or updated_system_scope:
-                self._reload_services_for_categories(updated_categories)
-            else:
-                logger.info(f"Per-user config saved for user {user_id}, will be applied on next service request")
-             
+            # Compatibility consumers read the shared AIConfig instance directly.
+            # Publish only committed changes, without re-reading stale .env values.
+            for key, value in config.items():
+                if key in self.config_schema and key in type(ai_config).model_fields:
+                    setattr(ai_config, key, self._convert_type(value, self.config_schema[key]["type"]))
+            self._reload_services_for_categories(updated_categories)
             return True
             
         except Exception as e:
@@ -521,34 +481,20 @@ class DatabaseConfigService:
             return False
     
     def _reload_services_for_categories(self, categories: set):
-        """Reload relevant services based on which config categories were updated"""
-        try:
-            if "ai_providers" in categories or "model_roles" in categories:
-                # Reload AI configuration
-                from ..core.config import reload_ai_config, ai_config
-                from ..ai.providers import reload_ai_providers
-                
-                logger.info("Reloading AI configuration due to provider/model changes...")
-                reload_ai_config()
-                reload_ai_providers()
-                logger.info("AI configuration and providers reloaded")
-            
-            if "generation_params" in categories:
-                # Reload research and generation services
-                from .service_instances import reload_services
-                logger.info("Reloading service instances due to generation param changes...")
-                reload_services()
-                logger.info("Service instances reloaded")
-            
-            if "image_service" in categories:
-                # Reload image service configuration
-                logger.info("Image service config updated, will take effect on next request")
-                
-        except Exception as e:
-            logger.error(f"Failed to reload services after config update: {e}")
-            import traceback
-            logger.error(f"Reload traceback: {traceback.format_exc()}")
-    
+        """Invalidate provider factories and cached creator services after commit."""
+        if not categories.intersection({"ai_providers", "model_roles", "generation_params", "image_service", "feature_flags"}):
+            return
+        from ..ai.providers import reload_ai_providers
+
+        reload_ai_providers()
+        if "image_service" in categories:
+            from .image.config.image_config import get_image_config
+
+            get_image_config().load_config_from_db_sync(None)
+        from .service_instances import reload_services
+
+        reload_services()
+
     async def reset_user_config(self, user_id: int, category: Optional[str] = None) -> bool:
         """Reset user config to system defaults"""
         from ..database.database import AsyncSessionLocal
@@ -580,16 +526,12 @@ class DatabaseConfigService:
             return os.getenv(env_key, default)
         
         schema = self.config_schema.get(key, {"type": "text"})
-        effective_user_id = None if schema.get("admin_only", False) else user_id
+        effective_user_id = None
 
         async with AsyncSessionLocal() as session:
             repo = UserConfigRepository(session)
             value = await repo.get_config(effective_user_id, key)
              
-            # Fall back to system defaults (user_id=None) when user-specific is missing
-            if value is None and effective_user_id is not None:
-                value = await repo.get_config(None, key)
-
             if value is None:
                 value = self.config_schema.get(key, {}).get("default", "")
              
@@ -608,7 +550,7 @@ class DatabaseConfigService:
             return os.getenv(env_key, default)
 
         schema = self.config_schema.get(key, {"type": "text"})
-        effective_user_id = None if schema.get("admin_only", False) else user_id
+        effective_user_id = None
 
         cache_key = ("value", key, effective_user_id)
         hit, cached = _sync_cache_get(cache_key)
@@ -625,8 +567,6 @@ class DatabaseConfigService:
 
         with SessionLocal() as session:
             value = _query_value(session, effective_user_id)
-            if value is None and effective_user_id is not None:
-                value = _query_value(session, None)
 
         if value is None:
             value = self.config_schema.get(key, {}).get("default", "")
@@ -636,24 +576,9 @@ class DatabaseConfigService:
         return converted
 
     async def is_user_override(self, user_id: int, key: str) -> bool:
-        """
-        Return True if the given key is explicitly set for the user (not inherited from system defaults).
+        """Legacy personal rows are never effective system settings."""
+        return False
 
-        Note: This checks DB storage only (not env/schema fallbacks).
-        """
-        from sqlalchemy import select
-
-        from ..database.database import AsyncSessionLocal
-        from ..database.models import UserConfig
-
-        async with AsyncSessionLocal() as session:
-            stmt = select(UserConfig.id).where(
-                UserConfig.user_id == user_id,
-                UserConfig.config_key == key,
-            )
-            result = await session.execute(stmt)
-            return result.scalar_one_or_none() is not None
-    
     def get_config_schema(self, include_admin_only: bool = True) -> Dict[str, Any]:
         """Get configuration schema, optionally excluding admin-only keys/categories."""
         if include_admin_only:
@@ -680,6 +605,7 @@ class DatabaseConfigService:
             for key, value in all_config.items()
             if self.config_schema.get(key, {}).get("category") not in self.ADMIN_ONLY_CATEGORIES
             and not self.config_schema.get(key, {}).get("admin_only", False)
+            and self.config_schema.get(key, {}).get("type") != "password"
         }
     
     async def initialize_system_defaults(self) -> int:
@@ -855,8 +781,8 @@ async def get_user_ai_provider_config(user_id: int, provider_name: Optional[str]
     user_config = await config_service.get_all_config(user_id=user_id)
     resolved = provider_name or user_config.get("default_ai_provider") or "openai"
     if resolved.startswith("custom:"):
-        from .managed_provider_service import resolve_managed_provider
-        config = await resolve_managed_provider(user_id, resolved)
+        from .runtime.global_provider import resolve_system_provider
+        config = await resolve_system_provider(resolved)
         config["llm_timeout_seconds"] = user_config.get("llm_timeout_seconds")
         return config
     return _build_user_ai_provider_config(user_config, provider_name)
@@ -868,8 +794,8 @@ def get_user_ai_provider_config_sync(user_id: int, provider_name: Optional[str] 
     user_config = config_service.get_all_config_sync(user_id=user_id)
     resolved = provider_name or user_config.get("default_ai_provider") or "openai"
     if resolved.startswith("custom:"):
-        from .managed_provider_service import resolve_managed_provider_sync
-        config = resolve_managed_provider_sync(user_id, resolved)
+        from .runtime.global_provider import resolve_system_provider_sync
+        config = resolve_system_provider_sync(resolved)
         config["llm_timeout_seconds"] = user_config.get("llm_timeout_seconds")
         return config
     return _build_user_ai_provider_config(user_config, provider_name)
@@ -928,7 +854,8 @@ async def get_user_role_provider(
         else (f"{role_key}_model_provider", f"{role_key}_model_name"),
     )
 
-    provider_name = provider_override or user_config.get(role_provider_key)
+    # Only the global role mapping may select a provider for a creator request.
+    provider_name = user_config.get(role_provider_key)
     # If the role provider isn't explicitly set, fall back to the user's default provider.
     # (If the user has no default provider configured, fall back to LandPPT.)
     if not provider_name:
@@ -980,7 +907,8 @@ def get_user_role_provider_sync(
         else (f"{role_key}_model_provider", f"{role_key}_model_name"),
     )
 
-    provider_name = provider_override or user_config.get(role_provider_key)
+    # Only the global role mapping may select a provider for a creator request.
+    provider_name = user_config.get(role_provider_key)
     if not provider_name:
         provider_name = user_config.get("default_ai_provider") or "landppt"
 

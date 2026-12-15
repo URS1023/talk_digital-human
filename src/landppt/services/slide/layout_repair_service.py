@@ -154,8 +154,8 @@ class LayoutRepairService:
             total_pages: int
         ) -> str:
             """Invoke multimodal vision model to inspect and repair layout when feature flag is enabled."""
-            # 优先从用户数据库配置读取功能开关和视觉分析模型配置
-            feature_flag_enabled = False
+            # 优先从用户数据库配置读取功能开关和视觉分析模型配置（默认开启自动修复排版）
+            feature_flag_enabled: Optional[bool] = None
             vision_provider_name = None
             vision_model_name = None
 
@@ -165,10 +165,14 @@ class LayoutRepairService:
                     db_config_service = get_db_config_service()
                     user_config = await db_config_service.get_all_config(user_id=self.user_id)
 
-                    # 从数据库读取功能开关
-                    feature_flag_enabled = user_config.get("enable_auto_layout_repair", False)
-                    if isinstance(feature_flag_enabled, str):
-                        feature_flag_enabled = feature_flag_enabled.lower() in {"true", "1", "yes", "on"}
+                    # 从数据库读取功能开关（显式配置才覆盖默认值）
+                    if "enable_auto_layout_repair" in user_config and user_config.get("enable_auto_layout_repair") is not None:
+                        raw_flag = user_config.get("enable_auto_layout_repair")
+                        feature_flag_enabled = (
+                            raw_flag.lower() in {"true", "1", "yes", "on"}
+                            if isinstance(raw_flag, str)
+                            else bool(raw_flag)
+                        )
 
                     # 从数据库读取视觉分析模型配置
                     vision_provider_name = user_config.get("vision_analysis_model_provider")
@@ -178,9 +182,9 @@ class LayoutRepairService:
                 except Exception as db_error:
                     logger.warning(f"Failed to read auto layout config from database: {db_error}")
 
-            # 如果数据库没有配置，回退到全局配置和环境变量
-            if not feature_flag_enabled:
-                feature_flag_enabled = getattr(ai_config, "enable_auto_layout_repair", False)
+            # 如果数据库没有显式配置，回退到全局配置和环境变量（全局默认 True）
+            if feature_flag_enabled is None:
+                feature_flag_enabled = bool(getattr(ai_config, "enable_auto_layout_repair", True))
                 env_override = os.getenv("ENABLE_AUTO_LAYOUT_REPAIR")
                 if env_override is not None:
                     feature_flag_enabled = str(env_override).lower() in {"true", "1", "yes", "on"}
@@ -449,18 +453,20 @@ class LayoutRepairService:
                 f"标题：{title}\n"
                 f"正文摘要：{body}\n"
                 f"要点：\n{bullet_text}\n\n"
-                "请结合截图检查以下项目：\n"
-                "1. 文本是否被遮挡、超出或断裂\n"
-                "2. 元素是否重叠、错位或超出画布\n"
-                "3. 布局和留白是否平衡，避免大片空白\n"
-                "4. 颜色对比与字号是否影响可读性\n\n"
-                "5. 卡片或图片布局是否超出画布或显示不全\n"
-                "6. 内容是否完整，是否出现了滚动条(严禁出现滚动条)\n"
+                "请结合截图严格检查以下项目：\n"
+                "1. 文本是否被遮挡、截断、超出容器或异常换行断裂\n"
+                "2. 组件、卡片、图标与连线是否发生重叠、错位、未对齐或超出画布\n"
+                "3. 页面布局与内容密度是否充实平衡——严禁出现大面积无意义空白区或一侧塞满另一侧空洞\n"
+                "4. 颜色对比与字号是否影响投影可读性\n"
+                "5. 卡片或图片布局是否超出画布、比例变形或显示不全\n"
+                "6. 内容是否完整，是否出现了滚动条（严禁出现滚动条）\n"
                 "7. 页码是否完整落在其安全区内，是否存在贴边、换行、漂移或被正文侵占的问题\n"
-                "8. 当前空间组织方式是否与内容量不匹配，是否需要切换为更紧凑的结构\n"
+                "8. 同页内不同卡片/模块是否存在**重复的标题、要点或雷同内容**（严禁组件内容重复）\n"
+                "9. 卡片或模块左侧是否误加了老旧的竖向彩色装饰边条（border-left accent stripe）——若有请标出以便清除\n"
+                "10. 流程图、操作项或重点模块是否缺少图标支撑、全靠纯文字堆砌或粗糙连线\n"
                 "请输出结构化结果：\n"
-                "- issues: 每个问题的描述与定位\n"
-                "- recommendations: 对应的修复建议(页码仅在越界、贴边、换行、漂移或安全区被侵占时，允许建议调整其定位、安全边距、最大宽度以及与正文的关系；当现有布局不适配内容量时，应明确指出更适合的紧凑布局方向)\n"
+                "- issues: 每个问题的精确描述与区域定位\n"
+                "- recommendations: 对应的可执行修复建议（包含去重合并、填补空洞布局、消除组件错位、去除左侧彩条与补齐视觉层级）\n"
                 "- severity: high/medium/low\n"
             )
             if isinstance(slide_data, dict) and slide_data.get("_include_page_numbers") is False:
@@ -494,7 +500,9 @@ class LayoutRepairService:
                 "- 页码相关的最小化修复只允许调整其容器定位方式、安全边距、最大宽度、与正文的间隔关系，必要时可轻微收紧内边距或缩放；不要把页码改成新的样式体系。\n"
                 "- 类名仅用于结构说明；若原始 HTML 用 inline style 表达了与上述相同的页码独立定位关系，应视为同一结构继续保留。\n"
                 "- 处理溢出时遵循统一顺序：先减装饰层和特效，再收紧 gap/padding/空白，再压缩辅助信息与媒体占比，再减少分栏数、卡片数或切换到更紧凑的空间组织方式，最后才小幅缩字。\n"
-                "- 如果当前空间组织方式与内容量明显不匹配，允许切换为更紧凑的同风格结构；不要为了保住原布局而让内容被裁切。\n"
+                "- 如果当前空间组织方式与内容量明显不匹配（过挤溢出或大面积空洞留白），必须切换为更合理充实的网格/分栏布局，使有效内容舒展占满可用主舞台（约 75%–88%），不要留大片死白。\n"
+                "- 若检测报告指出同页出现重复组件/雷同文案，必须去重合并并重新平衡列宽，严禁保留重复卡片。\n"
+                "- 若检测报告或原始代码中出现每个卡片/模块左侧的竖向彩色边条（如 `border-left: 3px/4px solid ...` 装饰条），必须一并移除，改用整洁卡片边框、图标徽章或编号圆标区分层次。\n"
             )
             if not include_page_numbers:
                 return strip_page_number_footer_guidance(prompt)

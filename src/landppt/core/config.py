@@ -171,7 +171,7 @@ class AIConfig(BaseSettings):
     enable_network_mode: bool = Field(default=True, env="ENABLE_NETWORK_MODE")
     enable_local_models: bool = Field(default=False, env="ENABLE_LOCAL_MODELS")
     enable_streaming: bool = Field(default=True, env="ENABLE_STREAMING")
-    enable_auto_layout_repair: bool = Field(default=False, env="ENABLE_AUTO_LAYOUT_REPAIR")
+    enable_auto_layout_repair: bool = Field(default=True, env="ENABLE_AUTO_LAYOUT_REPAIR")
     
     # Logging
     log_level: str = Field(default="INFO", env="LOG_LEVEL")

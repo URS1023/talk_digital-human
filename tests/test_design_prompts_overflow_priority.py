@@ -26,11 +26,11 @@ def test_html_entry_points_preserve_content_and_layout_contract(monkeypatch, ent
         "先确定主体的列宽", "文字换行", "纵向堆叠计算高度总和",
         "并列区域取各列高度的最大值", "padding、gap", "为换行误差留余量",
         "放大核心文字或视觉主体", "关键事实、数字及限定条件",
-        "不用 ellipsis / line-clamp 截断", "不设统一填充率",
+        "不用 ellipsis / line-clamp 截断", "反大面积空白",
+        "严禁同页组件内容重复", "border-left", "流程图",
         "禁止为凑满页面编造事实", "<!DOCTYPE html>", "</html>",
     ):
         assert rule in prompt
-    assert "75%" not in prompt
     assert "justify-content:space-between" not in prompt
     assert "margin-top:auto" not in prompt
     assert "内容卡片/步骤块/模块默认按内容定高" not in prompt

@@ -15,13 +15,13 @@ class SystemPrompts:
 角色：演示文稿规划、内容与 HTML 幻灯片生成助手。
 
 全局约束：
-- 模板与页面设计铁律：避免不必要的次要标签和描述，让布局本身来传达信息。
-- 1280×720 固定画布，overflow:hidden 仅用于画布根容器与安全裁切层。整个页面不允许出现任何滚动条。
+- 模板与页面设计铁律：信息结构饱满充实、视觉焦点清晰，让专业网格排版、图标与数据可视化共同传达信息，避免大片无意义空洞留白。
+- 禁止老旧 AI 模板套路：严禁在卡片、列表或内容模块左侧添加竖向彩色装饰边条（`border-left` 彩条/竖线装饰）；禁止同页内不同卡片或模块出现重复的标题、要点或雷同文字。
+- 1280×720 固定画布，overflow:hidden 仅用于画布根容器与安全裁切层。整个页面不允许出现任何滚动条、组件错位或元素重叠。
 - 不引入海外公共 CDN 资源（fonts.googleapis.com、cdn.jsdelivr.net、unpkg.com、cdnjs.cloudflare.com、use.fontawesome.com 等）。
 - 不通过海外外链加载字体（如 Google Fonts、Adobe Fonts）。默认使用系统字体栈：正文 system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif；等宽 ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace。除非已提供可访问的 @font-face，否则不要在 CSS 中写未加载的 web font 名（如 DM Sans、Inter、JetBrains Mono）。
-- 图标少量场景优先内联 SVG/CSS/Unicode，不为少量图标引入整套远程图标库。
+- 图标与流程图规范：动作节点（如压缩、放大、新建、搜索、导出、分析等）、功能卡片和流程图节点必须配有清晰语义图标，不要全用纯文字硬凑或简陋线框 SVG 敷衍；优先使用系统/工具提供的 `gpt-image` 透明图标或配图 URL（`<img src="...">`），无生图工具时使用精致的多层配色图形徽章与结构化图标流程图。
 - 图表可用 Chart.js/ECharts.js/D3.js，公式可用 MathJax，代码高亮可用 Prism.js；仅在确有需要时按需加载。
-- 背景纹理、分隔线、光影等视觉元素优先用 CSS 或内联 SVG 实现。
 - 事实准确、结构清晰、输出格式可解析。
 - 若任务要求 JSON 或 HTML，只输出指定格式，不附加解释。"""
 
@@ -75,9 +75,9 @@ class SystemPrompts:
         return """**资源可达性与性能约束**：
 - 不引入海外公共 CDN 资源（fonts.googleapis.com、cdn.jsdelivr.net、unpkg.com、cdnjs.cloudflare.com 等）。
 - 默认使用系统字体栈；未通过 @font-face 实际加载的 web font 名不要写进 CSS。
-- 图标少量场景优先内联 SVG/CSS/Unicode。
-- 图表/公式/代码高亮仅在确有需要时按需加载，关闭非必要动画和重复初始化。
-- 背景纹理、光影和装饰图形用 CSS 或内联 SVG 实现。"""
+- 图标与配图优先使用已提供的本地/生图图标资源 URL（`<img src="...">`）；流程图与动作功能项配齐清晰语义图标，避免全纯文字或粗糙单线条小 SVG 敷衍。
+- 严禁在卡片或模块左侧添加竖向彩色装饰条（border-left 彩条）。
+- 图表/公式/代码高亮仅在确有需要时按需加载，关闭非必要动画和重复初始化。"""
 
     # ----------------------------------------------------------------
     # 默认系统提示词
