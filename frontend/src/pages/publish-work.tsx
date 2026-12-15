@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, App, Button, Card, Input, Modal, Segmented, Select, Slider, Space, Switch, Tag } from 'antd';
 import { CopyOutlined, ExportOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
-import { dateOf, isLive, keyOf, pathOf, type Channel, type Policy, type Settings, type Target } from './distribution-model';
+import { dateOf, isLive, keyOf, pathOf, targetSubtitle, type Channel, type Policy, type Settings, type Target } from './distribution-model';
 
 type Preview = { revision: string; pages: { title: string; script: string; has_audio: boolean }[] };
 const shapes = [
@@ -41,9 +41,9 @@ function LinkActions({ url }: { url: string }) {
   </>;
 }
 
-export default function PublishPanel({ item, targets, busy, setBusy, update, choose }: {
+export default function PublishPanel({ item, targets, busy, setBusy, setDirty, update, choose }: {
   item: Target; targets: Target[]; busy: boolean; setBusy: (busy: boolean) => void;
-  update: (item: Target) => void; choose: (item: Target) => void;
+  setDirty: (value: boolean) => void; update: (item: Target) => void; choose: (item: Target) => void;
 }) {
   const { message, modal } = App.useApp();
   const [draft, setDraft] = useState(() => settings(item.policy));
@@ -52,6 +52,7 @@ export default function PublishPanel({ item, targets, busy, setBusy, update, cho
   const lock = useRef(false);
   const policy = item.policy;
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings(policy));
+  useEffect(() => { setDirty(dirty); }, [dirty, setDirty]);
   useEffect(() => {
     if (!dirty && !busy) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
@@ -59,12 +60,14 @@ export default function PublishPanel({ item, targets, busy, setBusy, update, cho
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty, busy]);
   const validBrand = !!draft.watermark_text.trim();
-  const video = item.target_kind === 'video' ? item : targets.find(t => t.target_kind === 'video' && t.target_id === item.latest_video_id);
+  const video = item.has_video ? (item.target_kind === 'video' ? item :
+    targets.find(t => t.target_kind === 'video' && t.target_id === item.latest_video_id && t.has_video)) : undefined;
   const originKey = item.target_kind === 'video' ? item.source_kind + ':' + item.source_id : keyOf(item);
+  const artworkKey = item.artwork_id ? 'banana:' + item.artwork_id : undefined;
   const related = targets.filter(t => t !== item && (keyOf(t) === originKey ||
     (t.target_kind === 'landppt' && (t.target_id === item.master_id || (!!t.artwork_id && 'banana:' + t.artwork_id === originKey))) ||
     (t.master_id && t.master_id === item.target_id) ||
-    (t.target_kind === 'video' && t.source_kind + ':' + t.source_id === originKey && t.source_id && isLive(t))));
+    (t.target_kind === 'video' && [originKey, artworkKey].includes(t.source_kind + ':' + t.source_id) && t.source_id && isLive(t))));
   const wmPreview = draft.watermark_enabled && validBrand ? '/api/distribution/watermark-preview?' + new URLSearchParams({
     text: draft.watermark_text.trim(), opacity: String(draft.watermark_opacity),
     spacing: String(draft.watermark_spacing), size: String(draft.watermark_size),
@@ -81,7 +84,7 @@ export default function PublishPanel({ item, targets, busy, setBusy, update, cho
     const result = await request('/api/distribution/policy/' + pathOf(item), 'PUT', changes);
     if (!result.policy) throw new Error('更新失败，请刷新后重试');
     if (resetDraft) setDraft(settings(result.policy));
-    update({ ...item, policy: result.policy, has_video: result.has_video });
+    update({ ...item, policy: result.policy, has_video: result.has_video ?? item.has_video });
     message.success(text);
   });
   const confirm = (title: string, content: string, onOk: () => Promise<void>, danger = false) => {
@@ -108,20 +111,21 @@ export default function PublishPanel({ item, targets, busy, setBusy, update, cho
     const date = policy[`${ch}_published_at`];
     const count = policy[`${ch}_page_count`];
     const ready = ppt ? item.has_ppt : item.has_video && !!video;
-    return <section className={'dist-share-card' + (enabled ? ' is-live' : '')}>
+    return <section aria-label={label} className={'dist-share-card' + (enabled ? ' is-live' : '')}>
       <Space wrap><strong>{label}</strong><Tag color={enabled ? 'green' : 'default'}>{enabled ? '已发布' : '未发布'}</Tag></Space>
       <div className="dist-info">
         {ppt ? (item.target_kind === 'video' ? '仅发布这次制片选中的页面、讲稿和可用配音。' : '发布已保存的课件页、讲稿和可用配音。')
           : video ? '成片《' + video.title + '》 · ' + dateOf(video.updated_at) : '还没有可播放的成片。'}
       </div>
       {enabled && <div>{date ? '已发布 ' + (count || 0) + ' 页 · ' + dateOf(date) : '历史链接 · 首次打开时固定内容'}</div>}
-      {enabled && url && <LinkActions url={url} />}
+      {enabled && (url ? <LinkActions url={url} /> :
+        <Alert type="warning" title="暂时无法读取分享地址，请刷新页面或更换链接。" />)}
       <Space wrap>
         {ready && !item.master_id && <Button disabled={busy || dirty} type={enabled ? 'default' : 'primary'} onClick={() => publish(ch)}>
           {enabled ? '更新发布内容' : ppt ? '核对并发布' : '发布视频'}
         </Button>}
         {!ready && !ppt && !item.master_id && item.target_kind !== 'video' &&
-          <Button href={'/video-studio?source=' + item.target_kind + '&project=' + encodeURIComponent(item.target_id)}>去制作视频</Button>}
+          <Button disabled={busy || dirty} href={'/video-studio?source=' + item.target_kind + '&project=' + encodeURIComponent(item.target_id)}>去制作视频</Button>}
         {enabled && <>
           <Button disabled={busy} onClick={() => confirm('更换' + label + '链接？', '原地址会立即失效，已发布的内容保持不变。',
             () => save({ [`rotate_${ch}_token`]: true }, '已更换链接'))}>更换链接</Button>
@@ -133,18 +137,20 @@ export default function PublishPanel({ item, targets, busy, setBusy, update, cho
     </section>;
   };
 
-  return <div className="dist-detail" aria-busy={busy}>
+  return <div className="dist-detail" data-unsaved={dirty || busy} aria-busy={busy}>
     <Card>
       <h2>{item.title}</h2>
-      <div className="dist-info">{item.subtitle} · 更新于 {dateOf(item.updated_at)}</div>
-      {item.master_id && <Alert type="info" showIcon title="这里保留原图的旧链接，新版本请从已精修的课件发布。" />}
+      <div className="dist-info">{targetSubtitle(item)} · 更新于 {dateOf(item.updated_at)}</div>
+      {item.master_id && <Alert type="info" showIcon title={isLive(item)
+        ? '这里保留原图的历史链接。请在关联的图像课件中发布新版本。'
+        : '原图的历史链接已撤回。请在关联的图像课件中发布新版本。'} />}
       {related.length > 0 && <div className="dist-related">关联作品与其他已发布版本
         {related.map(t => <Button key={keyOf(t)} type="link" disabled={busy || dirty} onClick={() => choose(t)}>
           {t.master_id ? '原图旧链接' : t.title} · {dateOf(t.updated_at)}{isLive(t) ? ' · 分享中' : ''}
         </Button>)}
       </div>}
       {local && <Alert type="warning" showIcon title="当前地址仅本机可用" description="可以复制和预览本机链接。其他设备需要使用可访问的站点地址。只有确认发布后才会创建免登录链接。" />}
-      {dirty && <Alert type="info" showIcon title="水印或指针有未保存的更改，请保存或还原后再发布。" />}
+      {dirty && <Alert type="info" showIcon title="水印或指针有未保存的更改，请先在下方保存设置或还原，再离开或发布。" />}
       <div className="dist-share-grid">{channelCard('ppt')}{channelCard('video')}</div>
       {item.legacy_share_enabled && item.legacy_share_url && <div className="dist-share-card dist-legacy">
         <strong>旧版演示链接仍在分享</strong>
@@ -158,7 +164,7 @@ export default function PublishPanel({ item, targets, busy, setBusy, update, cho
           }), true)}>撤回旧链接</Button>
       </div>}
     </Card>
-    <details className="dist-options" ><summary>水印与讲解指针</summary><Card>
+    <details className="dist-options"><summary>水印与讲解指针</summary><Card>
       <div className="dist-settings">
         <div>
           <div className={'dist-wm-stage' + (dark ? ' dist-wm-stage--dark' : '')}>
@@ -169,7 +175,7 @@ export default function PublishPanel({ item, targets, busy, setBusy, update, cho
           <Segmented size="small" options={['浅色背景', '深色背景']} value={dark ? '深色背景' : '浅色背景'} onChange={v => setDark(v === '深色背景')} />
         </div>
         <div className="dist-controls">
-          <Space wrap>显示品牌水印<Switch disabled={busy} checked={draft.watermark_enabled} onChange={v => setDraft({ ...draft, watermark_enabled: v })} /></Space>
+          <Space wrap>显示品牌水印<Switch aria-label="显示品牌水印" disabled={busy} checked={draft.watermark_enabled} onChange={v => setDraft({ ...draft, watermark_enabled: v })} /></Space>
           {policy.inherited && <div className="dist-info">沿用源课件的水印。保存本作品的设置或发布后，将单独保留当前样式。</div>}
           {draft.watermark_enabled && <>
             <Input aria-label="水印文字" placeholder="输入品牌或机构名称" maxLength={24} showCount disabled={busy}
@@ -183,7 +189,7 @@ export default function PublishPanel({ item, targets, busy, setBusy, update, cho
               </label>)}
           </>}
           <Space wrap>显示讲解指针
-            <Switch disabled={busy} checked={draft.pointer_enabled} onChange={v => setDraft({ ...draft, pointer_enabled: v })} />
+            <Switch aria-label="显示讲解指针" disabled={busy} checked={draft.pointer_enabled} onChange={v => setDraft({ ...draft, pointer_enabled: v })} />
             {draft.pointer_enabled && <Select aria-label="指针样式" style={{ minWidth: 115 }} options={shapes} value={draft.pointer_shape}
               disabled={busy} onChange={v => setDraft({ ...draft, pointer_shape: v })} />}
           </Space>
