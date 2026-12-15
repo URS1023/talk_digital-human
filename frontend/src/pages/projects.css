@@ -46,6 +46,7 @@
 .cw-actions .ant-btn-link { padding-inline:6px; font-weight:550; }
 .cw-wait { height:160px; }
 .cw-assets--list { grid-template-columns:1fr; gap:10px; }
+.cw-assets--list .project-cover-link { display:none; }
 .cw-assets--list .cw-asset { flex-direction:row; align-items:center; }
 .cw-assets--list .cw-info { display:grid; grid-template-columns:minmax(160px,1fr) minmax(150px,1fr) minmax(145px,.5fr); gap:12px; align-items:center; padding:14px; }
 .cw-assets--list .cw-title { min-width:0; }

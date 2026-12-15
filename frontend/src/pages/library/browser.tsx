@@ -29,6 +29,9 @@ export default function LibraryBrowser({ collection, pageSize, action, href, emp
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<Asset[]>([]);
   const [view, setView] = useState<'cards' | 'list'>(() => new URLSearchParams(location.search).get('view') === 'list' ? 'list' : 'cards');
+  // A list opened directly should not request thumbnails. Keep already-loaded
+  // covers mounted when changing the layout so toggling does not re-render them.
+  const [coversShown, setCoversShown] = useState(view === 'cards');
   const [destination, setDestination] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [opening, setOpening] = useState('');
@@ -61,6 +64,7 @@ export default function LibraryBrowser({ collection, pageSize, action, href, emp
     saveFilters(updated, view);
   }
   function switchView(next: 'cards' | 'list') {
+    if (next === 'cards') setCoversShown(true);
     setView(next);
     saveFilters(filters, next);
   }
@@ -165,7 +169,7 @@ export default function LibraryBrowser({ collection, pageSize, action, href, emp
     <Spin spinning={loading}>
       {rows.length ? <div className={'cw-assets cw-assets--' + view}>{rows.map(item => {
         const key = assetKey(item);
-        return <AssetCard key={key} item={item} cards={view === 'cards'} saving={saving} opening={opening}
+        return <AssetCard key={key} item={item} cards={coversShown} saving={saving} opening={opening}
           checked={selected.some(row => assetKey(row) === key)}
           toggle={checked => setSelected(previous => checked ? [...previous, item] : previous.filter(row => assetKey(row) !== key))}
           projectMenu={menuItems} organize={fields => void organize([item], fields)} openImage={openImage} />;

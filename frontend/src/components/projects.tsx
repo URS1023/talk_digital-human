@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { App, Button, Card, Empty, Form, Image, Input, Modal, Progress, Space, Table, Tag, Tooltip, type MenuProps } from 'antd';
+import { App, Button, Card, Empty, Form, Input, Modal, Progress, Space, Table, Tag, Tooltip, type MenuProps } from 'antd';
 import { EyeOutlined, EditOutlined, FileTextOutlined, FullscreenOutlined, CopyOutlined, DeleteOutlined, FormOutlined, UnorderedListOutlined, StarOutlined, StarFilled, PushpinOutlined, PushpinFilled } from '@ant-design/icons';
 import { request } from '../api';
 import { modalFocus } from './modal-focus';
@@ -29,7 +29,10 @@ function ProjectImageCover({ project }: { project: Project }) {
   const [failed, setFailed] = useState(false);
   return <div className={`project-cover${loaded && !failed ? ' project-cover--loaded' : ''}`} aria-hidden="true">
     <ProjectTitleCover project={project} />
-    {!failed && <Image className="project-cover-image" src={project.cover_url!} alt="" preview={false} loading="lazy" decoding="async" onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />}
+    {/* The cover endpoint renders a private document. Avoid an extra preflight
+        image load and let the browser defer off-screen thumbnails. */}
+    {!failed && <img className="project-cover-image" src={project.cover_url!} alt="" loading="lazy" decoding="async"
+      onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />}
   </div>;
 }
 export function ProjectStatus({ project }: { project: Project }) {
