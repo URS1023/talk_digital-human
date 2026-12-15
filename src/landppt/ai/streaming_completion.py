@@ -40,6 +40,16 @@ def _is_fallback_eligible(exc):
     return status not in _NO_FALLBACK_STATUS
 
 
+def is_transport_interruption(error: Exception) -> bool:
+    """Only classify lost upstream transport, never application or tool errors."""
+    import httpx
+    from openai import APIConnectionError
+
+    if not _is_fallback_eligible(error):
+        return False
+    return isinstance(error, (ConnectionError, TimeoutError, httpx.TransportError, APIConnectionError))
+
+
 def _has_native_stream(provider):
     from .base import AIProvider
 

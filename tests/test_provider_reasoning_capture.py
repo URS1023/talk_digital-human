@@ -302,3 +302,86 @@ async def test_anthropic_streams_thinking_when_asked(monkeypatch):
     assert seen == ["先定位", "标题"]
     assert result.reasoning == "先定位标题"
     assert result.tool_calls[0]["function"]["name"] == "find"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("end", ["eof", "reset", "timeout", "protocol"])
+async def test_edit_stream_discards_partial_action_and_recovers_only_the_current_turn(end):
+    import httpx
+
+    provider, requests = _BareOpenAI(), []
+
+    class Broken(_FakeStream):
+        async def __aiter__(self):
+            yield _chunk(tool_calls=[_call_part(0, id="c1", name="partial", arguments='{"page":')])
+            if end == "reset":
+                raise ConnectionResetError("upstream reset")
+            if end == "timeout":
+                raise TimeoutError("stream timed out")
+            if end == "protocol":
+                raise httpx.RemoteProtocolError("incomplete chunked read")
+
+    stream = Broken([])
+
+    async def create(**kwargs):
+        requests.append(kwargs)
+        if kwargs.get("stream"):
+            return stream
+        message = types.SimpleNamespace(content="完成修改", tool_calls=None, model_extra={})
+        return types.SimpleNamespace(model="m", usage=None,
+                                     choices=[types.SimpleNamespace(message=message, finish_reason="stop")])
+
+    async def forward(_text):
+        pass
+
+    provider.client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=create)))
+    prior = [{"role": "user", "content": "改标题"}]
+    result = await provider._chat_completion_streaming_reasoning({"model": "m"}, prior, forward)
+    assert result.content == "完成修改" and not result.tool_calls
+    assert result.metadata["stream_recovered"] and stream.closed
+    assert [bool(c.get("stream")) for c in requests] == [True, False]
+    assert requests[0]["messages"] == requests[1]["messages"] == prior
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("end", ["cancel", "callback", "quota", "length", "after_finish"])
+async def test_edit_stream_does_not_replay_callbacks_cancellations_or_completed_turns(end):
+    import asyncio
+    from landppt.ai.streaming_completion import IncompleteStreamError
+
+    provider, requests = _BareOpenAI(), []
+
+    class Interrupted(_FakeStream):
+        async def __aiter__(self):
+            if end == "quota":
+                error = RuntimeError("limited")
+                error.status_code = 429
+                raise error
+            yield _chunk(reasoning="收到")
+            if end == "cancel":
+                raise asyncio.CancelledError()
+            if end == "after_finish":
+                yield _chunk(content="完成", finish="stop")
+                raise ConnectionResetError("lost optional usage trailer")
+            yield _chunk(content="部分内容", finish="length")
+
+    stream = Interrupted([])
+
+    async def create(**kwargs):
+        requests.append(kwargs)
+        return stream
+
+    async def forward(_text):
+        if end == "callback":
+            raise ConnectionResetError("browser disconnected")
+
+    provider.client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=create)))
+    if end == "after_finish":
+        result = await provider._chat_completion_streaming_reasoning({"model": "m"}, [], forward)
+        assert result.content == "完成"
+    else:
+        expected = {"length": IncompleteStreamError, "cancel": asyncio.CancelledError,
+                    "callback": ConnectionResetError, "quota": RuntimeError}
+        with pytest.raises(expected[end]):
+            await provider._chat_completion_streaming_reasoning({"model": "m"}, [], forward)
+    assert len(requests) == 1 and stream.closed

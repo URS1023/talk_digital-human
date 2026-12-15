@@ -656,14 +656,15 @@ class OpenAIProvider(AIProvider):
     ) -> AIResponse:
         """Stream a (possibly tool-calling) completion so reasoning reaches the UI as it is written.
 
-        Tool-call fragments are accumulated by index. If the stream fails before any chunk
-        arrived (e.g. the gateway rejects SSE), the request is retried without streaming.
+        Buffer every action until an explicit finish frame. A dropped connection can be
+        retried before any tool has run, without replaying earlier editing operations.
         """
-        from .streaming_completion import _is_fallback_eligible
+        from .streaming_completion import IncompleteStreamError, _is_fallback_eligible, is_transport_interruption
 
         request = self._build_chat_completions_request(dict(config), openai_messages, stream=True)
         request["stream_options"] = {"include_usage": True}
         received = False
+        forwarding = False
         content_parts: List[str] = []
         reasoning_parts: List[str] = []
         calls: Dict[int, Dict[str, Any]] = {}
@@ -691,7 +692,9 @@ class OpenAIProvider(AIProvider):
                         reasoning = openai_delta_reasoning(delta)
                         if reasoning:
                             reasoning_parts.append(reasoning)
+                            forwarding = True
                             await on_reasoning(reasoning)
+                            forwarding = False
                         if getattr(delta, "content", None):
                             content_parts.append(delta.content)
                         for call in getattr(delta, "tool_calls", None) or []:
@@ -714,13 +717,42 @@ class OpenAIProvider(AIProvider):
                 if close is not None:
                     await close()
         except Exception as exc:
-            if received or not _is_fallback_eligible(exc):
+            if forwarding or not _is_fallback_eligible(exc):
                 raise
-            logger.warning(
-                "Reasoning stream failed before first chunk (%s: %s); retrying without streaming",
-                type(exc).__name__, exc,
+            interrupted = is_transport_interruption(exc)
+            if received and not interrupted:
+                raise
+            # A failed optional usage trailer must not replay a completed turn.
+            if not finish_reason:
+                logger.warning("Editing stream interrupted (%s, received=%s)", type(exc).__name__, received)
+
+        accepted = {"stop", "tool_calls", "function_call"}
+        if not finish_reason:
+            # The stream can also reach EOF without raising. Never append new arguments
+            # to a partial call or dispatch those fragments to the editing toolbox.
+            logger.info("Retrying unfinished model turn once without streaming")
+            try:
+                recovered = await self._chat_completion_via_chat_completions(dict(config), openai_messages)
+            except Exception as exc:
+                if is_transport_interruption(exc):
+                    raise IncompleteStreamError(
+                        "模型连接中断，自动重试仍未收到完整回复。请保留当前页面并稍后重试。",
+                        model=model, transport="chat_completions",
+                    ) from exc
+                raise
+            if recovered.finish_reason not in accepted:
+                raise IncompleteStreamError(
+                    "模型重试的回复不完整，未应用本轮修改。请缩小修改范围后重试。",
+                    finish_reason=recovered.finish_reason, model=model, transport="chat_completions",
+                )
+            recovered.metadata = {**(recovered.metadata or {}), "stream_recovered": True}
+            return recovered
+
+        if finish_reason not in accepted:
+            raise IncompleteStreamError(
+                "模型未完整返回修改结果，未应用本轮修改。请缩小修改范围后重试。",
+                finish_reason=finish_reason, model=model, transport="chat_completions",
             )
-            return await self._chat_completion_via_chat_completions(dict(config), openai_messages)
 
         content, inline_reasoning = split_think_content("".join(content_parts))
         field_reasoning = "".join(reasoning_parts).strip()
