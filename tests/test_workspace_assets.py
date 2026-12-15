@@ -1,0 +1,74 @@
+"""Full-library pagination and atomic cross-type organization, using a throwaway database."""
+
+import json
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+
+def test_full_library_and_atomic_organization(tmp_path, monkeypatch):
+    from landppt.auth.middleware import get_current_user_required
+    from landppt.banana_slides.models import BananaPage, BananaProject
+    from landppt.database.models import Base, Project, User
+    from landppt.digital_human.models import DigitalHumanJob
+    from landppt.workspace_hub import assets
+    from importlib import import_module
+    overview = import_module("landppt.workspace_hub.router")
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'library.db'}")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(engine)
+    monkeypatch.setattr(assets, "SessionLocal", sessions)
+    monkeypatch.setattr(overview, "SessionLocal", sessions)
+    monkeypatch.setenv("LANDPPT_EDUSLIDE_ROOT", str(tmp_path / "books"))
+    with sessions.begin() as db:
+        db.add_all([User(id=i, username=f"user{i}", password_hash="unused") for i in (1, 2)])
+        db.add(Project(user_id=1, project_id="vector", title="视觉传达", topic="图像理论", scenario="教育"))
+        db.add(BananaProject(user_id=2, id="alien", title="不可见"))
+        for i in range(27):
+            db.add(BananaProject(user_id=1, id=f"img{i}", title=f"图像 #{i:02}", updated_at=i,
+                                 pages=[BananaPage(current_image_path="cover.png")]))
+            db.add(DigitalHumanJob(user_id=1, id=f"vid{i}", title=f"视频 #{i:02}", created_at=i,
+                                   status="running" if i == 0 else "completed", avatar_id="a", voice_id="v", tts_model_id="s"))
+            book = tmp_path / "books" / "1" / f"{i:032x}"
+            book.mkdir(parents=True)
+            (book / "project.json").write_text(json.dumps({"name": f"教材 #{i:02}", "page_count": 32}))
+    app = FastAPI()
+    app.include_router(overview.router)
+    user = User(id=1)
+    app.dependency_overrides[get_current_user_required] = lambda: user
+    with TestClient(app) as c:
+        overview_data = c.get("/api/workspace/overview?live=false").json()
+        assert overview_data["counts"]["active_videos"] == 1
+        assert overview_data["counts"]["textbook_books"] == 27
+        assert len(overview_data["textbook_books"]) == 24
+        assert "mineru_url" not in overview_data["engines"]
+        api = "/api/workspace/assets"
+        first = c.get(api).json()
+        assert first["total"] == 82
+        assert first["counts"] == dict(vector=1, banana=27, videos=27, textbooks=27, all=82, favorites=0)
+        last = c.get(api, params={"tab": "banana", "page": 3}).json()
+        assert [item["id"] for item in last["items"]] == ["img2", "img1", "img0"]
+        assert last["items"][-1]["cover_url"].endswith("/img0/cover.png")
+        assert c.get(api, params={"search": "#00"}).json()["total"] == 3
+        assert c.get(api, params={"search": "图像理论"}).json()["total"] == 1
+        assert c.get(api, params={"status": "in_progress"}).json()["items"][0]["href"].endswith("&job=vid0")
+        keys = [{"kind": "banana", "id": "img0"}, {"kind": "landppt", "id": "vector"},
+                {"kind": "video", "id": "vid0"}, {"kind": "textbook", "id": "0" * 32}]
+        assert c.patch(api, json={"items": keys + [{"kind": "banana", "id": "alien"}], "folder": "未授权"}).status_code == 404
+        assert c.get(api).json()["folders"] == []
+        assert c.patch(api, json={"items": keys, "folder": "近现代史", "is_favorite": True,
+                                  "is_pinned": True}).json()["changed"] == 4
+        filtered = c.get(api, params={"tab": "favorites", "folder": "近现代史"}).json()
+        assert filtered["total"] == 4 and all(r["is_pinned"] for r in filtered["items"])
+        assert c.get(api).json()["items"][3]["is_pinned"]
+        user.id = 2
+        assert c.get(api).json()["folders"] == [] and c.get(api).json()["total"] == 1
+        assert c.patch(api, json={"items": keys, "folder": ""}).status_code == 404
+        user.id = 1
+        assert c.patch(api, json={"items": keys, "folder": ""}).status_code == 200
+        assert c.get(api).json()["folders"] == []
+        assert c.get(api, params={"tab": "favorites", "page": 55}).json()["page"] == 1
+    engine.dispose()

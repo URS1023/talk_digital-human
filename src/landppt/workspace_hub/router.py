@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
-import os
-from pathlib import Path
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
+from .assets import router as assets_router, scan_books
 from ..auth.middleware import get_current_user_required
 from ..banana_slides.models import BananaProject
 from ..database.database import SessionLocal
@@ -27,52 +25,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def _scan_eduslide_books(user_id: int, limit: int = 12) -> List[Dict[str, Any]]:
-    custom = os.getenv("LANDPPT_EDUSLIDE_ROOT", "").strip()
-    root = (Path(custom) if custom else Path("temp/eduslide")).resolve() / str(user_id)
-    if not root.is_dir():
-        return []
-    books: List[Dict[str, Any]] = []
-    try:
-        for child in root.iterdir():
-            if not child.is_dir():
-                continue
-            meta_file = child / "project.json"
-            if not meta_file.is_file():
-                meta_file = child / "meta.json"
-            title = child.name
-            chapters = 0
-            pages = 0
-            parsed = False
-            updated_at = child.stat().st_mtime
-            if meta_file.is_file():
-                try:
-                    raw = json.loads(meta_file.read_text(encoding="utf-8"))
-                    title = str(raw.get("title") or raw.get("name") or child.name)
-                    units = raw.get("units") or raw.get("chapters") or []
-                    chapters = len(units) if isinstance(units, list) else 0
-                    pages = int(raw.get("page_count") or raw.get("pages") or 0)
-                    parsed = bool(raw.get("mineru_ready") or (child / "_mineru").is_dir())
-                    updated_at = meta_file.stat().st_mtime
-                except Exception:
-                    pass
-            elif (child / "_mineru").is_dir():
-                parsed = True
-            books.append(
-                {
-                    "id": child.name,
-                    "title": title,
-                    "chapters": chapters,
-                    "pages": pages,
-                    "mineru_parsed": parsed,
-                    "updated_at": updated_at,
-                    "href": f"/eduslide?project={child.name}",
-                }
-            )
-    except OSError:
-        return []
-    books.sort(key=lambda item: item["updated_at"], reverse=True)
-    return books[:limit]
+router.include_router(assets_router)
 
 
 def _collect_overview(user_id: int, include_live_studio: bool = True) -> Dict[str, Any]:
@@ -133,19 +86,26 @@ def _collect_overview(user_id: int, include_live_studio: bool = True) -> Dict[st
             ).scalar()
             or 0
         )
-        video_jobs = [j.to_dict() for j in dh_jobs_rows]
+        video_jobs = [
+            {"id": j.id, "title": j.title, "status": j.status, "finished": j.finished_count,
+             "total": j.total_count, "created_at": j.created_at, "updated_at": j.updated_at,
+             "source_type": j.source_type, "source_project_id": j.source_project_id,
+             "href": f"/digital-human?tab=video&job={j.id}",
+             "video_url": f"/api/digital-human/jobs/{j.id}/video" if j.status == "completed" and j.output_path else None}
+            for j in dh_jobs_rows
+        ]
+        active_jobs = db.scalar(select(func.count()).select_from(DigitalHumanJob).where(
+            DigitalHumanJob.user_id == user_id, DigitalHumanJob.status.in_(("queued", "running"))))
 
-    textbook_books = _scan_eduslide_books(user_id, limit=24)
+    textbook_books = scan_books(user_id)
 
     dh_online = False
-    dh_gpu = ""
     dh_models_count = 0
     avatars_preview: List[Dict[str, Any]] = []
     if include_live_studio and get_avatar_service_url():
         try:
             models_info = digital_human_service.get_models()
             dh_online = bool(models_info.get("online"))
-            dh_gpu = str(models_info.get("gpu") or "")
             dh_models_count = len(models_info.get("models") or [])
             if dh_online:
                 all_avatars = digital_human_service.list_library(user_id, "avatars")
@@ -160,18 +120,16 @@ def _collect_overview(user_id: int, include_live_studio: bool = True) -> Dict[st
             "image_decks": int(banana_total),
             "textbook_books": len(textbook_books),
             "video_jobs": int(video_total),
-            "active_videos": sum(1 for v in video_jobs if v.get("status") in ("queued", "running")),
+            "active_videos": int(active_jobs or 0),
         },
         "engines": {
             "mineru_configured": bool(mineru_url),
-            "mineru_url": mineru_url,
             "digital_human_online": dh_online,
-            "digital_human_gpu": dh_gpu,
             "digital_human_models": dh_models_count,
         },
         "avatars_preview": avatars_preview,
         "banana_decks": banana_decks,
-        "textbook_books": textbook_books,
+        "textbook_books": textbook_books[:24],
         "video_jobs": video_jobs,
     }
 
