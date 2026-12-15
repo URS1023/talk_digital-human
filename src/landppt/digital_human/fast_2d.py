@@ -10,6 +10,7 @@ import array
 import json
 import subprocess
 from pathlib import Path
+from threading import Lock
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from PIL import Image, ImageDraw
@@ -17,6 +18,7 @@ from PIL import Image, ImageDraw
 from .client import DigitalHumanError
 from .pointer import build_pointer_actions, resolve_pointer_visual, write_pointer_ass
 
+_avatar_lock = Lock()
 STEP = 1.0 / 12.0  # 12 Hz lip-sync update rate
 AVATAR_SIZE = 240
 _SUPERSAMPLE = 4
@@ -116,8 +118,11 @@ def ensure_avatar_pngs(cache_dir: Path, avatar_key: str) -> Tuple[Path, Path, Pa
     paths: List[Path] = []
     for st in (0, 1, 2):
         p = cache_dir / f"fast2d_{key}_{st}.png"
-        if not p.is_file():
-            _render_avatar_state(key, st).save(p)
+        with _avatar_lock:
+            if not p.is_file():
+                pending = p.with_suffix(".pending.png")
+                _render_avatar_state(key, st).save(pending)
+                pending.replace(p)
         paths.append(p)
     return paths[0], paths[1], paths[2]
 

@@ -822,3 +822,60 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
             db.query(Project).filter(Project.project_id == seed_project_id).delete()
             db.query(UserSession).filter(UserSession.session_id == session_id).delete()
             db.commit()
+
+def test_bounded_page_queue_and_cancellation(tmp_path, monkeypatch):
+    from threading import Barrier, Event, Lock
+
+    from landppt.digital_human.service import DigitalHumanService
+
+    service = DigitalHumanService()
+    gate, unblock, started = Barrier(3), Event(), Event()
+    lock = Lock()
+    running = peak = 0
+    finished = []
+
+    def render(page, folder):
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        if page["position"] <= 3:
+            gate.wait(timeout=5)
+        time.sleep(.01 * (4 - page["position"] % 3))
+        with lock:
+            finished.append(page["position"])
+            running -= 1
+        return {**page, "status": "completed"}
+
+    def blocked():
+        started.set()
+        unblock.wait(timeout=10)
+
+    monkeypatch.setattr(service, "_render_fast_page", render)
+    service._pool.submit(blocked)
+    assert started.wait(timeout=2)
+    try:
+        pages = [dict(position=n, status="queued") for n in range(1, 13)]
+        future = service._fast_queue.submit(service._render_fast_pages, "test", pages, tmp_path, lambda: False)
+        assert not future.result(timeout=5)
+        assert peak == 3 and sorted(finished) == list(range(1, 13))
+        assert [row["position"] for row in pages] == list(range(1, 13))
+        assert all(row["status"] == "completed" for row in pages)
+        assert not unblock.is_set()
+
+        finished.clear()
+        cancelled = []
+        def stop(**kwargs):
+            if kwargs.get("extra_status"):
+                cancelled.append(kwargs["extra_status"])
+            return bool(finished)
+
+        second = [dict(position=n, status="queued") for n in range(1, 13)]
+        assert service._render_fast_pages("cancel", second, tmp_path, stop)
+        assert 1 <= len(finished) <= 3
+        assert cancelled == ["cancelled"]
+        assert all(row["status"] in ("completed", "cancelled") for row in second)
+    finally:
+        unblock.set()
+        for pool in (service._pool, service._fast_queue, service._fast_pages):
+            pool.shutdown(wait=True)

@@ -9,7 +9,7 @@ import re
 import shutil
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 from threading import RLock
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -71,6 +71,8 @@ class DigitalHumanService:
         self._active_jobs: Set[str] = set()
         # GPU 1 renders QuickTalk HD serially to avoid VRAM OOM
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="landppt-dh-worker")
+        self._fast_queue = ThreadPoolExecutor(max_workers=1, thread_name_prefix="landppt-2d-job")
+        self._fast_pages = ThreadPoolExecutor(max_workers=3, thread_name_prefix="landppt-2d-page")
 
     # ------------------------------------------------------------------
     # Model Center
@@ -627,7 +629,7 @@ class DigitalHumanService:
                 db.flush()
                 result = job.to_dict()
                 db.commit()
-                self._enqueue_job(job_id)
+                self._enqueue_job(job_id, presenter_mode)
         except Exception:
             # A failed preflight must not leave the author's page copies on disk.
             with SessionLocal() as db:
@@ -665,10 +667,13 @@ class DigitalHumanService:
             job.error_message = None
             job.cancel_requested = False
             job.updated_at = time.time()
-            db.commit()
-            result = job.to_dict()
-
-        self._enqueue_job(job_id)
+            with self._lock:
+                if job_id in self._active_jobs:
+                    db.rollback()
+                    return job.to_dict()
+                db.commit()
+                result = job.to_dict()
+                self._enqueue_job(job_id, job.get_options().get("presenter_mode"))
         return result
 
     def cancel_job(self, user_id: int, job_id: str) -> Dict[str, Any]:
@@ -750,12 +755,18 @@ class DigitalHumanService:
     # Background Worker
     # ------------------------------------------------------------------
 
-    def _enqueue_job(self, job_id: str) -> None:
+    def _enqueue_job(self, job_id: str, presenter_mode: str | None = None) -> None:
         with self._lock:
             if job_id in self._active_jobs:
                 return
             self._active_jobs.add(job_id)
-        self._pool.submit(self._run_job, job_id)
+        pool = self._fast_queue if presenter_mode == "fast_2d" else self._pool
+        try:
+            pool.submit(self._run_job, job_id)
+        except Exception:
+            with self._lock:
+                self._active_jobs.discard(job_id)
+            raise
 
     def preview_page(self, user_id: int, kind: str, project_id: str, slide_id: str) -> bytes:
         media, _ = source_page(user_id, kind, project_id, slide_id)
@@ -783,6 +794,68 @@ class DigitalHumanService:
             if not page["waypoints"]:
                 page["pointer_warning"] = "未匹配到对应文字，本页不显示指针，可手工标点后重新生成。"
         return image
+
+    def _render_fast_page(self, page, folder, user_id, source_type, source_project_id, options, settings):
+        """Each worker owns a page copy and unique file names. Only the coordinator writes job state."""
+        pos = int(page["position"])
+        image = self._prepare_frame(user_id, source_type, source_project_id, page, folder, options)
+        audio = folder / f"audio-{pos:02d}.wav"
+        if not audio.is_file():
+            with AvatarStudioClient() as studio:
+                voice = studio.request("voices/preview", "POST", json={
+                    "voice_id": settings["voice_id"], "text": page["script"],
+                    "speech_rate": settings["speech_rate"], "tts_model_id": settings["tts_model_id"],
+                }).content
+            temporary = audio.with_suffix(".pending.wav")
+            temporary.write_bytes(voice)
+            # Reject broken responses before caching them across retries.
+            from .fast_2d import probe_audio_duration
+            probe_audio_duration(temporary)
+            temporary.replace(audio)
+        duration = compose_fast_2d_page(
+            folder, image, audio, folder / f"page-{pos:02d}.mp4", page["script"],
+            avatar_key=str(options.get("fast_2d_avatar") or "girl"),
+            captions=bool(options.get("subtitles", True)),
+            pointer_enabled=bool(options.get("pointer_enabled", True)),
+            pointer_shape=str(options.get("pointer_shape") or "hand"),
+            pointer_color=str(options.get("pointer_color") or "auto"),
+            pointer_waypoints=page.get("waypoints"),
+        )
+        page.update(status="completed", duration=round(duration, 2), detail=page.get("pointer_warning"))
+        return page
+
+    def _render_fast_pages(self, job_id, pages, folder, sync, *context) -> bool:
+        """Keep at most three pages in flight and stop issuing work when a cancellation arrives."""
+        pending = iter(page for page in pages if page.get("status") != "completed"
+                       or not (folder / f"page-{int(page['position']):02d}.mp4").is_file())
+        active = {}
+        cancelled = sync()
+        while True:
+            while not cancelled and len(active) < 3:
+                page = next(pending, None)
+                if page is None:
+                    break
+                page.update(status="rendering", detail="正在合成配音、讲师与课件画面…")
+                active[self._fast_pages.submit(self._render_fast_page, dict(page), folder, *context)] = page
+            if not active:
+                break
+            cancelled = sync() or cancelled
+            done, _ = wait(active, return_when=FIRST_COMPLETED)
+            for task in done:
+                page = active.pop(task)
+                try:
+                    page.update(task.result())
+                except Exception as exc:
+                    logger.warning("2D page %s failed for job %s (%s)", page["position"], job_id, type(exc).__name__)
+                    page.update(status="failed", detail=exc.message if isinstance(exc, DigitalHumanError)
+                                else "本页合成失败，请检查画面和配音后重试。")
+            cancelled = sync() or cancelled
+        if cancelled:
+            for page in pages:
+                if page["status"] == "queued":
+                    page.update(status="cancelled", detail=None)
+            sync(extra_status="cancelled", error_msg="任务已取消，继续时将复用已完成页面。")
+        return cancelled
 
     def _run_job(self, job_id: str) -> None:
         try:
@@ -824,48 +897,22 @@ class DigitalHumanService:
                     db.commit()
                     return bool(j.cancel_requested)
 
-            with AvatarStudioClient() as studio:
-                for page in pages:
-                    pos = int(page["position"])
-                    seg_path = folder / f"page-{pos:02d}.mp4"
-                    if page.get("status") == "completed" and seg_path.is_file():
-                        continue
-                    if _sync_pages():
-                        _sync_pages(extra_status="cancelled", error_msg="任务已取消")
-                        return
-                    try:
-                        slide_png = self._prepare_frame(user_id, source_type, source_project_id, page, folder, options)
-                        if options.get("presenter_mode") == "fast_2d":
-                            page["status"] = "rendering"
-                            page["detail"] = "正在用 Qwen3/MiMo 合成语音并极速渲染 2D 头像 + 智能小手…"
-                            _sync_pages()
-                            audio_file = folder / f"audio-{pos:02d}.wav"
-                            if not audio_file.is_file():
-                                tts_resp = studio.request(
-                                    "voices/preview",
-                                    "POST",
-                                    json={
-                                        "voice_id": submit_settings["voice_id"],
-                                        "text": page["script"],
-                                        "speech_rate": submit_settings["speech_rate"],
-                                        "tts_model_id": submit_settings["tts_model_id"],
-                                    },
-                                )
-                                audio_file.write_bytes(tts_resp.content)
-                            duration = compose_fast_2d_page(
-                                folder,
-                                slide_png,
-                                audio_file,
-                                seg_path,
-                                page["script"],
-                                avatar_key=str(options.get("fast_2d_avatar") or "girl"),
-                                captions=bool(options.get("subtitles", True)),
-                                pointer_enabled=bool(options.get("pointer_enabled", True)),
-                                pointer_shape=str(options.get("pointer_shape") or "hand"),
-                                pointer_color=str(options.get("pointer_color") or "auto"),
-                                pointer_waypoints=page.get("waypoints"),
-                            )
-                        else:
+            if options.get("presenter_mode") == "fast_2d":
+                if self._render_fast_pages(job_id, pages, folder, _sync_pages, user_id, source_type,
+                                           source_project_id, options, submit_settings):
+                    return
+            else:
+                with AvatarStudioClient() as studio:
+                    for page in pages:
+                        pos = int(page["position"])
+                        seg_path = folder / f"page-{pos:02d}.mp4"
+                        if page.get("status") == "completed" and seg_path.is_file():
+                            continue
+                        if _sync_pages():
+                            _sync_pages(extra_status="cancelled", error_msg="任务已取消")
+                            return
+                        try:
+                            slide_png = self._prepare_frame(user_id, source_type, source_project_id, page, folder, options)
                             raw_presenter = folder / f"presenter-{pos:02d}.mp4"
                             remote_id = page.get("remote_id")
                             remote_title = f"LP-{job_id[:8]}-{pos}-{page.get('attempt', 0)}"
@@ -880,7 +927,7 @@ class DigitalHumanService:
                                 page["remote_id"] = remote_id
 
                             page["status"] = "rendering"
-                            page["detail"] = "正在由 Qwen3/MiMo + QuickTalk HD 生成口播画面…"
+                            page["detail"] = "正在生成讲师口播画面…"
                             _sync_pages()
 
                             deadline = time.monotonic() + 600
@@ -894,8 +941,8 @@ class DigitalHumanService:
                                 if remote.get("status") == "failed":
                                     err_txt = str(remote.get("error") or "")
                                     if "out of memory" in err_txt.lower():
-                                        raise DigitalHumanError(502, "video_model_memory", "数字人服务器 GPU 显存不足")
-                                    raise DigitalHumanError(502, "video_model_failed", f"口播渲染失败：{err_txt[:140]}")
+                                        raise DigitalHumanError(502, "video_model_memory", "真人讲解服务繁忙，请稍后重试。")
+                                    raise DigitalHumanError(502, "video_model_failed", "口播生成未完成，请检查形象和音色后重试。")
                                 if time.monotonic() >= deadline:
                                     raise DigitalHumanError(504, "video_model_timeout", "数字人服务渲染超时，可点击重试继续查询")
                                 time.sleep(2)
@@ -903,7 +950,7 @@ class DigitalHumanService:
                             if not raw_presenter.is_file():
                                 studio.download_video(remote_id, raw_presenter)
 
-                            page["detail"] = "正在用 FFmpeg 合成 1080p 画面、智能指针与字幕…"
+                            page["detail"] = "正在合成课件、指针与字幕…"
                             _sync_pages()
                             duration = compose_page(
                                 folder,
@@ -918,30 +965,38 @@ class DigitalHumanService:
                                 pointer_color=str(options.get("pointer_color") or "auto"),
                                 pointer_waypoints=page.get("waypoints"),
                             )
-                        page["status"] = "completed"
-                        page["duration"] = round(duration, 2)
-                        page["detail"] = page.get("pointer_warning")
-                        _sync_pages()
-                    except Exception as exc:
-                        logger.warning("Digital human page %s failed for job %s: %s", pos, job_id, exc)
-                        page["status"] = "failed"
-                        page["detail"] = str(exc)[:240]
-                        if isinstance(exc, DigitalHumanError) and exc.code in {
-                            "video_model_failed",
-                            "video_model_memory",
-                            "avatar_item_missing",
-                        }:
-                            page["remote_id"] = None
-                        _sync_pages()
+                            page["status"] = "completed"
+                            page["duration"] = round(duration, 2)
+                            page["detail"] = page.get("pointer_warning")
+                            _sync_pages()
+                        except Exception as exc:
+                            logger.warning("Digital human page %s failed for job %s: %s", pos, job_id, exc)
+                            page["status"] = "failed"
+                            page["detail"] = exc.message if isinstance(exc, DigitalHumanError) else "本页合成失败，请稍后重试。"
+                            if isinstance(exc, DigitalHumanError) and exc.code in {
+                                "video_model_failed",
+                                "video_model_memory",
+                                "avatar_item_missing",
+                            }:
+                                page["remote_id"] = None
+                            _sync_pages()
 
+            if _sync_pages():
+                _sync_pages(extra_status="cancelled", error_msg="任务已取消")
+                return
             failures = sum(1 for p in pages if p.get("status") != "completed")
             if failures == 0:
                 segments = [folder / f"page-{int(p['position']):02d}.mp4" for p in pages]
                 final_mp4 = folder / "final.mp4"
+                pending_mp4 = folder / "final.pending.mp4"
                 if len(segments) == 1:
-                    shutil.copy2(segments[0], final_mp4)
+                    shutil.copy2(segments[0], pending_mp4)
                 else:
-                    join_pages(folder, segments, final_mp4)
+                    join_pages(folder, segments, pending_mp4)
+                if _sync_pages():
+                    _sync_pages(extra_status="cancelled", error_msg="任务已取消")
+                    return
+                pending_mp4.replace(final_mp4)
 
                 safe_title = re.sub(r'[\\/:*?"<>|]+', "_", title).strip() or "digital_human"
                 with SessionLocal() as db:
@@ -967,7 +1022,7 @@ class DigitalHumanService:
                 j = db.get(DigitalHumanJob, job_id)
                 if j:
                     j.status = "failed"
-                    j.error_message = str(exc)[:300]
+                    j.error_message = exc.message if isinstance(exc, DigitalHumanError) else "视频任务异常中断，可以重试未完成的页面。"
                     j.updated_at = time.time()
                     db.commit()
         finally:
