@@ -1,4 +1,5 @@
-import { lazy, Suspense, Component, useMemo, type ReactNode } from 'react';
+import { lazy, Suspense, Component, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { App, Result, Button } from 'antd';
 import { AppearanceProvider } from './components/appearance';
@@ -6,6 +7,7 @@ import { NavigationPending, Shell, type ShellData } from './shell';
 import { useSectionNavigation, type SectionLoaders } from './navigation';
 import { CreationDraftProvider } from './components/creation-draft';
 import { EditorStartup } from './components/editor-startup';
+import { AdminShell, isAdminPage } from './pages/admin-shell';
 import '../../src/landppt/web/static/css/shared/design-tokens.css';
 import './scrollbars.css';
 import './styles.css';
@@ -66,6 +68,14 @@ class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean 
 }
 
 const root = document.getElementById('antdRoot');
+function AdminEntry({ page }: { page: string }) {
+  const [host, setHost] = useState<Element | null>(null);
+  useLayoutEffect(() => {
+    setHost(document.querySelector('.app-header .app-account'));
+  }, [page]);
+  return host && createPortal(<Button className="lp-admin-entry" href="/admin">进入管理后台</Button>, host);
+}
+
 function LandPPT({ initial }: { initial: ShellData & Record<string, any> }) {
   const { view, pending } = useSectionNavigation(initial, sectionLoaders);
   const data = view.data as typeof initial;
@@ -77,7 +87,12 @@ function LandPPT({ initial }: { initial: ShellData & Record<string, any> }) {
       {animated ? <div className="ac-route-stage">{content}</div> : content}
     </Suspense></PageBoundary>;
   }, [view]);
-  return <CreationDraftProvider key={`${data.user?.username || 'guest'}:${!!data.user?.is_admin}`}><NavigationPending.Provider value={pending}>{['presentation', 'courseware-studio'].includes(data.page) ? page : <Shell data={data}>{page}</Shell>}</NavigationPending.Provider></CreationDraftProvider>;
+  const workspace = isAdminPage(data.page) ? <AdminShell data={data}>{page}</AdminShell>
+    : ['presentation', 'courseware-studio'].includes(data.page) ? page
+    : <Shell data={data}>{data.user?.is_admin && <AdminEntry page={data.page} />}{page}</Shell>;
+  return <CreationDraftProvider key={`${data.user?.username || 'guest'}:${!!data.user?.is_admin}`}>
+    <NavigationPending.Provider value={pending}>{workspace}</NavigationPending.Provider>
+  </CreationDraftProvider>;
 }
 if (root) {
   const initial = JSON.parse(document.getElementById('antdData')!.textContent!) as ShellData & Record<string, any>;

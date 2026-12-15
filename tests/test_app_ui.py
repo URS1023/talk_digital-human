@@ -189,8 +189,7 @@ def test_mobile_menu_keeps_all_role_links_reachable(ui_page, width, height, role
     assert page.locator("#appMain").bounding_box()["y"] < 140
     from playwright.sync_api import expect
 
-    expect(page.locator(".app-sidebar, .app-nav, .ac-service-dock")).to_have_count(0)
-    expect(page.locator(".cw-back a")).to_have_attribute("href", "/home" if role == "guest" else "/dashboard")
+    expect(page.locator('.app-header .mobile-brand')).to_have_attribute("href", "/dashboard")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     if role == "guest":
         expect(page.locator('.app-header a[href="/auth/login"]')).to_be_visible()
@@ -206,9 +205,14 @@ def test_mobile_menu_keeps_all_role_links_reachable(ui_page, width, height, role
         expect(toggle).to_have_attribute("aria-expanded", "true")
         for path in ("/admin", "/admin/model-center"):
             expect(menu.locator(f'a[href="{path}"]')).to_have_count(int(role == "admin"))
-        for path in ("/auth/profile", "/credits", "/ai-config"):
+        for path in ("/auth/profile", "/credits"):
             expect(menu.locator(f'a[href="{path}"]')).to_be_visible()
-        links = menu.locator("a")
+        settings = menu.locator('a[href="/ai-config"]')
+        if role == "admin":
+            expect(settings).to_be_visible()
+        else:
+            expect(settings).to_be_hidden()
+        links = menu.locator("a:visible")
     for link in links.all():
         link.scroll_into_view_if_needed()
         box = link.bounding_box()

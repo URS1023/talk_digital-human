@@ -53,6 +53,10 @@ class PackageCatalog:
                 else version.manifest.get("description", "")
             ),
             "template_kind": "package",
+            "is_default": (
+                template.user_id is None and version.status == "published"
+                and (template.style_config or {}).get("default_package_version_id") == version.id
+            ),
             "version": version.version,
             "status": version.status,
             "content_hash": version.content_hash,

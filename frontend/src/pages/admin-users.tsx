@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Descriptions, Form, Input, InputNumber, Modal, Result, Select, Space, Tag } from 'antd';
+import { Alert, Button, Checkbox, Descriptions, Form, Input, InputNumber, Modal, Result, Select, Space, Tag } from 'antd';
 import { EditOutlined, KeyOutlined, DollarOutlined, StopOutlined, CheckOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { copyText, formatTime } from '../forms';
@@ -9,6 +9,44 @@ import { AdminCollection, useAdminActions, useAdminList } from '../components/ad
 import { MoreMenu } from '../components/more-menu';
 
 const sortFields = [['created_at', '注册时间'], ['id', 'ID'], ['username', '用户名'], ['email', '邮箱'], ['is_active', '状态'], ['is_admin', '角色'], ['credits_balance', '积分余额'], ['projects_count', '项目数'], ['credits_consumed_total', '累计消耗'], ['last_active_at', '最近活跃']];
+
+function BatchCredits({ rows, refresh, disabled }: { rows: ApiData[]; refresh: () => void; disabled: boolean }) {
+  const [form] = Form.useForm();
+  const [members, setMembers] = useState<ApiData[]>([]);
+  const actions = useAdminActions();
+  const selected: number[] = Form.useWatch('user_ids', form) || [];
+  async function adjust(values: ApiData) {
+    try {
+      const result = await actions.run('/admin/api/operations/credits', 'POST', values);
+      actions.message.success('已调整 ' + result.count + ' 个账户的积分');
+      setMembers([]); refresh();
+    } catch { /* Keep the selection and explanation for a corrected retry. */ }
+  }
+  return <>
+    <Button disabled={disabled || !rows.length} onClick={() => {
+      actions.clearError(); form.resetFields(); setMembers([...rows]);
+    }}>批量调整积分</Button>
+    <Modal title="批量调整积分" open={members.length > 0} onCancel={() => { if (!actions.pending) setMembers([]); }}
+      confirmLoading={actions.pending} onOk={form.submit} modalRender={modalFocus} cancelText="取消"
+      okButtonProps={{ disabled: !selected.length }} okText={'确认调整 ' + selected.length + ' 人'}>
+      {actions.error && <Alert type="error" title={actions.error} />}
+      <Form form={form} layout="vertical" onFinish={adjust} disabled={actions.pending} initialValues={{ user_ids: [] }}>
+        <Checkbox checked={selected.length > 0 && selected.length === members.length}
+          indeterminate={selected.length > 0 && selected.length !== members.length}
+          onChange={event => form.setFieldValue('user_ids', event.target.checked ? members.map(row => row.id) : [])}>全选本页</Checkbox>
+        <Form.Item name="user_ids" label="选择用户" rules={[{ required: true, type: 'array', min: 1 }]}>
+          <Select mode="multiple" allowClear optionFilterProp="label" maxTagCount={5}
+            options={members.map(row => ({ value: row.id, label: row.username + ' · 余额 ' + row.credits_balance }))} />
+        </Form.Item>
+        <Form.Item name="amount" label="每人调整数量" extra="正数增加，负数扣减。任一账户余额不足时，整批取消。"
+          rules={[{ required: true }, { validator: (_, value) => Number.isInteger(value) && value !== 0 ? Promise.resolve() : Promise.reject(new Error('请输入非零整数')) }]}>
+          <InputNumber precision={0} min={-100000000} max={100000000} />
+        </Form.Item>
+        <Form.Item name="description" label="调整原因" rules={[{ required: true, whitespace: true }]}><Input maxLength={450} /></Form.Item>
+      </Form>
+    </Modal>
+  </>;
+}
 
 function Users({ data }: { data: ApiData }) {
   const [filters, setFilters] = useState<ApiData>({ page_size: 20, is_active: '', is_admin: '', search: '', sort_by: 'created_at', sort_dir: 'desc' });
@@ -55,6 +93,7 @@ function Users({ data }: { data: ApiData }) {
       <Select aria-label="状态筛选" value={filters.is_active} onChange={is_active => setFilters(previous => ({ ...previous, is_active }))} options={[{ value: '', label: '全部状态' }, { value: 'true', label: '活跃' }, { value: 'false', label: '已停用' }]} />
       <Select aria-label="角色筛选" value={filters.is_admin} onChange={is_admin => setFilters(previous => ({ ...previous, is_admin }))} options={[{ value: '', label: '全部角色' }, { value: 'true', label: '管理员' }, { value: 'false', label: '用户' }]} />
       <Button id="createUserBtn" type="primary" onClick={create} disabled={actions.pending}>新建用户</Button>
+      {data.creditsEnabled && <BatchCredits rows={state.rows} refresh={state.refresh} disabled={actions.pending || state.loading || !!state.error} />}
     </div>
     <div className="admin-toolbar admin-sortbar"><Select aria-label="排序字段" value={filters.sort_by} onChange={sort_by => setFilters(previous => ({ ...previous, sort_by }))} options={sortFields.filter(([key]) => data.creditsEnabled || key !== 'credits_balance').map(([value, label]) => ({ value, label }))} /><Button onClick={() => setFilters(previous => ({ ...previous, sort_dir: previous.sort_dir === 'desc' ? 'asc' : 'desc' }))}>{filters.sort_dir === 'desc' ? '降序' : '升序'}</Button><Select aria-label="每页数量" value={filters.page_size} options={[20, 50, 100].map(value => ({ value, label: `${value} / 页` }))} onChange={page_size => setFilters(previous => ({ ...previous, page_size }))} /><Button disabled={state.loading} onClick={state.refresh}>刷新</Button></div>
     {actions.error && !editor && !creditUser && <Alert type="error" title={actions.error} className="page-error" />}

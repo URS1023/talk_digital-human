@@ -53,6 +53,7 @@ from ...services.provider_test_utils import (
 from ...services.enhanced_ppt_service import EnhancedPPTService
 from ...services.pdf_to_pptx_converter import get_pdf_to_pptx_converter
 from ...services.pyppeteer_pdf_converter import get_pdf_converter
+from ...services.runtime.admin_operations import router as admin_operations_router
 from ...utils.thread_pool import run_blocking_io, to_thread
 from .support import (
     _apply_no_store_headers,
@@ -65,6 +66,7 @@ from .support import (
 )
 
 router = APIRouter()
+router.include_router(admin_operations_router)
 
 
 async def _get_llm_timeout_seconds_for_user(user_id: Optional[int]) -> int:

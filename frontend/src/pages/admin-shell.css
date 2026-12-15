@@ -1,0 +1,64 @@
+.lp-admin { min-height: 100dvh; background: var(--lp-bg); color: var(--lp-text); }
+.lp-admin-header { min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 10px clamp(14px, 3vw, 42px); background: var(--lp-surface); border-bottom: 1px solid var(--lp-border); }
+.lp-admin-header .lp-admin-brand { margin-right: auto; display: inline-flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700; color: var(--lp-text); white-space: nowrap; }
+.lp-admin-brand .anticon { color: var(--lp-primary); font-size: 24px; }
+.lp-admin-user { max-width: 26vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lp-secondary); }
+.lp-admin-body { display: grid; grid-template-columns: 212px minmax(0, 1fr); max-width: 1700px; margin: 0 auto; }
+.lp-admin-body main { min-width: 0; padding: clamp(16px, 2.5vw, 40px); }
+.lp-admin-body main:focus { outline: none; }
+.lp-admin-links { min-height: calc(100dvh - 65px); padding: 22px 12px; border-right: 1px solid var(--lp-border); background: var(--lp-surface); }
+.lp-admin-links strong { display: block; color: var(--lp-secondary); font-size: 12px; font-weight: 500; padding: 8px 14px; }
+.lp-admin-links > div + div { margin-top: 15px; }
+.lp-admin-links a { display: flex; gap: 12px; align-items: center; min-height: 42px; padding: 8px 14px; margin-block: 2px; color: var(--lp-text); border-radius: 8px; }
+.lp-admin-links a:hover, .lp-admin-links [aria-current] { background: var(--lp-bg); text-decoration: none; }
+.lp-admin-links [aria-current] { font-weight: 650; box-shadow: inset 0 0 0 1px var(--lp-border-strong); }
+.lp-admin-links .anticon { font-size: 17px; }
+.lp-admin-mobile { display: none; }
+.lp-admin-grid { display: grid; gap: 16px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.lp-admin-stack { display: grid; gap: 20px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.lp-admin-stack .page-heading { margin: 0; flex-wrap: wrap; gap: 12px; }
+.lp-admin .lp-admin-stat { min-width: 0; padding: 18px; border: 1px solid var(--lp-border); border-radius: 12px; background: var(--lp-surface); }
+.lp-admin-stat h3 { font-size: 15px; font-weight: 600; margin: 0 0 16px; }
+.lp-admin-stat strong { font-size: 30px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.lp-admin .lp-admin-stat > p, .lp-admin-record p { margin: 8px 0 0; color: var(--lp-secondary); overflow-wrap: anywhere; }
+.lp-admin-record { display: flex; gap: 14px; align-items: center; padding-block: 15px; flex-wrap: wrap; }
+.lp-admin-record + .lp-admin-record { border-top: 1px solid var(--lp-border); }
+.lp-admin-record > div:first-child { flex: 1 1 280px; min-width: 0; overflow-wrap: anywhere; }
+.lp-admin-record audio { display: block; max-width: 100%; margin-top: 10px; }
+.lp-admin-record video, .lp-admin-record img { max-height: 140px; max-width: 100%; border-radius: 8px; }
+.lp-admin-record .ant-space { max-width: 100%; }
+.lp-admin-file { width: 100%; }
+.lp-admin .ant-card-head-wrapper { flex-wrap: wrap; gap: 8px; padding-block: 8px; }
+.lp-admin .ant-card-head-title { white-space: normal; }
+.lp-admin .ant-card-extra { max-width: 100%; }
+@media (max-width: 1120px) {
+  .lp-admin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 800px) {
+  .lp-admin-body { display: block; }
+  .lp-admin-links, .lp-admin-user { display: none; }
+  .lp-admin-mobile { display: block; padding: 16px 16px 0; }
+  .lp-admin-mobile .ant-select { width: 100%; }
+  .lp-admin-header { gap: 6px; }
+  .lp-admin-header .lp-admin-brand { font-size: 16px; gap: 6px; }
+  .lp-admin .lp-admin-stat { padding: 14px; }
+  .lp-admin-grid { gap: 10px; }
+  .lp-admin .ant-card-body { padding: 14px; }
+}
+@media (max-width: 370px) {
+  .lp-admin-header .lp-admin-brand .anticon { display: none; }
+  .lp-admin-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.lp-admin-entry { white-space: nowrap; }
+@media (max-width: 1050px) { .app-header .lp-admin-entry { display: none; } }
+/* Keep the account switcher reachable when the top-level entry moves into the menu. */
+@media (max-width: 900px) {
+  .app-header .cw-guest-actions a.ant-btn { min-height: 44px; }
+}
+@media (max-width: 380px) {
+  .app-header .app-account.ant-space { gap: 3px !important; }
+  .app-header .app-account .ant-space-item:has(> :is(.ac-header-pills, .app-settings):only-child) { display: none; }
+  .app-header .app-account .ant-btn { padding-inline: 7px; }
+  .app-header .app-account .ant-btn:not(a) { min-width: 40px; width: 40px; }
+  .app-header .cw-guest-actions a.ant-btn { padding-inline: 9px; }
+}

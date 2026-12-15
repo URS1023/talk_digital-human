@@ -56,7 +56,7 @@ function ProviderManagement({ data }: { data: ApiData }) {
   const disabled = pending || loading;
   return <AdminPage title="AI提供商管理" description="维护服务资料、接入地址与前台展示顺序" credits={data.creditsEnabled}>
     <Card size="small" title="提供商目录" extra={<Space wrap><Button disabled={disabled} onClick={load}>刷新</Button><Button type="primary" disabled={disabled} icon={<PlusOutlined aria-hidden />} onClick={() => edit('new')}>添加提供商</Button></Space>}>
-      <p className="subtle">拖动卡片或使用上下移动调整顺序，也可编辑排序值。每位用户独立配置自己的 API Key。</p>
+      <p className="subtle">拖动卡片或使用上下移动调整顺序，也可编辑排序值。服务密钥和角色路由请在系统配置中统一管理。</p>
       {error && <Alert className="page-error" type="error" title={error} action={<Button onClick={load}>重试</Button>} />}
       {!loading && !providers.length && <Empty description="暂无 AI 提供商" />}
       <div className="managed-provider-admin-list" aria-busy={disabled}>{providers.map((provider, index) => <article key={provider.id} className="managed-provider-admin-row" draggable={!disabled} onDragStart={event => { drag.current = provider.id; event.dataTransfer.setData('text/plain', provider.id); }} onDragEnd={() => { drag.current = null; }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (drag.current) reorder(drag.current, provider.id); drag.current = null; }}>

@@ -148,7 +148,10 @@ export default function CreateComposer({ data }: { data: ApiData }) {
       const published = result.packages.filter(item => item.status === 'published');
       setPackages(published);
       const current = form.getFieldValue('package_version_id');
-      if (current && !published.some(item => String(item.id) === current)) form.setFieldValue('package_version_id', '');
+      if (!current || !published.some(item => String(item.id) === String(current))) {
+        const preferred = published.find(item => item.is_default);
+        form.setFieldValue('package_version_id', preferred ? String(preferred.id) : '');
+      }
     }).catch(reason => { if (!controller.signal.aborted) setPackageError(reason.message); })
       .finally(() => { if (!controller.signal.aborted) setPackageLoading(false); });
     return () => controller.abort();

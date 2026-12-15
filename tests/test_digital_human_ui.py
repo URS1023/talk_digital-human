@@ -150,7 +150,9 @@ def test_distinct_presenter_pages_only_load_their_own_data(workspace, module, ro
     load("pages/digital_human/index.html", path=route_path + "?source=landppt&project=lesson%2B1&job=t1",
          module_page=module, module_title=heading, user=dict(username="current", is_admin=module == "model-center"))
     expect(page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
-    expect(page.locator(".app-sidebar")).to_have_count(1)
+    expect(page.locator(".app-sidebar")).to_have_count(int(module != "model-center"))
+    if module == "model-center":
+        expect(page.get_by_role("link", name="返回创作空间")).to_have_attribute("href", "/dashboard")
     expect(page.locator(".ant-tabs-nav, .dh-video-layout")).to_have_count(0)
     assert requested == expected
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
