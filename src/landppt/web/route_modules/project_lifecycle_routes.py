@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any, Dict, List
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -52,14 +53,63 @@ SCENARIOS = [
 ]
 
 
+CREATION_PAGES = {
+    "topic": "从主题创建",
+    "document": "导入文档",
+    "image2k": "创建视觉课件",
+    "pptx": "导入已有 PPTX",
+}
+LEGACY_CREATION_PAGES = {
+    "vector": "/create/topic",
+    "document": "/create/document",
+    "image2k": "/create/image2k",
+    "textbook": "/eduslide",
+    "video": "/create/pptx",
+}
+
+
 @router.get("/scenarios", response_class=HTMLResponse)
 @router.get("/create", response_class=HTMLResponse)
 async def web_scenarios(
     request: Request,
+    user: User = Depends(get_current_user_required),
+):
+    """Keep old bookmarks and their selected project, task or scenario intact."""
+    query = request.query_params
+    mode = query.get("mode")
+    target = LEGACY_CREATION_PAGES.get(mode)
+    if mode == "video" and any(query.get(key) for key in ("job", "project", "source")):
+        target = "/video-studio"
+    if not target and (request.url.path == "/scenarios" or "scenario" in query):
+        target = "/create/topic"
+    if target:
+        params = [(k, v) for k, v in query.multi_items() if k != "mode"]
+        if mode == "image2k" and query.get("project"):
+            target = "/courseware/artwork/" + quote(query["project"], safe="")
+            params = [(k, v) for k, v in params if k != "project"]
+        return RedirectResponse(target + ("?" + urlencode(params) if params else ""), status_code=307)
+    return templates.TemplateResponse(
+        "pages/project/scenarios.html", {"request": request, "creation_mode": "choose"}
+    )
+
+
+@router.get("/create/{creation_mode}", response_class=HTMLResponse)
+async def web_create_task(
+    request: Request,
+    creation_mode: str,
     scenario: str = "general",
     user: User = Depends(get_current_user_required),
 ):
-    """一步式 PPT 创建页面（主题、需求与全部生成参数合并在同一个输入区）。"""
+    if creation_mode not in CREATION_PAGES:
+        raise HTTPException(status_code=404, detail="没有找到该创建方式")
+    context = {
+        "request": request,
+        "creation_mode": creation_mode,
+        "creation_title": CREATION_PAGES[creation_mode],
+    }
+    if creation_mode not in {"topic", "document"}:
+        return templates.TemplateResponse("pages/project/scenarios.html", context)
+
     valid_ids = {item["id"] for item in SCENARIOS}
     # Seed the unattended controls from the user's saved settings; otherwise the
     # settings page's defaults would never reach the primary creation path.
@@ -87,7 +137,7 @@ async def web_scenarios(
     return templates.TemplateResponse(
         "pages/project/scenarios.html",
         {
-            "request": request,
+            **context,
             "scenarios": SCENARIOS,
             "selected_scenario": scenario if scenario in valid_ids else "general",
             "unattended_defaults": unattended_defaults,

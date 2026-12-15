@@ -1,0 +1,60 @@
+.creation-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-block: 24px;
+}
+
+.creation-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 26px 24px;
+  border: 1px solid var(--ac-border-lavender);
+  border-radius: 20px;
+  background: var(--ac-bg-surface-glass);
+  color: var(--ac-ink-secondary);
+  box-shadow: var(--ac-shadow-soft);
+  text-decoration: none;
+  transition: border-color 160ms ease, background 160ms ease;
+}
+.creation-option:hover, .creation-option:focus-visible {
+  background: var(--ac-bg-surface);
+  border-color: var(--ac-border-focus);
+}
+.creation-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border-radius: 15px;
+  font-size: 24px;
+  color: var(--ac-primary);
+  background: var(--ac-primary-soft);
+}
+.creation-option:nth-child(2) .creation-icon { background: var(--ac-pastel-cream); color: #a86511; }
+.creation-option:nth-child(3) .creation-icon { background: var(--ac-pastel-violet); color: #7945bd; }
+.creation-option:nth-child(4) .creation-icon { background: #def5ed; color: #13715f; }
+.creation-option:nth-child(5) .creation-icon { background: #ffe8de; color: #b84f23; }
+.creation-option strong { display: block; margin-bottom: 4px; font-size: 17px; color: var(--ac-ink-heading); }
+.creation-option strong + span { line-height: 1.6; font-size: 14px; color: var(--ac-ink-secondary); }
+.create-main:has(.creation-primary-source) { display: flex; flex-direction: column; }
+.creation-primary-source { order: -1; }
+.creation-image-form { display: grid; gap: 18px; }
+.creation-image-form .ant-select { min-width: 126px; }
+.creation-image-form .ant-select-selector { max-width: 100%; }
+.creation-image-form label { display: grid; gap: 6px; }
+.creation-image-form .ac-ai-prompt-box input,
+.creation-image-form .ac-ai-prompt-box textarea { min-width: 0; }
+.creation-image-form .ac-wizard-param-bar { margin-top: 0; }
+.creation-image-form .creation-fields { display: flex; flex-wrap: wrap; gap: 18px; align-items: end; }
+
+@media (max-width: 760px) {
+  .creation-options { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .creation-option { gap: 12px; padding: 18px 14px; border-radius: 16px; }
+  .creation-icon { width: 40px; height: 40px; font-size: 20px; }
+  .ac-wizard-wrap .ac-wizard-panel { padding: 14px; }
+  .creation-image-form .creation-fields { gap: 12px; }
+  .creation-image-form .ant-select { min-width: 114px; }
+}

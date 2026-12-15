@@ -3,7 +3,7 @@ import type { ApiData } from './api';
 type InitialRead = { identity: string; controller: AbortController; response: Promise<Response> };
 let initialRead: InitialRead | undefined;
 const identity = (data: ApiData) => JSON.stringify([data.user?.username || '', !!data.user?.is_admin]);
-const read = (signal: AbortSignal) => fetch('/create', { credentials: 'same-origin', cache: 'no-store', signal, headers: { Accept: 'text/html' } });
+const read = (signal: AbortSignal) => fetch('/create/topic', { credentials: 'same-origin', cache: 'no-store', signal, headers: { Accept: 'text/html' } });
 
 // Start the dashboard's required settings read alongside its JS, then hand it
 // to the first composer. This is a single-use response, never a page-data cache.

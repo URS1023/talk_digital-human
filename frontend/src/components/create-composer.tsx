@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Alert, Button, Card, Checkbox, Divider, Empty, Flex, Form, Input, InputNumber, Modal, Segmented, Select, Space, Spin, Tabs, Tag, Tooltip, Typography, Upload, theme } from 'antd';
+import { Alert, Button, Card, Checkbox, Divider, Empty, Flex, Form, Input, InputNumber, Modal, Segmented, Select, Space, Spin, Tag, Tooltip, Typography, Upload, theme } from 'antd';
 import { ArrowRightOutlined, DownOutlined, FontSizeOutlined, InboxOutlined, InfoCircleOutlined, LinkOutlined, MessageOutlined, PaperClipOutlined, ReloadOutlined, SlidersOutlined } from '@ant-design/icons';
 import { errorText, request, type ApiData } from '../api';
 import { useCreationDraft } from './creation-draft';
@@ -249,12 +249,16 @@ function ComposerForm({ data, compact }: { data: ApiData; compact: boolean }) {
         <div className="create-main">
           {assistant && <Card size="small" title="AI 对话填写" extra={chatToggle}>{assistant}</Card>}
           <Card size="small" title={assistant ? '需求草稿' : '演示内容'} extra={!assistant && chatToggle}>{topicField}{requirementsField}</Card>
-          {!isVideo && <Card size="small" title="参考资料（选填）" extra={<span className="subtle">{sourceSummary}</span>}>
-            <Tabs activeKey={sourceTab} onChange={chooseSource} items={[
-              { key: 'manual', label: '主题与需求', children: <p className="subtle create-manual-help">根据上方主题和需求生成内容，也可添加文件或网页链接作为参考。</p> },
-              { key: 'file', label: '文件资料', children: fileSource },
-              { key: 'url', label: '网页链接', children: urlSource },
-            ]} />
+          {!isVideo && <Card size="small" className={data.creationMode === 'document' ? 'creation-primary-source' : ''}
+            title={data.creationMode === 'document' ? '导入资料' : '参考资料（选填）'} extra={<span className="subtle">{sourceSummary}</span>}>
+            <Space wrap style={{ marginBottom: 12 }}>
+              <Select aria-label="添加资料" value={sourceTab} disabled={pending} onChange={chooseSource} style={{ width: 160 }}
+                options={[{ value: 'manual', label: '仅用主题和需求', disabled: source !== 'manual' },
+                  { value: 'file', label: '文件资料' }, { value: 'url', label: '网页链接' }]} />
+              {sourceTab === 'manual' && <span className="subtle">可选用文件或网页作为参考。</span>}
+            </Space>
+            {sourceTab === 'file' && fileSource}
+            {sourceTab === 'url' && urlSource}
             {sourceExtras}
           </Card>}
         </div>

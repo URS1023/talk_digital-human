@@ -143,7 +143,8 @@ def api(page):
 def creation(page, load, **kwargs):
     load(
         "pages/project/scenarios.html",
-        path="/create",
+        path="/create/topic",
+        creation_mode="topic",
         scenarios=SCENARIOS,
         selected_scenario="technology",
         template_options=[
@@ -152,7 +153,7 @@ def creation(page, load, **kwargs):
         ],
         **kwargs,
     )
-    page.get_by_role("heading", name="创建 PPT", exact=True).wait_for()
+    page.get_by_role("heading", name="从主题创建", exact=True).wait_for()
 
 
 def research(page, load):
@@ -162,7 +163,7 @@ def research(page, load):
 
 
 def tab(page, name):
-    page.get_by_role("tab", name=re.compile(re.escape(name) + r"$")).click()
+    select(page, "添加资料", name)
 
 
 @pytest.mark.parametrize("width,height", SIZES)
@@ -733,7 +734,7 @@ def test_creation_width_matches_dashboard_workspace(ui_page, width, height):
     page.get_by_role("heading", name="首页", exact=True).wait_for()
     dashboard = page.locator(".page-heading").bounding_box()
     load("pages/project/scenarios.html", path="/scenarios", scenarios=SCENARIOS)
-    page.get_by_role("heading", name="创建 PPT", exact=True).wait_for()
+    page.get_by_role("heading", name="从主题创建", exact=True).wait_for()
     creation_bounds = page.locator(
         ".create-project-page > .page-heading"
     ).bounding_box()

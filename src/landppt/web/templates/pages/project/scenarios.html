@@ -1,7 +1,8 @@
 {% extends "antd_base.html" %}
-{% block title %}创建 PPT · 云智课件{% endblock %}
+{% block title %}{{ creation_title | default('创建课件') }} · 云智课件{% endblock %}
 {% block page_data %}
 "page": "create-project",
+"creationMode": {{ (creation_mode | default('topic')) | tojson }},
 "scenarios": {{ (scenarios | default([])) | tojson }},
 "selectedScenario": {{ (selected_scenario | default('general')) | tojson }},
 "templateOptions": {{ (template_options | default([])) | tojson }},
