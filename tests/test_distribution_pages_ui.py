@@ -167,3 +167,54 @@ def test_unsaved_style_prevents_navigation_and_does_not_enable_either_channel(di
     assert len(writes) == 1 and writes[0][0] == "/api/distribution/policy/landppt/converted"
     assert writes[0][1]["pointer_enabled"] is False
     assert not any(key.startswith("share_") for key in writes[0][1])
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1:8000", "localhost:8000", "[::1]:8000", "192.168.1.55:8000"])
+def test_loopback_and_lan_offer_both_channel_addresses_and_manual_copy(distribution, host):
+    page, visit, targets, writes = distribution
+    targets[0]["policy"].update(share_ppt_enabled=True, share_ppt_url="/s/ppt/one",
+                                share_video_enabled=True, share_video_url="/s/video/two")
+    page.add_init_script("""Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: async text => { throw Error('clipboard unavailable'); }
+    } })""")
+    visit("?kind=landppt&id=ordinary")
+    origin = "http://" + host
+    page.goto(origin + "/distribution?kind=landppt&id=ordinary", wait_until="networkidle")
+    local = not host.startswith("192.")
+    expect(page.get_by_text("当前地址仅本机可用", exact=True)).to_have_count(1 if local else 0)
+    for label, path in [("互动讲解", "/s/ppt/one"), ("讲解视频", "/s/video/two")]:
+        section = page.get_by_role("region", name=label)
+        field = section.get_by_label("分享地址")
+        expect(field).to_have_value(origin + path)
+        expect(section.get_by_role("link", name="仅本机预览" if local else "打开链接")).to_have_attribute("href", path)
+        section.get_by_role("button", name="复制链接").click()
+        expect(field).to_be_focused()
+        assert field.evaluate("el => el.selectionStart === 0 && el.selectionEnd === el.value.length")
+    assert not writes
+
+
+def test_retracting_one_channel_removes_only_its_address(distribution):
+    page, visit, targets, writes = distribution
+    targets[0]["policy"].update(share_ppt_enabled=True, share_ppt_url="/s/ppt/one",
+                                share_video_enabled=True, share_video_url="/s/video/two")
+    visit("?kind=landppt&id=ordinary")
+    ppt = page.get_by_role("region", name="互动讲解")
+    video = page.get_by_role("region", name="讲解视频")
+    ppt.get_by_role("button", name="撤回", exact=True).click()
+    page.locator(".ant-modal-confirm .ant-btn-primary").click()
+    expect(ppt.get_by_label("分享地址")).to_have_count(0)
+    expect(ppt.get_by_role("button", name="复制链接")).to_have_count(0)
+    expect(video.get_by_label("分享地址")).to_have_value("http://ui.test/s/video/two")
+    assert writes == [("/api/distribution/policy/landppt/ordinary", {"share_ppt_enabled": False})]
+
+
+def test_bad_address_keeps_revoke_controls_but_cannot_be_copied(distribution):
+    page, visit, targets, writes = distribution
+    targets[0]["policy"].update(share_ppt_enabled=True, share_ppt_url="http://[bad",
+                                share_video_enabled=True, share_video_url=None)
+    visit("?kind=landppt&id=ordinary")
+    expect(page.get_by_text("分享地址不可用，请刷新页面后重试。")).to_be_visible()
+    expect(page.get_by_text("暂时无法读取分享地址，请刷新页面或更换链接。")).to_be_visible()
+    expect(page.get_by_role("button", name="复制链接")).to_have_count(0)
+    expect(page.get_by_role("button", name="撤回", exact=True)).to_have_count(2)
+    assert not writes

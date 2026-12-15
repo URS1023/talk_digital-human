@@ -14,12 +14,19 @@ const settings = (p: Policy): Settings => ({
   watermark_spacing: p.watermark_spacing, watermark_size: p.watermark_size,
   pointer_enabled: p.pointer_enabled, pointer_shape: p.pointer_shape,
 });
-const local = /^(localhost[.]?|127(?:[.]\d{1,3}){3}|0[.]0[.]0[.]0|\[::1\]|\[::\])$/i.test(location.hostname);
+const local = /^(?:([a-z0-9-]+[.])*localhost[.]?|127(?:[.]\d{1,3}){3}|0[.]0[.]0[.]0|\[::1\]|\[::\])$/i.test(location.hostname);
 
 function LinkActions({ url }: { url: string }) {
   const { message } = App.useApp();
   const field = useRef<HTMLInputElement>(null);
-  const full = new URL(url, location.origin).href;
+  let full: string;
+  try {
+    const address = new URL(url, location.origin);
+    if (address.origin !== location.origin || !['http:', 'https:'].includes(address.protocol)) throw new Error();
+    full = address.href;
+  } catch {
+    return <Alert type="warning" title="分享地址不可用，请刷新页面后重试。" />;
+  }
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(full);
