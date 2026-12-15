@@ -307,23 +307,28 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
     return first ? [first, ...recent.filter((job: DHJobItem) => job.id !== focusedJobId)] : recent;
   }, [focusedJobId]);
 
+  const refreshId = useRef(0);
   const refreshAll = useCallback(async () => {
+    const generation = ++refreshId.current;
+    const current = () => generation === refreshId.current;
     setLoading(true);
+    // A slow or unavailable presenter must not block local scripts, the picker or existing videos.
+    const catalogue = request('/api/digital-human/sources').then(result => {
+      if (current()) setSources({ landppt: result.landppt || [], banana: result.banana || [] });
+    }).catch(() => { if (current()) message.error('课件列表加载失败，请刷新重试。'); });
+    const history = fetchJobs().then(result => {
+      if (current()) setJobs(result);
+    }).catch(() => { if (current()) message.error('视频记录加载失败，请刷新重试。'); });
     try {
-      const [modelsRes, srcRes, jobsRes] = await Promise.all([
-        request('/api/digital-human/models'),
-        request('/api/digital-human/sources'),
-        fetchJobs(),
-      ]);
+      const modelsRes = await request('/api/digital-human/models');
+      if (!current()) return;
       setModelsInfo(modelsRes as DHModelsPayload);
-      setSources({ landppt: srcRes.landppt || [], banana: srcRes.banana || [] });
-      setJobs(jobsRes);
-
       if (modelsRes.online) {
         const [avRes, voRes] = await Promise.all([
           request('/api/digital-human/avatars'),
           request('/api/digital-human/voices'),
         ]);
+        if (!current()) return;
         const nextAvatars: DHAvatarItem[] = avRes.items || [];
         const nextVoices: DHVoiceItem[] = voRes.items || [];
         setAvatars(nextAvatars);
@@ -343,14 +348,19 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
         });
       }
     } catch (err) {
-      message.error((err as Error).message || '加载数字人服务失败');
+      if (current()) {
+        setModelsInfo({ online: false, service_url: '', models: [] });
+        message.error((err as Error).message || '加载数字人服务失败');
+      }
     } finally {
-      setLoading(false);
+      await Promise.all([catalogue, history]);
+      if (current()) setLoading(false);
     }
   }, [message, fetchJobs]);
 
   useEffect(() => {
     void refreshAll();
+    return () => { ++refreshId.current; };
   }, [refreshAll]);
 
   // Auto-poll active digital human jobs
@@ -699,7 +709,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
 
   const handleSubmitVideoJob = async () => {
     if (!chosenVoiceId || (presenterMode === 'realtime_dh' && !chosenAvatarId)) {
-      message.warning(presenterMode === 'fast_2d' ? '请先选择配语音色' : '请先选择数字人形象和音色');
+      message.warning(presenterMode === 'fast_2d' ? '请先选择配音音色' : '请先选择数字人形象和音色');
       return;
     }
     const picked = draftPages.filter(p => p.selected);
@@ -780,7 +790,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
   const customVoices = voices.filter(voice => voice.owned);
   const editorUrl = pickedProjectId && sourceMode !== 'custom'
     ? (sourceMode === 'banana' ? `/banana-slides?project=${encodeURIComponent(pickedProjectId)}`
-      : `/projects/${encodeURIComponent(pickedProjectId)}/edit`) : '';
+      : `/projects/${encodeURIComponent(pickedProjectId)}/edit?workspace=studio`) : '';
   const mimoModel = modelsInfo?.models.find(m => m.provider === MIMO_PROVIDER);
   const allAvatarsSelected = avatars.length > 0 && selectedAvatarIds.length === avatars.length;
   const someAvatarsSelected = selectedAvatarIds.length > 0 && selectedAvatarIds.length < avatars.length;

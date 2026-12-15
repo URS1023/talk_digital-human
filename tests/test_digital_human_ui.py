@@ -1,0 +1,120 @@
+"""Exercise the real studio interface without sending any speech or image to a provider."""
+
+from io import BytesIO
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from PIL import Image
+from playwright.sync_api import expect
+
+from test_app_ui import browser, ui_page  # noqa: F401
+from test_courseware_workspace_ui import workspace  # noqa: F401
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_review_write_back_and_submit_one_slide(workspace, width):
+    page, load = workspace
+    page.set_viewport_size({"width": width, "height": 900})
+    errors, edits, submissions = [], [], []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    base = "/api/digital-human/"
+    deck = dict(title="课堂实验", version=3, slides=[
+        dict(slide_id="open", slide_index=0, script="开场原稿", title="封面"),
+        dict(slide_id="stage", slide_index=1, script="实验原稿", title="实验演示"),
+    ])
+    frame = BytesIO()
+    Image.new("RGB", (1280, 720), "#143063").save(frame, "PNG")
+
+    def studio(route):
+        req = route.request
+        path = urlsplit(req.url).path.removeprefix(base)
+        if path == "models":
+            route.fulfill(json={"online": True, "models": []})
+        elif path == "avatars":
+            route.fulfill(json={"items": [dict(id="avatar-a", name="小季", media_type="image", owned=True)]})
+        elif path == "voices":
+            route.fulfill(json={"items": [dict(id="voice-a", name="文静", tts_provider="voice", owned=True)]})
+        elif path == "sources":
+            route.fulfill(json={"landppt": [dict(id="one", source_type="landppt", title=deck["title"],
+                                                 updated_at=7, slide_count=2)]})
+        elif path == "sources/landppt/one/slides":
+            route.fulfill(json=deck)
+        elif path == "sources/landppt/one/frame":
+            assert parse_qs(urlsplit(req.url).query)["slide_id"] == ["stage"]
+            route.fulfill(body=frame.getvalue(), content_type="image/png")
+        elif path == "jobs" and req.method == "POST":
+            submissions.append(req.post_data_json)
+            route.fulfill(status=422, json={"detail": "已截获测试输入"})
+        else:
+            route.fulfill(json={"jobs": []})
+
+    def revise(route):
+        edits.append(route.request.post_data_json)
+        route.fulfill(json={"version": 4, "slide_id": "stage"})
+
+    page.route("**/api/digital-human/**", studio)
+    page.route("**/api/courseware/projects/one/slides/stage", revise)
+    load("pages/digital_human/index.html", path="/digital-human?tab=video&source=landppt&project=one",
+         user=dict(username="creator", is_admin=False))
+    expect(page.get_by_role("tab", name="模型中心")).to_have_count(0)
+    expect(page.get_by_role("link", name="返回课件编辑")).to_have_attribute(
+        "href", "/projects/one/edit?workspace=studio")
+    rows = page.locator(".dh-slide-script-row")
+    expect(rows).to_have_count(2)
+    expect(rows.nth(1).locator("textarea")).to_have_value("实验原稿")
+    rows.nth(0).get_by_role("checkbox").uncheck()
+    rows.nth(1).get_by_role("button", name="查看画面", exact=False).click()
+    panel = page.get_by_role("dialog")
+    panel.get_by_role("textbox", name="本页讲稿").fill("第二页实际讲稿")
+    target = panel.locator(".dh-pointer-hit")
+    expect(target).to_be_enabled()
+    target.scroll_into_view_if_needed()
+    rect = target.bounding_box()
+    target.click(position={"x": rect["width"] * .4, "y": rect["height"] * .7})
+    expect(panel.get_by_text("已标 1 处")).to_be_visible()
+    panel.get_by_role("button", name="同时保存到原课件").click()
+    expect(panel).to_have_count(0)
+    assert edits[0]["version"] == 3 and edits[0]["script"] == "第二页实际讲稿"
+    mark = edits[0]["pointer_waypoints"][0]
+    assert mark["x"] == pytest.approx(.4, abs=.01) and mark["y"] == pytest.approx(.7, abs=.01)
+    page.get_by_role("button", name="生成数字人讲解视频").click()
+    expect(page.get_by_text("已截获测试输入")).to_be_visible()
+    assert submissions[0]["version"] == 4 and submissions[0]["source_project_id"] == "one"
+    assert submissions[0]["pages"] == [
+        dict(slide_id="stage", slide_index=1, script="第二页实际讲稿", title="实验演示", waypoints=[mark])
+    ]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    assert not errors
+
+def test_older_job_deep_link_loads_selected_pages_and_rejects_missing_sources(workspace):
+    page, load = workspace
+    job = dict(id="old", source_type="landppt", source_project_id="one", title="历史任务", status="partial",
+               avatar_id="a", voice_id="v", options={"source_version": 3, "presenter_mode": "fast_2d"},
+               finished=0, total=1, created_at=8, pages=[dict(position=1, slide_index=4, slide_id="stable",
+                   script="仅使用这页改稿", title="第五页", status="failed")])
+
+    def api(route):
+        path = urlsplit(route.request.url).path.removeprefix("/api/digital-human/")
+        if path == "jobs/old":
+            route.fulfill(json={"job": job})
+        elif path == "sources/landppt/one/slides":
+            route.fulfill(status=404, json={"detail": "该课件不存在或你没有访问权限"})
+        elif path == "sources":
+            route.fulfill(json={"landppt": [dict(id="one", source_type="landppt", title="资料",
+                                                 updated_at=7, slide_count=5)]})
+        else:
+            route.fulfill(json={"online": False, "models": [], "jobs": []})
+
+    page.route("**/api/digital-human/**", api)
+    load("pages/digital_human/index.html", path="/digital-human?tab=video&job=old",
+         user=dict(username="creator", is_admin=False))
+    expect(page.locator(".dh-current-job")).to_contain_text("历史任务")
+    expect(page.locator(".dh-slide-script-row")).to_have_count(1)
+    expect(page.locator(".dh-slide-script-row textarea")).to_have_value("仅使用这页改稿")
+    expect(page.locator(".dh-slide-script-row")).to_contain_text("第 5 页")
+    page.reload(wait_until="networkidle")
+    expect(page.locator(".dh-slide-script-row textarea")).to_have_value("仅使用这页改稿")
+    page.get_by_role("button", name="载入当前课件").click()
+    expect(page.get_by_text("该课件不存在或你没有访问权限")).to_be_visible()
+    expect(page.locator(".dh-slide-script-row")).to_have_count(0)
+    expect(page.get_by_role("button", name="生成 2D 讲解视频")).to_be_disabled()
