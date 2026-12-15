@@ -83,7 +83,8 @@
 
             if (!response.ok) {
                 this.status = 'failed';
-                const detail = await response.text().catch(() => '');
+                const data = await response.json().catch(() => ({}));
+                const detail = typeof data.detail === 'string' ? data.detail : '';
                 throw new Error(detail || `请求失败：HTTP ${response.status}`);
             }
             if (!response.body || typeof response.body.getReader !== 'function') {

@@ -52,7 +52,6 @@ def test_quick_controls_and_ai_states_fit_and_keep_contrast(
     page.locator("#quickAiEditToggleBtn").click()
     popup = page.get_by_role("dialog", name="AI雕琢", exact=True)
     expect(popup).to_be_visible()
-    page.evaluate("() => setQuickAiVisionEnabledState(true,{persist:false})")
     if scene == "loading":
         page.evaluate(
             "() => {setQuickAiSendingState(true);setQuickAiStatus('AI 正在调整所选元素…')}"
@@ -72,9 +71,7 @@ def test_quick_controls_and_ai_states_fit_and_keep_contrast(
     assert rect["y"] >= 0 and rect["y"] + rect["height"] <= height + 1
     assert popup.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
-    vision = page.locator("#quickAiVisionToggleBtn")
-    vision.hover()
-    assert_primary_action(vision)
+    expect(page.locator("#quickAiVisionToggleBtn")).to_have_count(0)
     if scene != "loading":
         apply = popup.get_by_role("button", name="应用", exact=True)
         apply.hover()
@@ -201,7 +198,8 @@ def test_ai_enter_request_failure_keeps_draft_and_supports_retry(ui_page, monkey
         request["mode"] == "element"
         and request["slideIndex"] == 1
         and request["userRequest"] == "简化选中的标题"
-        and request["visionEnabled"] is False
+        and request["visionEnabled"] is True
+        and request["slideScreenshot"].startswith("data:image/jpeg;base64,")
         for request in requests
     )
     assert page.evaluate("quickReverts") == 2

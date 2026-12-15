@@ -1,0 +1,302 @@
+"""Authenticated, isolated editor sessions and two-lane deck edits without providers."""
+import asyncio
+import base64
+import io
+from types import SimpleNamespace
+
+import httpx
+import pytest
+import pytest_asyncio
+from fastapi import FastAPI
+from PIL import Image
+from sqlalchemy import select
+
+from test_editor_document_service import documents  # noqa: F401
+from landppt.auth.middleware import get_current_user_required
+from landppt.database.models import Project, ProjectVersion, SlideData, SpeechScript
+from landppt.services.slide.edit_agent import references
+from landppt.services.slide.edit_agent.html_safety import compute_slide_html_hash
+from landppt.services.slide.edit_agent.sessions import ChatMessage, ChatSession
+from landppt.web.route_modules import slide_edit_agent_routes as routes
+
+BASE = "/api/ai/slide-edit-agent"
+URL = BASE + "/document-test"
+
+
+def screenshot():
+    file = io.BytesIO()
+    Image.new("RGB", (64, 36), "teal").save(file, "PNG")
+    return "data:image/png;base64," + base64.b64encode(file.getvalue()).decode()
+
+
+@pytest_asyncio.fixture
+async def editor(documents, monkeypatch):
+    factory, original = documents
+    monkeypatch.setattr(routes, "AsyncSessionLocal", factory)
+    app = FastAPI()
+    app.include_router(routes.router)
+    user = SimpleNamespace(id=7, is_admin=True)
+    app.dependency_overrides[get_current_user_required] = lambda: user
+    state = SimpleNamespace(factory=factory, original=original, user=user, calls=[], charged=[],
+                            fail=set(), blocked=None, active=0, peak=0, allow=True, inspect=False)
+
+    async def provider(role):
+        assert role == "vision_analysis"
+        return None, {"provider": "offline-test"}
+
+    async def enough(*args, **kwargs):
+        return state.allow, 1, 10
+
+    async def charge(*args, **kwargs):
+        state.charged.append(args)
+        return True, "ok"
+
+    class Fake:
+        async def run_agent(self, request, ppt, event_callback=None, **kwargs):
+            state.calls.append(request)
+            state.active += 1
+            state.peak = max(state.peak, state.active)
+            try:
+                if state.blocked is not None:
+                    await state.blocked.wait()
+                if request.slideIndex in state.fail:
+                    raise RuntimeError("private provider diagnostics")
+                if event_callback:
+                    await event_callback({"type": "thinking", "text": "private trace"})
+                    await event_callback({"type": "tool_started", "tool": "set_text", "toolInput": {"secret": 1}})
+                    await event_callback({"type": "run_finished", "status": "completed", "iterationsUsed": 1,
+                                          "summary": '已完成 ' + chr(96)*3 + 'json {"x": 1}' + chr(96)*3})
+                    return
+                proposal = SimpleNamespace(html_content=f"<html><body><h1>第{request.slideIndex}页</h1></body></html>",
+                    base_hash=compute_slide_html_hash(request.slideContent), changed=True,
+                    validation=SimpleNamespace(valid=True))
+                return SimpleNamespace(status="completed", iterations_used=1, proposal=proposal,
+                                       summary="标题与正文重叠" if state.inspect else "已更新标题")
+            finally:
+                state.active -= 1
+
+    monkeypatch.setattr(routes, "check_credits_for_operation", enough)
+    monkeypatch.setattr(routes, "consume_credits_for_operation", charge)
+    monkeypatch.setattr(routes, "SlideEditAgentService", Fake)
+    monkeypatch.setattr(routes, "get_ppt_service_for_user", lambda uid: SimpleNamespace(get_role_provider_async=provider))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
+        state.client = client
+        yield state
+
+
+async def chat(editor, scope="slide", index=0):
+    result = await editor.client.post(URL + "/sessions", json={"scope": scope, "index": index})
+    assert result.status_code == 200, result.text
+    return result.json()["active"]
+
+
+async def context(editor, session):
+    result = await editor.client.get(URL + "/deck", params={"session_id": session})
+    assert result.status_code == 200, result.text
+    return result.json()
+
+
+async def batch(editor, session, action="edit", indices=None):
+    result = await editor.client.post(URL + "/batches", json={"action": action, "instruction": "调整文案",
+        "session_id": session, "indices": indices or [], "revision": (await context(editor, session))["revision"]})
+    assert result.status_code == 200, result.text
+    return result.json()
+
+
+async def run(editor, job, i, source=None):
+    if source is None:
+        async with editor.factory() as db:
+            source = await db.scalar(select(SlideData.html_content).where(SlideData.slide_index == i))
+    return await editor.client.post(f"{URL}/batches/{job['id']}/pages/{i}",
+        json={"screenshot": screenshot(), "html_content": source, "layout": ["overflow"]})
+
+
+@pytest.mark.asyncio
+async def test_history_reopen_memory_invalidation_and_isolation(editor, monkeypatch):
+    session = await chat(editor)
+    seen = []
+
+    async def resolve(url):
+        seen.append(url)
+        return screenshot()
+
+    monkeypatch.setattr(references, "resolve_local_image_data_url", resolve)
+    local = "http://127.0.0.1:8000/api/image/view/example"
+    body = {"sessionId": session, "projectId": "document-test", "slideIndex": 1, "slideContent": "unchanged canvas",
+            "slideScreenshot": screenshot(), "userRequest": "用参考资料调整标题",
+            "images": [{"name": "示意图", "url": local}], "references": [{"name": "notes.txt", "text": "正文"}]}
+    for _ in range(2):
+        response = await editor.client.post(BASE + "/stream", json=body)
+        assert response.status_code == 200, response.text
+        assert "private trace" not in response.text and "toolInput" not in response.text and "json {" not in response.text
+    first, second = editor.calls
+    assert not first._memory_hit and second._memory_hit
+    assert second.chatHistory[-1]["content"] == "已完成" and len(second.chatHistory) == 2
+    assert second.images[0]["url"] == screenshot() and seen == [local, local]
+    assert second.projectInfo["reference_documents"][0]["text"] == "正文"
+    async with editor.factory() as db:
+        row = await db.scalar(select(SlideData).where(SlideData.slide_index == 0))
+        row.html_content = "external update"
+        await db.commit()
+    body["slideContent"] = "external update"
+    assert (await editor.client.post(BASE + "/stream", json=body)).status_code == 200
+    assert not editor.calls[-1]._memory_hit
+    new = await chat(editor)
+    assert new != session
+    listing = (await editor.client.get(URL + "/sessions")).json()
+    assert listing["active"] == new and not listing["messages"] and len(listing["sessions"]) == 2
+    old = (await editor.client.get(URL + "/sessions", params={"session_id": session})).json()
+    assert len(old["messages"]) == 6 and old["messages"][0]["attachments"] == ["示意图", "notes.txt"]
+    assert "data:image" not in str(old) and "private trace" not in str(old)
+    assert (await editor.client.get(URL + "/sessions", params={"session_id": session, "index": 1})).status_code == 404
+    assert (await editor.client.post(BASE + "/stream", json={**body, "slideIndex": 2})).status_code == 409
+    editor.user.id = 8
+    assert (await editor.client.get(URL + "/sessions")).status_code == 404
+    assert (await editor.client.post(BASE + "/stream", json=body)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_document_extraction_and_invalid_local_references(editor, monkeypatch):
+    from docx import Document
+    from pptx import Presentation
+
+    doc = Document()
+    doc.add_paragraph("第一段中文")
+    ppt = Presentation()
+    slide = ppt.slides.add_slide(ppt.slide_layouts[0])
+    slide.shapes.title.text = "第一段中文"
+    for suffix, obj in [("docx", doc), ("pptx", ppt), ("md", None), ("txt", None)]:
+        data = io.BytesIO()
+        if obj:
+            obj.save(data)
+        else:
+            data.write("第一段中文".encode())
+        result = await editor.client.post(BASE + "/references", files={"file": ("notes." + suffix, data.getvalue())})
+        assert result.status_code == 200 and "第一段中文" in result.json()["text"]
+    for name, data in [("a.txt", b"   "), ("a.mp4", b"video"), ("a.docx", b"broken")]:
+        assert (await editor.client.post(BASE + "/references", files={"file": (name, data)})).status_code == 422
+    session = await chat(editor)
+    body = {"sessionId": session, "projectId": "document-test", "slideIndex": 1,
+            "slideContent": "unchanged canvas", "userRequest": "看图"}
+    assert (await editor.client.post(BASE + "/stream", json=body)).status_code == 422
+    for url in ("http://127.0.0.1:8000/path", "data:image/png;base64,NOTIMAGE"):
+        response = await editor.client.post(BASE + "/stream", json={**body, "slideScreenshot": screenshot(),
+                                                                   "images": [{"url": url}]})
+        assert response.status_code == 422
+    assert not editor.calls
+
+
+@pytest.mark.asyncio
+async def test_batch_real_snapshot_retry_rollback_and_no_external_overwrite(editor):
+    session = await chat(editor, "all")
+    job = await batch(editor, session)
+    assert len(job["pages"]) == 2 and job["snapshot"]
+    async with editor.factory() as db:
+        saved = await db.get(ProjectVersion, job["snapshot"])
+        assert saved.data["slides_data"][1]["html_content"] == "second canvas"
+    editor.fail.add(2)
+    results = await asyncio.gather(*(run(editor, job, i) for i in (0, 1)))
+    assert [r.json()["status"] for r in results] == ["done", "failed"]
+    assert "private provider" not in str(results[1].json())
+    editor.fail.clear()
+    assert (await run(editor, job, 1)).json()["changed"] is True
+    assert (await run(editor, job, 0)).status_code == 409
+    assert len(editor.charged) == 2
+    path = f"{URL}/batches/{job['id']}/rollback"
+    editor.user.id = 9
+    assert (await editor.client.post(path)).status_code == 404
+    editor.user.id = 7
+    assert (await editor.client.post(path)).json()["restored"] == 2
+    assert (await editor.client.post(path)).status_code == 409
+    async with editor.factory() as db:
+        rows = list(await db.scalars(select(SlideData).order_by(SlideData.slide_index)))
+        assert [row.html_content for row in rows] == ["unchanged canvas", "second canvas"]
+        assert not rows[0].is_user_edited
+        assert (await db.scalar(select(Project))).slides_data[0]["custom"] == "keep"
+    job = await batch(editor, session)
+    await run(editor, job, 0)
+    async with editor.factory() as db:
+        (await db.scalar(select(SlideData).where(SlideData.slide_index == 0))).html_content = "manual"
+        await db.commit()
+    assert (await editor.client.post(f"{URL}/batches/{job['id']}/rollback")).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_all_pages_no_ten_page_cap_two_lanes_and_read_only_inspection(editor):
+    async with editor.factory() as db:
+        for i in range(2, 13):
+            db.add(SlideData(project_id="document-test", slide_index=i, slide_id=f"s{i}", title="页",
+                             content_type="content", html_content="<p>内容</p>"))
+        await db.commit()
+    session = await chat(editor, "all")
+    job = await batch(editor, session, "review")
+    assert len(job["pages"]) == 13 and not job["snapshot"]
+    editor.blocked = asyncio.Event()
+    editor.inspect = True
+    tasks = [asyncio.create_task(run(editor, job, i)) for i in (0, 1)]
+    try:
+        async with asyncio.timeout(10):
+            while editor.active != 2:
+                await asyncio.sleep(.01)
+        assert (await run(editor, job, 2)).status_code == 429
+    finally:
+        editor.blocked.set()
+        outcome = await asyncio.gather(*tasks)
+    assert editor.peak == 2
+    assert all("内容溢出画布或容器" in r.json()["issues"] and "标题与正文重叠" in r.json()["issues"]
+               for r in outcome)
+    async with editor.factory() as db:
+        assert (await db.scalar(select(SlideData).where(SlideData.slide_index == 0))).html_content == "unchanged canvas"
+    selected = await chat(editor, "selected")
+    small = await batch(editor, selected, "edit", [1])
+    assert [p["index"] for p in small["pages"]] == [1]
+    assert (await run(editor, small, 0)).status_code == 404
+    editor.allow = False
+    response = await run(editor, small, 1)
+    assert response.json()["status"] == "failed" and "积分" in response.json()["message"]
+
+
+@pytest.mark.asyncio
+async def test_deck_structure_keeps_page_identity_outline_scripts_and_owner(editor):
+    single = await chat(editor)
+    session = await chat(editor, "all")
+
+    async def change(op, source, **options):
+        return await editor.client.post(URL + "/structure", json={"session_id": session,
+            "instruction": "更新结构", "operation": op, "source": source,
+            "revision": (await context(editor, session))["revision"], **options})
+
+    inserted = (await change("insert", 0, title="<b>安全标题</b>")).json()
+    assert "&lt;b&gt;" in inserted["pages"][0]["html_content"]
+    assert inserted["pages"][1]["slide_id"] == "stable-cover"
+    moved = (await change("move", 1, target=2)).json()
+    assert moved["outline"]["slides"][2]["content_points"] == ["原始要点"]
+    after = (await change("delete", 0)).json()
+    assert [item["page_number"] for item in after["pages"]] == [1, 2]
+    assert after["pages"][1]["custom"] == "keep"
+    assert (await editor.client.get(URL + "/sessions", params={"index": 1})).json()["active"] == single
+    async with editor.factory() as db:
+        assert (await db.scalar(select(SpeechScript))).slide_index == 1
+        assert (await db.scalar(select(Project))).slides_html is None
+        assert len((await db.scalars(select(ChatMessage).where(ChatMessage.session_id == session))).all()) == 6
+    assert (await change("move", 1, target=9)).status_code == 422
+    await change("delete", 0)
+    assert (await change("delete", 0)).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_memory_hit_does_not_offer_or_repeat_read_slide_for_unchanged_page(monkeypatch):
+    from landppt.services.slide.edit_agent import SlideEditAgentContext, SlideEditAgentRun, ToolProtocol
+    from landppt.services.slide.edit_agent.schema import SlideEditAgentRequest
+    request = SlideEditAgentRequest(projectId="same", slideIndex=1, slideContent="<h1>标题</h1>", userRequest="增加说明")
+    request._memory_hit = True
+    run = SlideEditAgentRun(SlideEditAgentContext.from_request(request), SimpleNamespace())
+    adapter = run._build_adapter(ToolProtocol.NATIVE)
+    assert "read_slide" not in [item["function"]["name"] for item in adapter._tools]
+    async def unexpected(*args):
+        pytest.fail("unchanged page must use the previous context")
+    monkeypatch.setattr(run.toolbox, "aexecute", unexpected)
+    result = await run._run_tool(adapter, SimpleNamespace(name="read_slide", arguments={}, id="read"), 1)
+    assert result["reused"] and "标题" in result["data"]["html"]
+    request._memory_hit = False
+    assert "read_slide" in [item["function"]["name"] for item in run._build_adapter(ToolProtocol.NATIVE)._tools]

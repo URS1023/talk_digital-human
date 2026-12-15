@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { App, Button, Drawer, Dropdown, Input, Tooltip } from 'antd';
-import { BulbOutlined, CheckOutlined, CloseOutlined, DeleteOutlined, DownOutlined, EyeOutlined, FileSearchOutlined, FormOutlined, LoadingOutlined, RightOutlined, StopOutlined, WarningOutlined } from '@ant-design/icons';
+import { useEffect, useRef, useState } from 'react';
+import { App, Button, Drawer, Dropdown, Input, Select, Segmented, Tooltip } from 'antd';
+import { CheckOutlined, CloseOutlined, DeleteOutlined, DownOutlined, EyeOutlined, FileSearchOutlined, FormOutlined, LoadingOutlined, PaperClipOutlined, PlusOutlined, RightOutlined, StopOutlined, WarningOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { modalFocus } from './modal-focus';
 import { AgentContextControl, readAgentContextSettings } from './agent-context';
@@ -16,34 +16,9 @@ const EXAMPLES = [
   { text: '把所选页的正文精简成面向管理层的版本', edit: true },
 ];
 const MAX_PAGES = 10;
-// "thought" is the provider's reasoning; "message" is text the model wrote between tool calls.
-type Thought = { type: 'thought' | 'message'; text: string; page?: number; live?: boolean };
-const isThought = (step: unknown): step is Thought => !!step && typeof step === 'object' && ['thought', 'message'].includes((step as Thought).type) && typeof (step as Thought).text === 'string';
-const thoughtSegments = (text: string) => text.split(/(?<=[。！？!?；;])|(?<=\.)\s+|\n+/).map(part => part.replace(/^[#>*\-\s]+/, '').trim()).filter(Boolean);
-
-/**
- * Collapsed reasoning as a single scrolling line: the current sentence grows in place and
- * the track slides up when the next one starts. A thought that arrives whole while the
- * task runs is played through quickly; finished history just shows its last sentence.
- */
-function ThoughtTicker({ text, live, animate }: { text: string; live: boolean; animate: boolean }) {
-  const segments = useMemo(() => thoughtSegments(text), [text]);
-  const last = Math.max(0, segments.length - 1);
-  const [index, setIndex] = useState(() => animate ? Math.max(0, last - 5) : last);
-  useEffect(() => {
-    if (live || !animate) { setIndex(last); return; }
-    const timer = setInterval(() => setIndex(value => { if (value >= last) { clearInterval(timer); return last; } return value + 1; }), 450);
-    return () => clearInterval(timer);
-  }, [last, live, animate]);
-  const track = useRef<HTMLSpanElement>(null);
-  // Show the newest words only once the growing sentence no longer fits.
-  useLayoutEffect(() => {
-    const line = track.current?.children[last] as HTMLElement | undefined;
-    if (line) line.classList.toggle('is-overflow', live && line.scrollWidth > line.clientWidth + 1);
-  }, [text, live, last]);
-  return <span className="pa-ticker" style={{ '--ticker-index': Math.min(index, last) } as CSSProperties}>
-    <span className="pa-ticker-track" ref={track}>{segments.map((segment, i) => <span key={i} className={`pa-ticker-line${live && i === last ? ' is-live' : ''}`}>{segment}</span>)}</span>
-  </span>;
+function readableAgentText(value: unknown) {
+  return typeof value === 'string' ? value.replace(/\x60{3}[\s\S]*?(?:\x60{3}|$)/g, '')
+    .replace(/<[a-z][^>]*>[\s\S]*/ig, '').replace(/(?:^|\s)[{\[]\s*(?:[{\[]|["']|\w+\s*:)[\s\S]*/g, '').trim() : '';
 }
 const same = (a: number[], b: number[]) => a.length === b.length && a.every((value, index) => value === b[index]);
 
@@ -60,18 +35,15 @@ export function ProjectAgentPanel({ projectId, active: visible, selection, curre
   const [detached, setDetached] = useState<string | null>(() => { try { return localStorage.getItem(clearedKey); } catch { return null; } });
   const [scope, setScope] = useState<ApiData | null>(null);
   const [loading, setLoading] = useState(false), [pending, setPending] = useState(false), [refresh, setRefresh] = useState(0);
-  const [stepsOpen, setStepsOpen] = useState(false), [diffOpen, setDiffOpen] = useState<number | null>(null), [pickerOpen, setPickerOpen] = useState(false), [previewAt, setPreviewAt] = useState<number | null>(null), [openThoughts, setOpenThoughts] = useState<Set<number>>(() => new Set());
+  const [stepsOpen, setStepsOpen] = useState(false), [diffOpen, setDiffOpen] = useState<number | null>(null), [pickerOpen, setPickerOpen] = useState(false), [previewAt, setPreviewAt] = useState<number | null>(null);
   const scopeRevision = useRef(''), locked = useRef(false), mounted = useRef(true), followed = useRef<number[] | null>(null);
   const log = useRef<HTMLDivElement>(null);
-  // Thoughts first seen while streaming should not replay when they finish.
-  const streamedThoughts = useRef(new Set<string>());
   const endpoint = `/api/projects/${encodeURIComponent(projectId)}/agent`;
   const running = !!task && LIVE.includes(task.status);
   const shown = task && task.task_id !== detached ? task : null;
   const result = shown?.result || {};
   const changes: ApiData[] = Array.isArray(result.pages) ? result.pages : [];
-  const trace: (string | Thought)[] = Array.isArray(result.steps) ? result.steps.filter((step: unknown) => typeof step === 'string' || isThought(step)) : [];
-  const steps = trace.filter((step): step is string => typeof step === 'string');
+  const steps: string[] = Array.isArray(result.steps) ? result.steps.map(readableAgentText).filter(Boolean) : [];
   const pageCount = scope?.pages?.length || 0;
   const busy = running || pending || loading;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -110,7 +82,7 @@ export function ProjectAgentPanel({ projectId, active: visible, selection, curre
     locked.current = true; setPending(true); setError('');
     try {
       const value = await request(endpoint, 'POST', { instruction: instruction.trim(), indices, project_revision: scope.revision, previous_task_id: shown?.task_id || undefined, context_window: readAgentContextSettings().window, compact_threshold: readAgentContextSettings().threshold });
-      if (mounted.current) { setTask({ task_id: value.task_id, status: 'pending', instruction: instruction.trim(), result: {} }); setInstruction(''); setDiffOpen(null); setOpenThoughts(new Set()); setRefresh(value => value + 1); }
+      if (mounted.current) { setTask({ task_id: value.task_id, status: 'pending', instruction: instruction.trim(), result: {} }); setInstruction(''); setDiffOpen(null); setRefresh(value => value + 1); }
     } catch (reason) { if (mounted.current) setError((reason as Error).message); }
     finally { locked.current = false; if (mounted.current) setPending(false); }
   }
@@ -127,7 +99,7 @@ export function ProjectAgentPanel({ projectId, active: visible, selection, curre
     const clear = () => {
       setDetached(task.task_id);
       try { localStorage.setItem(clearedKey, task.task_id); } catch { /* storage unavailable */ }
-      setOpenThoughts(new Set()); setDiffOpen(null); setPreviewAt(null); setError('');
+      setDiffOpen(null); setPreviewAt(null); setError('');
     };
     if (changes.length && !result.applied && task.status === 'completed') {
       modal.confirm({ title: '清空会话历史？', content: `还有 ${changes.length} 页修改预览未应用，清空后将无法再应用。下一次请求不会带上之前的对话。`, okText: '清空', okButtonProps: { danger: true }, cancelText: '取消', modalRender: modalFocus, onOk: clear });
@@ -185,34 +157,16 @@ export function ProjectAgentPanel({ projectId, active: visible, selection, curre
       {shown && task && <>
         <div className="pa-user">{task.instruction}</div>
         <div className={`pa-run is-${state}`}>
-          <button type="button" className="pa-status" aria-expanded={stepsOpen} disabled={!trace.length} onClick={() => setStepsOpen(value => !value)}>
+          <button type="button" className="pa-status" aria-expanded={stepsOpen} disabled={!steps.length} onClick={() => setStepsOpen(value => !value)}>
             {state === 'running' ? <LoadingOutlined aria-hidden /> : state === 'done' ? <CheckOutlined aria-hidden /> : <WarningOutlined aria-hidden />}
             <span className="pa-status-text">{statusText}</span>
             {!running && steps.length > 0 && <span className="pa-count">{steps.length} 步</span>}
-            {trace.length > 0 && (stepsOpen ? <DownOutlined className="pa-caret" aria-hidden /> : <RightOutlined className="pa-caret" aria-hidden />)}
+            {steps.length > 0 && (stepsOpen ? <DownOutlined className="pa-caret" aria-hidden /> : <RightOutlined className="pa-caret" aria-hidden />)}
           </button>
-          {stepsOpen && <ol className="pa-steps">{trace.map((step, index) => {
-            if (typeof step === 'string') return <li key={index} className={running && index === trace.length - 1 ? 'is-running' : ''}>{step}</li>;
-            if (step.type === 'message') return <li key={index} className="pa-message">
-              {step.page !== undefined && <span className="pa-thought-page">第 {step.page + 1} 页</span>}{step.text}
-            </li>;
-            const open = openThoughts.has(index);
-            return <li key={index} className={`pa-thought${open ? ' is-open' : ''}`}>
-              <button type="button" aria-expanded={open} onClick={() => setOpenThoughts(previous => { const next = new Set(previous); if (open) next.delete(index); else next.add(index); return next; })}>
-                <BulbOutlined aria-hidden /><span className="pa-thought-label">思考</span>
-                {step.page !== undefined && <span className="pa-thought-page">第 {step.page + 1} 页</span>}
-                {(() => {
-                  const key = `${task.task_id}:${index}`;
-                  if (step.live) streamedThoughts.current.add(key);
-                  return <ThoughtTicker text={step.text} live={!!step.live} animate={running && !step.live && !streamedThoughts.current.has(key)} />;
-                })()}
-                {open ? <DownOutlined className="pa-caret" aria-hidden /> : <RightOutlined className="pa-caret" aria-hidden />}
-              </button>
-              {open && <p>{step.text}</p>}
-            </li>;
-          })}</ol>}
+          {stepsOpen && <ol className="pa-steps">{steps.map((step, index) =>
+            <li key={index} className={running && index === steps.length - 1 ? 'is-running' : ''}>{step}</li>)}</ol>}
           {task.error && <p className="pa-error">{result.error || task.error}</p>}
-          {result.summary && <p className="pa-summary">{result.summary}</p>}
+          {result.summary && <p className="pa-summary">{readableAgentText(result.summary) || "本次处理已完成"}</p>}
           {!!changes.length && <ul className="pa-changes">{changes.map(page => {
             const open = diffOpen === page.slide_index;
             return <li key={page.slide_index}>
@@ -223,7 +177,7 @@ export function ProjectAgentPanel({ projectId, active: visible, selection, curre
                 </button>
                 <Tooltip title="预览修改前后"><button type="button" className="pa-change-preview" aria-label={`预览${pageLabel(page.slide_index)}`} onClick={() => setPreviewAt(page.slide_index)}><EyeOutlined aria-hidden /></button></Tooltip>
               </div>
-              {open && <>{page.summary && <p>{page.summary}</p>}<pre>{page.diff || '页面画面已修改'}</pre></>}
+              {open && <p>{readableAgentText(page.summary) || '页面画面已修改，可预览前后效果'}</p>}
             </li>;
           })}</ul>}
           <div className="pa-actions">
@@ -289,4 +243,66 @@ export function ProjectAgent({ projectId, disabled = false }: { projectId: strin
       <ProjectAgentPanel projectId={projectId} active={open} />
     </Drawer>
   </>;
+}
+
+export type EditorScope = 'slide' | 'selected' | 'all';
+
+type ChatSnapshot = {
+  active?: string;
+  sessions: { id: string; title: string }[];
+  queued: number;
+  pending: boolean;
+  references: { name: string; truncated?: boolean }[];
+};
+
+type ChatBridge = {
+  show: (scope: EditorScope, index: number, selection: number[]) => void;
+  switchSession: (id?: string) => void;
+  attach: (files: File[]) => void;
+  detach: (index: number) => void;
+  review: () => void;
+};
+
+export function EditorAgentControls({ scope, onScope, current, count, selection, titles }: {
+  scope: EditorScope; onScope: (scope: EditorScope) => void; current: number; count: number;
+  selection?: number[]; titles: string[];
+}) {
+  const [snapshot, setSnapshot] = useState<ChatSnapshot>({ sessions: [], queued: 0, pending: false, references: [] });
+  const [picked, setPicked] = useState<number[]>([]);
+  const input = useRef<HTMLInputElement>(null);
+  const bridge = () => (window as unknown as { landpptEditorChat?: ChatBridge }).landpptEditorChat;
+  const selectedKey = (selection || []).join(',');
+  useEffect(() => {
+    const receive = (e: Event) => setSnapshot((e as CustomEvent<ChatSnapshot>).detail);
+    window.addEventListener('landppt:editor-conversation', receive);
+    return () => window.removeEventListener('landppt:editor-conversation', receive);
+  }, []);
+  useEffect(() => {
+    setPicked((selection || []).filter(i => i >= 0 && i < count));
+  }, [selectedKey, count]);
+  useEffect(() => {
+    const sync = () => bridge()?.show(scope, current, picked);
+    sync();
+    window.addEventListener('landppt:editor-chat-ready', sync);
+    return () => window.removeEventListener('landppt:editor-chat-ready', sync);
+  }, [scope, current, picked, count]);
+  return <div className="editor-chat-controls">
+    <Segmented block className="workspace-assistant-scope" aria-label="AI 助手作用范围" value={scope} onChange={onScope}
+      options={[{ value: 'slide', label: '当前页', disabled: !count }, { value: 'selected', label: '已选多页', disabled: !count }, { value: 'all', label: '全部页面', disabled: !count }]} />
+    {scope === 'selected' && <Select mode="multiple" aria-label="选择要编辑的页面" maxTagCount="responsive" placeholder="选择要编辑的页面"
+      value={picked} onChange={setPicked} options={Array.from({ length: count }, (_, i) => ({ value: i, label: `第 ${i + 1} 页 ${titles[i] || ''}` }))} />}
+    <div className="editor-chat-session">
+      <Select size="small" aria-label="历史会话" placeholder="历史会话" value={snapshot.active || undefined}
+        options={snapshot.sessions.map(row => ({ label: row.title, value: row.id }))} onChange={id => bridge()?.switchSession(id)} />
+      <Button size="small" type="text" icon={<PlusOutlined />} disabled={!count} onClick={() => bridge()?.switchSession()}>新建会话</Button>
+    </div>
+    <div className="editor-chat-attachments">
+      <Tooltip title="支持 TXT、Markdown、PDF、DOCX 和 PPTX，每份不超过 8 MB"><Button type="text" size="small" icon={<PaperClipOutlined />} onClick={() => input.current?.click()}>参考资料</Button></Tooltip>
+      <input hidden type="file" ref={input} aria-label="选择参考资料" multiple accept=".txt,.md,.docx,.pptx,.pdf" onChange={e => { bridge()?.attach(Array.from(e.target.files || [])); e.target.value = ''; }} />
+      {scope !== 'slide' && <Button size="small" disabled={!count || (scope === 'selected' && !picked.length)} onClick={() => bridge()?.review()}>{scope === 'all' ? '全页体检' : '检查所选页'}</Button>}
+      {scope === 'slide' && <span>本页 · {current + 1}</span>}
+      <span role="status">{snapshot.pending ? '提取正文中' : snapshot.queued ? `排队中 ${snapshot.queued}` : ''}</span>
+    </div>
+    {snapshot.references.map((ref, i) => <Button className="editor-reference" size="small" type="dashed" key={i} onClick={() => bridge()?.detach(i)} aria-label={`移除资料 ${ref.name}`}>{ref.name}{ref.truncated ? '（已截取）' : ''} ×</Button>)}
+  </div>;
 }

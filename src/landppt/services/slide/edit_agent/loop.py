@@ -232,10 +232,13 @@ class SlideEditAgentRun:
         )
         chat = self._chat_fn()
         if protocol is ToolProtocol.NATIVE:
+            schemas = SlideEditToolbox.native_schemas(self.image_generator is not None)
+            if self.context.request._memory_hit:
+                schemas = [tool for tool in schemas if tool["function"]["name"] != "read_slide"]
             return NativeToolProtocolAdapter(
                 chat,
                 messages,
-                SlideEditToolbox.native_schemas(self.image_generator is not None),
+                schemas,
                 self.context_manager,
             )
         return TextToolProtocolAdapter(chat, messages, self.context_manager)
@@ -277,6 +280,12 @@ class SlideEditAgentRun:
     async def _run_tool(
         self, adapter: ProtocolAdapter, call: ToolCall, iteration: int
     ) -> Dict[str, Any]:
+        if call.name == "read_slide" and self.context.request._memory_hit and not self.draft.revision:
+            # A text-protocol provider can still ask for an unchanged page.
+            # Reuse the existing draft, keeping the same live element refs.
+            return {"ok": True, "tool": "read_slide", "reused": True,
+                    "data": {"revision": 0, "html": self.draft.html[:40000],
+                             "html_truncated": len(self.draft.html) > 40000}}
         await self.emitter.emit(
             events.TOOL_STARTED,
             iteration=iteration,

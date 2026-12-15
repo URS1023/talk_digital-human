@@ -35,7 +35,7 @@ function waitForCaptureLoad(frame) {
     });
 }
 
-async function withSlideCaptureFrame(index, capture) {
+async function withSlideCaptureFrame(index, capture, fixedSource) {
     const mainFrame = document.getElementById('slideFrame');
     const continuousFrame = document.querySelector(`.continuous-slide[data-slide-index="${index}"] iframe`);
     // A frame hidden after it was shown keeps its old innerWidth/innerHeight,
@@ -45,10 +45,10 @@ async function withSlideCaptureFrame(index, capture) {
     let frame = rendered(continuousFrame) ? continuousFrame : mainFrame;
     let temporary = false;
     try {
-        if (!rendered(frame)) {
+        if (fixedSource || !rendered(frame)) {
             // The hidden main iframe may still contain the previously selected
             // page until its scheduled preview update runs.
-            const source = slidesData[index]?.html_content;
+            const source = fixedSource || slidesData[index]?.html_content;
             const html = source ? prepareHtmlForPreview(source) : mainFrame?.getAttribute('srcdoc');
             if (!html) throw new Error('当前页尚未就绪，请稍后重试');
             frame = document.createElement('iframe');
@@ -73,11 +73,46 @@ async function withSlideCaptureFrame(index, capture) {
             await Promise.race([Promise.allSettled(ready), new Promise(resolve => { timer = setTimeout(resolve, 1500); })]);
         } finally { clearTimeout(timer); }
         const renderer = await loadHtml2Canvas(frame.contentWindow);
-        if (currentSlideIndex !== index || doc !== frame.contentDocument) throw new Error('页面已切换，请重新尝试截图');
+        if ((!fixedSource && currentSlideIndex !== index) || doc !== frame.contentDocument) throw new Error('页面已切换，请重新尝试截图');
         const result = await capture(renderer, doc);
-        if (currentSlideIndex !== index || doc !== frame.contentDocument) throw new Error('页面已切换，请重新尝试截图');
+        if ((!fixedSource && currentSlideIndex !== index) || doc !== frame.contentDocument) throw new Error('页面已切换，请重新尝试截图');
         return result;
     } finally {
         if (temporary) frame?.remove();
     }
+}
+
+
+// Measure the same rendered document sent to the vision model. Look only at
+// visible text blocks so decorative backgrounds and nested cards do not collide.
+function inspectRenderedPage(doc) {
+    const issues = new Set();
+    const blocks = [...doc.querySelectorAll('h1,h2,h3,h4,p,li,td,svg text,[data-role="title"],div,span')]
+        .filter(el => [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()))
+        .map(el => ({ el, rect: el.getBoundingClientRect(), css: doc.defaultView.getComputedStyle(el) }))
+        .filter(({rect, css}) => rect.width && rect.height && css.visibility !== 'hidden' && Number(css.opacity) > 0)
+        .slice(0, 180);
+    for (const [index, {el, rect: r, css}] of blocks.entries()) {
+        if (r.right > 1284 || r.bottom > 724 || r.x < -4 || r.y < -4 ||
+            (css.overflow === 'hidden' && (el.scrollHeight > el.clientHeight + 3 || el.scrollWidth > el.clientWidth + 3))) issues.add('overflow');
+        for (const {el: other, rect: o} of blocks.slice(index + 1)) {
+            if (el.contains(other) || other.contains(el)) continue;
+            const overlap = Math.max(0, Math.min(r.right, o.right) - Math.max(r.left, o.left))
+                * Math.max(0, Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top));
+            if (overlap > .28 * Math.min(r.width * r.height, o.width * o.height)) issues.add('overlap');
+        }
+    }
+    if (blocks.length >= 3 && !doc.querySelector('img,svg,video,canvas')) {
+        const ys = blocks.flatMap(({rect}) => [rect.top, rect.bottom]);
+        if (Math.max(...ys) - Math.min(...ys) < 175) issues.add('whitespace');
+    }
+    const cards = [...doc.querySelectorAll('.card,[class*="-card"],article')].slice(0, 40);
+    for (const el of cards) {
+        const sibling = el.nextElementSibling;
+        if (!cards.includes(sibling)) continue;
+        const a = el.getBoundingClientRect(), b = sibling.getBoundingClientRect();
+        if (a.right <= b.left && Math.abs(a.top - b.top) > 6 && Math.abs(a.top - b.top) < 38 &&
+            Math.abs(a.width - b.width) < 8 && Math.abs(a.height - b.height) < 8) issues.add('alignment');
+    }
+    return [...issues];
 }

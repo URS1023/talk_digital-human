@@ -10,13 +10,14 @@ import json
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 
 from ...auth.middleware import get_current_user_required
+from ...database.database import AsyncSessionLocal
 from ...database.models import User
 from ...services.db_project_manager import DatabaseProjectManager
-from ...services.slide.edit_agent import events as agent_events
+from ...services.slide.edit_agent import deck, events as agent_events
 from ...services.slide.slide_edit_agent_service import (
     SlideEditAgentApplyRequest,
     SlideEditAgentCancelRequest,
@@ -28,6 +29,10 @@ from ...services.slide.slide_edit_agent_service import (
     validate_slide_html,
 )
 from ...services.slide.edit_agent.schema import new_run_id
+from ...services.slide.edit_agent.references import MAX_REFERENCE_BYTES, extract_document, prepare_attachments
+from ...services.slide.edit_agent.sessions import (
+    ChatScope, Scope, complete_turn, conversation, prepare_turn, readable_summary,
+)
 from .support import (
     check_credits_for_operation,
     consume_credits_for_operation,
@@ -95,11 +100,53 @@ async def _charge_completed_agent_run(
         logger.error("Slide edit agent credit charge raised: %s", exc, exc_info=True)
 
 
+@router.get("/api/ai/slide-edit-agent/{project_id}/sessions")
+async def chat_sessions(project_id: str, scope: Scope = "slide", index: int = 0,
+                        session_id: str | None = None, user: User = Depends(get_current_user_required)):
+    if index < 0:
+        raise HTTPException(422, "页码无效")
+    async with AsyncSessionLocal() as db:
+        return await conversation(db, user.id, project_id, ChatScope(scope=scope, index=index),
+                                  session_id=session_id)
+
+
+@router.post("/api/ai/slide-edit-agent/{project_id}/sessions")
+async def new_chat_session(project_id: str, body: ChatScope, user: User = Depends(get_current_user_required)):
+    async with AsyncSessionLocal() as db:
+        return await conversation(db, user.id, project_id, body, create=True)
+
+
+@router.post("/api/ai/slide-edit-agent/references")
+async def read_reference(file: UploadFile, user: User = Depends(get_current_user_required)):
+    payload = await file.read(MAX_REFERENCE_BYTES + 1)
+    return await asyncio.to_thread(extract_document, file.filename or "", payload)
+
+
+def _public_editor_event(event):
+    """Keep raw tool arguments, provider traces and generated code out of chat."""
+    kind = event.get("type")
+    if kind in (agent_events.THINKING, agent_events.THINKING_DELTA, agent_events.ASSISTANT_MESSAGE):
+        return None
+    if kind == agent_events.ERROR:
+        return {"type": kind, "runId": event.get("runId"), "message": "编辑服务暂时不可用，请重试"}
+    result = {k: v for k, v in event.items() if k not in ("toolInput", "observation", "reason", "error")}
+    if kind == agent_events.RUN_FINISHED:
+        result["summary"] = readable_summary(result.get("summary"))
+        if result.get("proposal"):
+            result["proposal"] = {k: v for k, v in result["proposal"].items()
+                                  if k not in ("toolTranscript", "summary", "diff")}
+    return result
+
+
 @router.post("/api/ai/slide-edit-agent/stream")
 async def stream_slide_edit_agent(
     request: SlideEditAgentRequest,
     user: User = Depends(get_current_user_required),
 ):
+    await prepare_attachments(request)
+    if request.sessionId:
+        async with AsyncSessionLocal() as db:
+            await prepare_turn(db, user.id, request)
     user_ppt_service = get_ppt_service_for_user(user.id)
     role = _agent_provider_role(request)
     _, settings = await user_ppt_service.get_role_provider_async(role)
@@ -116,6 +163,9 @@ async def stream_slide_edit_agent(
         provider_name=provider_name,
     )
     if not has_credits:
+        if request.sessionId:
+            async with AsyncSessionLocal() as db:
+                await complete_turn(db, user.id, request, {"status": "failed", "summary": "积分不足，本次未执行"})
         return StreamingResponse(
             iter(
                 [
@@ -179,7 +229,13 @@ async def stream_slide_edit_agent(
                     )
                     charged = True
 
-                yield _sse(event)
+                if request.sessionId:
+                    if event.get("type") == agent_events.RUN_FINISHED:
+                        async with AsyncSessionLocal() as db:
+                            await complete_turn(db, user.id, request, event)
+                    event = _public_editor_event(event)
+                if event is not None:
+                    yield _sse(event)
 
             await task
         except asyncio.CancelledError:
@@ -295,3 +351,66 @@ async def cancel_slide_edit_agent(
 ):
     cancelled = agent_run_registry.cancel(request.runId, user.id, reason="cancelled by user")
     return {"success": True, "cancelled": cancelled, "runId": request.runId}
+
+
+@router.get("/api/ai/slide-edit-agent/{project_id}/deck")
+async def read_deck(project_id: str, session_id: str, user: User = Depends(get_current_user_required)):
+    async with AsyncSessionLocal() as db:
+        return await deck.deck_context(db, user.id, project_id, session_id)
+
+
+@router.post("/api/ai/slide-edit-agent/{project_id}/structure")
+async def change_deck(project_id: str, body: deck.StructureRequest, user: User = Depends(get_current_user_required)):
+    async with AsyncSessionLocal() as db:
+        return await deck.structure(db, user.id, project_id, body)
+
+
+@router.post("/api/ai/slide-edit-agent/{project_id}/batches")
+async def create_batch(project_id: str, body: deck.StartBatch, user: User = Depends(get_current_user_required)):
+    async with AsyncSessionLocal() as db:
+        return await deck.start_batch(db, user.id, project_id, body)
+
+
+@router.post("/api/ai/slide-edit-agent/{project_id}/batches/{batch_id}/pages/{index}")
+async def run_batch_page(project_id: str, batch_id: str, index: int, body: deck.PageInput,
+                         user: User = Depends(get_current_user_required)):
+    async with AsyncSessionLocal() as db:
+        request, started = await deck.claim_page(db, user.id, project_id, batch_id, index, body)
+    result, error = None, None
+    try:
+        await prepare_attachments(request)
+        if not request.slideScreenshot:
+            raise HTTPException(422, "截图未就绪，请重试")
+        ppt = get_ppt_service_for_user(user.id)
+        _, settings = await ppt.get_role_provider_async(_agent_provider_role(request))
+        provider = settings.get("provider")
+        enough, _, _ = await check_credits_for_operation(user.id, "ai_edit", 1, provider_name=provider)
+        if not enough:
+            raise HTTPException(402, "积分不足，请补充后重试")
+        result = await asyncio.wait_for(SlideEditAgentService().run_agent(request, ppt), 840)
+        if result.iterations_used and result.status != "failed":
+            await _charge_completed_agent_run(user_id=user.id, request=request, provider_name=provider)
+    except HTTPException as exc:
+        error = exc.detail if isinstance(exc.detail, str) else "无法处理该页，请重试"
+    except asyncio.CancelledError:
+        async with AsyncSessionLocal() as db:
+            await deck.finish_page(db, user.id, project_id, batch_id, index, started, error="任务中断，可重试")
+        raise
+    except Exception:
+        error = "AI 服务暂时不可用，已保留本地检查结果，可单页重试"
+    async with AsyncSessionLocal() as db:
+        try:
+            return await deck.finish_page(db, user.id, project_id, batch_id, index, started,
+                                          result=result, error=error)
+        except HTTPException as exc:
+            if exc.status_code != 409 or error:
+                raise
+            await db.rollback()
+            return await deck.finish_page(db, user.id, project_id, batch_id, index, started,
+                                          error="课件状态发生变化，已保留最新内容")
+
+
+@router.post("/api/ai/slide-edit-agent/{project_id}/batches/{batch_id}/rollback")
+async def undo_batch(project_id: str, batch_id: str, user: User = Depends(get_current_user_required)):
+    async with AsyncSessionLocal() as db:
+        return await deck.rollback_batch(db, user.id, project_id, batch_id)

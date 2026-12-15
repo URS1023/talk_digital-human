@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Alert, App, Button, Drawer, Dropdown, Grid, Modal, Segmented, Space, Splitter, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, Drawer, Dropdown, Grid, Modal, Space, Splitter, Tag, Tooltip } from 'antd';
 import { ArrowLeftOutlined, BarsOutlined, ColumnHeightOutlined, DoubleRightOutlined, EditOutlined, EllipsisOutlined, LayoutOutlined, PictureOutlined, PlayCircleOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, ShareAltOutlined, VideoCameraOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import type { ApiData } from '../api';
 import { useNativeFeedback } from '../components/native-feedback';
@@ -14,7 +14,7 @@ import { EditorShareDialog, type EditorShareLinks } from '../components/editor-s
 import { EditorQuickIcons } from '../components/editor-quick-icons';
 import { EditorDocumentSidebar } from '../components/editor-document-sidebar';
 import { createEditorController } from '../controllers/editor-controller';
-import { ProjectAgentPanel } from '../components/project-agent';
+import { EditorAgentControls, type EditorScope } from '../components/project-agent';
 import { AgentContextControl } from '../components/agent-context';
 import { ContinuousPreview } from '../components/continuous-preview';
 import { EditorStartup } from '../components/editor-startup';
@@ -103,8 +103,9 @@ export default function SlidesEditor({ data }: { data: ApiData }) {
   const desktop = (screens.lg ?? window.innerWidth >= 1024) && window.innerWidth >= 1024;
   const editing = !exporting;
   const assistantVisible = desktop && editing && state.aiOpen;
-  const [assistantScope, setAssistantScope] = useState<'slide' | 'project'>(() => new URLSearchParams(location.search).get('agent') === '1' ? 'project' : 'slide');
-  const projectScope = assistantScope === 'project';
+  const [assistantScope, setAssistantScope] = useState<EditorScope>(() => new URLSearchParams(location.search).get('agent') === '1' ? 'all' : 'slide');
+  const conversation = <EditorAgentControls scope={assistantScope} onScope={setAssistantScope} current={state.current} count={state.count}
+    selection={state.selectedIndices} titles={(state.documentPages || []).map((item: ApiData) => item.title)} />;
   const wasDesktop = useRef(desktop);
   // The desktop rail is open by default; on shrinking to a touch layout it would reappear as a full-screen drawer.
   useEffect(() => {
@@ -236,7 +237,13 @@ export default function SlidesEditor({ data }: { data: ApiData }) {
       </Splitter.Panel>
       <Splitter.Panel min={desktop ? 250 : 0} collapsible><NativeNodes nodes={nativeEditor} className="workspace-preview-host" /></Splitter.Panel>
       <Splitter.Panel className={`workspace-assistant-panel${editing ? '' : ' is-inactive'}`} size={assistantVisible ? railSizes[0] || 340 : 0} min={assistantVisible ? 280 : 0} max="45%" resizable={desktop && editing} collapsible={editing}>
-        {desktop && <section className="workspace-assistant editor-ant-assistant" aria-label="AI 编辑助手" data-empty={!state.count} data-scope={projectScope ? 'project' : 'slide'}><header><div><RobotOutlined aria-hidden /><Segmented size="small" className="workspace-assistant-scope" aria-label="AI 助手作用范围" value={assistantScope} onChange={value => setAssistantScope(value as 'slide' | 'project')} options={[{ value: 'slide', label: state.count > 0 ? `本页 · ${state.current + 1}` : '本页', disabled: !state.count }, { value: 'project', label: '多页 / 项目' }]} /></div><Tooltip title="收起"><Button type="text" size="small" aria-label="收起 AI 助手" icon={<DoubleRightOutlined aria-hidden />} onClick={() => call('closeAIEditSidebar')} /></Tooltip></header>{!projectScope && <div className="workspace-assistant-tools" role="toolbar" aria-label="AI 助手工具"><Tooltip title="当前页大纲"><Button type="text" size="small" disabled={!state.count} aria-label="查看当前页大纲" icon={<UnorderedListOutlined aria-hidden />} onClick={() => call('showSlideOutline')} /></Tooltip>{data.autoRepair && <Tooltip title="修复排版"><Button type="text" size="small" disabled={!state.count} aria-label="修复排版" icon={<LayoutOutlined aria-hidden />} onClick={() => call('autoRepairSlideLayout')} /></Tooltip>}<Tooltip title="一键配图"><Button type="text" size="small" disabled={!state.count} aria-label="一键配图" icon={<PictureOutlined aria-hidden />} onClick={() => call('autoGenerateSlideImages')} /></Tooltip></div>}<NativeAssistant />{projectScope && <ProjectAgentPanel projectId={String(data.projectId)} active={assistantVisible} selection={state.selectedIndices} current={state.count ? state.current : undefined} onReload={() => location.reload()} />}</section>}
+        {desktop && <section className="workspace-assistant editor-ant-assistant" aria-label="AI 编辑助手" data-empty={!state.count} data-scope={assistantScope}>
+          <header><div><RobotOutlined aria-hidden /><strong>AI 编辑助手</strong></div>
+            {assistantScope === 'slide' && <div className="workspace-assistant-tools" role="toolbar" aria-label="AI 助手工具"><Tooltip title="当前页大纲"><Button type="text" size="small" disabled={!state.count} aria-label="查看当前页大纲" icon={<UnorderedListOutlined aria-hidden />} onClick={() => call('showSlideOutline')} /></Tooltip>{data.autoRepair && <Tooltip title="修复排版"><Button type="text" size="small" disabled={!state.count} aria-label="修复排版" icon={<LayoutOutlined aria-hidden />} onClick={() => call('autoRepairSlideLayout')} /></Tooltip>}<Tooltip title="一键配图"><Button type="text" size="small" disabled={!state.count} aria-label="一键配图" icon={<PictureOutlined aria-hidden />} onClick={() => call('autoGenerateSlideImages')} /></Tooltip></div>}
+            <Tooltip title="收起"><Button type="text" size="small" aria-label="收起 AI 助手" icon={<DoubleRightOutlined aria-hidden />} onClick={() => call('closeAIEditSidebar')} /></Tooltip>
+          </header>
+          {conversation}<NativeAssistant />
+        </section>}
       </Splitter.Panel>
     </Splitter>, document.getElementById('editorAntWorkspace')!)}
     <EditorQuickIcons />
@@ -257,7 +264,7 @@ export default function SlidesEditor({ data }: { data: ApiData }) {
     {continuous && createPortal(<ContinuousPreview pages={state.previewPages || []} onEdit={index => { setContinuous(false); call('selectSlide', index); }} />, document.getElementById('editorWorkspacePage')!)}
     {!desktop && <Drawer title={<Space>AI 编辑助手<Tag>第 {state.current + 1} 页</Tag></Space>} open={editing && state.aiOpen} onClose={() => call('closeAIEditSidebar')} zIndex={1500} size={screens.xs ? '100%' : Math.min(state.aiWidth || 480, window.innerWidth)} className="editor-ant-assistant" forceRender
       extra={<Space size={4}><Button aria-label="查看当前页大纲" onClick={() => call('showSlideOutline')}>大纲</Button>{data.autoRepair && <Button disabled={!state.count} onClick={() => call('autoRepairSlideLayout')}>修复排版</Button>}<Button disabled={!state.count} aria-label="一键配图" onClick={() => call('autoGenerateSlideImages')}>配图</Button></Space>}>
-      <NativeAssistant />
+      {conversation}<NativeAssistant />
     </Drawer>}
     {state.dialogs.map((record, index) => record.node.id === 'exportOverlay'
       ? <EditorExportDialog key={record.key} record={record} index={index} projectTitle={data.title} cancel={controller.cancelExport} dismiss={controller.dismissExport} />

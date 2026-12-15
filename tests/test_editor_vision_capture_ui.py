@@ -53,14 +53,14 @@ def test_visual_mode_captures_current_artwork_in_all_editor_views(
     state = prepare(page, load, monkeypatch)
     original = page.evaluate("slidesData.map(slide=>slide.html_content)")
     if mode != "continuous":
-        page.get_by_label("编辑视图").get_by_title(
-            {"preview": "预览", "edit": "代码", "split": "分屏"}[mode], exact=True
-        ).click()
+        page.get_by_role("button", name="连续预览", exact=True).click()
+        if mode == "edit":
+            page.keyboard.press("Control+Alt+e")
+        if mode == "split":
+            page.evaluate("setMode('split')")
     page.evaluate("window.originalLoad = document.getElementById('slideFrame').onload")
-    page.get_by_role("button", name="视觉模式", exact=True).click()
-    page.wait_for_function(
-        "visionModeEnabled && !document.getElementById('aiVisionToggleBtn').disabled"
-    )
+    expect(page.locator("#aiVisionToggleBtn")).to_have_count(0)
+    assert page.evaluate("visionModeEnabled")
     payload = page.evaluate("buildSidebarAgentPayload('检查布局', [])")
     assert payload["visionEnabled"] and payload["slideIndex"] == 1
     image = image_info(page, payload["slideScreenshot"])
@@ -80,9 +80,7 @@ def test_visual_mode_captures_current_artwork_in_all_editor_views(
         == 0
     )
     assert not state["writes"] and not state["errors"]
-    page.get_by_role("button", name="视觉模式", exact=True).click()
-    assert page.evaluate("!visionModeEnabled")
-    assert page.evaluate("captureSlideScreenshot()") is None
+    assert page.evaluate("visionModeEnabled")
 
 
 def test_capture_tracks_selected_page_and_preserves_svg(ui_page, monkeypatch):
@@ -95,7 +93,6 @@ def test_capture_tracks_selected_page_and_preserves_svg(ui_page, monkeypatch):
     page.wait_for_function("currentSlideIndex === 1")
     payload = page.evaluate(
         """async () => {
-        await toggleVisionMode();
         return buildSidebarAgentPayload('检查 SVG', []);
     }"""
     )
@@ -109,11 +106,11 @@ def test_capture_tracks_selected_page_and_preserves_svg(ui_page, monkeypatch):
 
 
 @pytest.mark.parametrize("code_view", [False, True])
-def test_library_failure_leaves_mode_off_and_can_retry(ui_page, monkeypatch, code_view):
+def test_library_failure_never_sends_without_vision_and_can_retry(ui_page, monkeypatch, code_view):
     page, load = ui_page
     state = prepare(page, load, monkeypatch)
     if code_view:
-        page.get_by_label("编辑视图").get_by_title("代码", exact=True).click()
+        page.keyboard.press("Control+Alt+e")
     failed = [True]
 
     def library(route):
@@ -123,16 +120,11 @@ def test_library_failure_leaves_mode_off_and_can_retry(ui_page, monkeypatch, cod
             route.fallback()
 
     page.route("**/vendor/html2canvas-1.4.1.min.js", library)
-    page.evaluate("toggleVisionMode()")
+    assert page.evaluate("captureSlideScreenshot()") is None
+    assert page.evaluate("visionCaptureError") == "截图组件加载失败，请重试"
     assert page.locator("iframe[data-slide-capture]").count() == 0
-    assert page.evaluate(
-        "!visionModeEnabled && !document.getElementById('aiVisionToggleBtn').disabled"
-    )
-    expect(
-        page.get_by_text("视觉模式启用失败：截图组件加载失败，请重试", exact=True)
-    ).to_have_count(1)
     failed[0] = False
-    page.evaluate("toggleVisionMode()")
+    assert page.evaluate("captureSlideScreenshot()").startswith("data:image/jpeg")
     assert page.evaluate("visionModeEnabled")
     assert page.locator("iframe[data-slide-capture]").count() == 0
     assert not state["writes"] and not state["errors"]
@@ -145,8 +137,7 @@ def test_page_change_during_capture_never_enables_stale_vision(ui_page, monkeypa
     page.route(
         "**/vendor/html2canvas-1.4.1.min.js", lambda route: waiting.append(route)
     )
-    page.get_by_role("button", name="视觉模式", exact=True).click()
-    expect(page.locator("#aiVisionToggleBtn")).to_be_disabled()
+    page.evaluate("() => {window.capturing = captureSlideScreenshot()}")
     page.wait_for_function(
         "!!document.querySelector('.continuous-slide iframe').contentDocument.querySelector('script[src*=html2canvas]')"
     )
@@ -157,11 +148,8 @@ def test_page_change_during_capture_never_enables_stale_vision(ui_page, monkeypa
             body=(STATIC / "js/vendor/html2canvas-1.4.1.min.js").read_bytes(),
             content_type="text/javascript",
         )
-    page.wait_for_function("!document.getElementById('aiVisionToggleBtn').disabled")
-    assert page.evaluate("!visionModeEnabled")
-    expect(
-        page.get_by_text("视觉模式启用失败：页面已切换，请重新尝试截图", exact=True)
-    ).to_be_visible()
+    assert page.evaluate("window.capturing") is None
+    assert page.evaluate("visionCaptureError") == "页面已切换，请重新尝试截图"
 
 
 def test_cross_origin_image_without_cors_does_not_taint_capture(ui_page, monkeypatch):
@@ -208,10 +196,9 @@ def test_failed_recapture_never_sends_text_only_as_visual(ui_page, monkeypatch):
     prepare(page, load, monkeypatch)
     result = page.evaluate(
         """async () => {
-        await toggleVisionMode();
         withSlideCaptureFrame = async () => {throw new Error('capture failed')};
         try { await buildSidebarAgentPayload('检查布局', []); return 'sent'; }
         catch(error) { return error.message; }
     }"""
     )
-    assert result == "当前页截图失败，请重试或关闭视觉模式后发送"
+    assert result == "当前页截图失败，请稍后重试"

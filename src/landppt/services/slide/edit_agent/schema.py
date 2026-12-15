@@ -7,7 +7,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, PrivateAttr
 
 from .html_safety import SlideEditValidationResult
 
@@ -17,6 +17,11 @@ RunStatus = Literal["completed", "max_iterations", "cancelled", "failed"]
 AGENT_MIN_ITERATIONS = 2
 #: 默认不限轮数：模型不再调用工具、用户停止或出错时结束。
 AGENT_DEFAULT_ITERATIONS: Optional[int] = None
+
+
+class ReferenceDocument(BaseModel):
+    name: str = Field(min_length=1, max_length=180)
+    text: str = Field(min_length=1, max_length=16000)
 
 
 class SlideEditAgentRequest(BaseModel):
@@ -42,6 +47,16 @@ class SlideEditAgentRequest(BaseModel):
     compactThreshold: Optional[float] = None
     runId: Optional[str] = None
     conversation_id: Optional[str] = None
+    sessionId: Optional[str] = Field(None, max_length=36)
+    savedBaseHash: Optional[str] = Field(None, max_length=64)
+    references: List[ReferenceDocument] = Field(default_factory=list, max_length=4)
+    _memory_hit: bool = PrivateAttr(default=False)
+
+    @property
+    def attachment_names(self):
+        return [item.get("name") or "参考图" for item in self.images or []] + [
+            ref.name for ref in self.references
+        ]
 
 
 class SlideEditAgentApplyRequest(BaseModel):

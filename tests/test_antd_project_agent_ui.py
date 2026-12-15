@@ -101,7 +101,7 @@ def test_send_exact_scope_no_double_submission_and_cancel(ui_page, detail_projec
     assert len(state["writes"]) == 2 and state["writes"][1][0].endswith("/cancel")
 
 
-def test_completed_preview_requires_confirmation_and_renders_diff_as_text(
+def test_completed_preview_requires_confirmation_and_hides_raw_diff(
     ui_page, detail_project
 ):
     page, load = ui_page
@@ -128,8 +128,9 @@ def test_completed_preview_requires_confirmation_and_renders_diff_as_text(
         },
     )
     drawer.locator(".pa-changes button").first.click()
-    expect(drawer.locator("pre")).to_contain_text("<img")
-    assert drawer.locator("pre img").count() == 0
+    expect(drawer.get_by_text("表达简洁")).to_be_visible()
+    assert "<img" not in drawer.inner_text()
+    assert drawer.locator(".pa-changes img,.pa-changes pre").count() == 0
     drawer.get_by_role("button", name="应用 1 页修改").click()
     confirm = page.get_by_role("dialog", name="应用这 1 页修改？", exact=True)
     confirm.get_by_role("button", name="再看看").click()

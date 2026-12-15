@@ -13,7 +13,7 @@ let quickAiPopoverDragging = false;
 let quickAiPopoverDragOffsetX = 0;
 let quickAiPopoverDragOffsetY = 0;
 let quickAiPopoverMinimized = false;
-let quickAiVisionEnabled = false;
+document.getElementById('quickAiVisionToggleBtn')?.remove();
 
 function getQuickAiPopoverEl() {
     return document.getElementById('quickAiEditPopover');
@@ -29,10 +29,6 @@ function getQuickAiStatusEl() {
 
 function getQuickAiMinBtnEl() {
     return document.getElementById('quickAiEditPopoverMinBtn');
-}
-
-function getQuickAiVisionBtnEl() {
-    return document.getElementById('quickAiVisionToggleBtn');
 }
 
 function setQuickAiStatus(text) {
@@ -57,35 +53,6 @@ function setQuickAiSendingState(sending) {
     if (inputEl) inputEl.disabled = quickAiEditSending;
     if (pop) pop.classList.toggle('loading', quickAiEditSending);
     if (statusEl) statusEl.classList.toggle('loading', quickAiEditSending);
-}
-
-function setQuickAiVisionEnabledState(enabled, options = {}) {
-    const { persist = true } = options || {};
-    quickAiVisionEnabled = !!enabled;
-
-    const btn = getQuickAiVisionBtnEl();
-    if (btn) {
-        btn.classList.toggle('active', quickAiVisionEnabled);
-        btn.setAttribute('aria-pressed', String(quickAiVisionEnabled));
-        btn.title = quickAiVisionEnabled
-            ? '关闭视觉参考（不再发送所选元素截图）'
-            : '开启视觉参考（将发送所选元素截图）';
-    }
-
-    if (persist) {
-        try {
-            localStorage.setItem('quickAiVisionEnabled', JSON.stringify(quickAiVisionEnabled));
-        } catch (e) { }
-    }
-}
-
-function restoreQuickAiVisionEnabledState() {
-    try {
-        const raw = localStorage.getItem('quickAiVisionEnabled');
-        if (!raw) return;
-        const value = JSON.parse(raw);
-        setQuickAiVisionEnabledState(!!value, { persist: false });
-    } catch (e) { }
 }
 
 async function captureQuickAiElementScreenshot(element) {
@@ -275,32 +242,6 @@ async function captureQuickAiElementScreenshot(element) {
         console.error('captureQuickAiElementScreenshot failed:', error);
         return null;
     }
-}
-
-async function toggleQuickAiVisionMode() {
-    const nextEnabled = !quickAiVisionEnabled;
-
-    if (nextEnabled) {
-        if (!selectedQuickEditElement) {
-            showToolbarStatus('请先选中一个元素', 'info');
-            return;
-        }
-
-        showToolbarStatus('视觉模式启用中：正在捕获元素截图…', 'info');
-        const testShot = await captureQuickAiElementScreenshot(selectedQuickEditElement);
-        if (!testShot) {
-            setQuickAiVisionEnabledState(false);
-            showToolbarStatus('视觉模式启用失败：无法捕获元素截图（可能是跨域资源）', 'warning');
-            return;
-        }
-
-        setQuickAiVisionEnabledState(true);
-        showToolbarStatus('视觉参考已启用', 'success');
-        return;
-    }
-
-    setQuickAiVisionEnabledState(false);
-    showToolbarStatus('视觉参考已关闭', 'info');
 }
 
 function setQuickAiPopoverMinimizedState(minimized, options = {}) {
@@ -632,7 +573,7 @@ function initializeQuickAiEditPopover() {
     restoreQuickAiPopoverMinimizedState();
 
     // 读取并应用视觉开关状态（仅影响 UI 状态，不自动显示浮窗）
-    restoreQuickAiVisionEnabledState();
+    document.getElementById('quickAiVisionToggleBtn')?.remove();
 
     // 跟随窗口变化重定位（浮窗打开且有选中元素时）
     if (!window._quickAiPopoverWindowListeners) {
@@ -736,16 +677,6 @@ function initializeQuickAiEditPopover() {
         });
     }
 
-    // 视觉按钮
-    const visionBtn = getQuickAiVisionBtnEl();
-    if (visionBtn && !visionBtn._quickAiVisionInitialized) {
-        visionBtn._quickAiVisionInitialized = true;
-        visionBtn.addEventListener('click', async function (e) {
-            e.preventDefault();
-            e.stopPropagation();
-            await toggleQuickAiVisionMode();
-        });
-    }
 }
 
 function toggleQuickAiEditPopover() {
@@ -940,19 +871,12 @@ async function quickAiEditApply() {
             slideOutline = projectOutline.slides[currentSlideIndex];
         }
 
-        // 视觉模式：捕获所选元素截图发送给AI参考
-        let visionEnabledForRequest = !!quickAiVisionEnabled;
-        let elementScreenshot = null;
-        if (visionEnabledForRequest) {
-            setQuickAiStatus('正在捕获所选元素截图…');
-            elementScreenshot = await captureQuickAiElementScreenshot(selectedQuickEditElement);
-            if (!elementScreenshot) {
-                visionEnabledForRequest = false;
-                try {
-                    showNotification('元素截图捕获失败，将仅使用文本进行编辑（可能是跨域资源导致）', 'warning');
-                } catch (_) { }
-            }
+        setQuickAiStatus('正在捕获页面和选区…');
+        const slideScreenshot = await captureSlideScreenshot();
+        if (!slideScreenshot || slideIndexForRun !== currentSlideIndex) {
+            throw new Error(visionCaptureError || '页面已切换，请重新选择元素');
         }
+        const elementScreenshot = await captureQuickAiElementScreenshot(selectedQuickEditElement);
 
         setQuickAiStatus('AI 正在处理…');
 
@@ -973,7 +897,7 @@ async function quickAiEditApply() {
             selectedElementId: elementId,
             userRequest: userRequest,
             slideOutline: slideOutline,
-            visionEnabled: visionEnabledForRequest,
+            visionEnabled: true, slideScreenshot,
             elementScreenshot: elementScreenshot,
             projectInfo: {
                 project_id: (typeof projectId !== 'undefined' ? projectId : null),
@@ -1076,7 +1000,7 @@ async function quickAiEditApply() {
                 showToolbarStatus('已撤销 Agent 改动', 'info');
             }),
             proposal.diff && typeof showAgentDiff === 'function'
-                ? makeQuickAiResultButton('看改动', 'fa-code-compare', '', () => showAgentDiff(proposal.diff))
+                ? makeQuickAiResultButton('看改动', 'fa-code-compare', '', () => showAgentDiff(previewSession.baselineHtml, proposal.htmlContent, [...getQuickAiResultEl().children].slice(0, 2)))
                 : null
         ]);
     } catch (error) {

@@ -35,8 +35,8 @@ def test_workspace_panels_and_original_continuous_previews(ui_page, width, heigh
         rail = page.locator("#slidesSidebar").bounding_box()
         host = page.locator(".workspace-files-host").bounding_box()
         assert rail["width"] <= host["width"] + 1
-        expect(page.get_by_role("combobox", name="页面内容")).to_be_visible()
-        expect(page.locator(".editor-document-tabs")).to_have_count(0)
+        expect(page.get_by_role("tablist", name="页面内容")).to_be_visible()
+        expect(page.get_by_role("tablist", name="页面内容").get_by_role("tab")).to_have_count(4)
     assert not state["errors"] and not state["writes"]
 
 

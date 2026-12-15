@@ -1,0 +1,214 @@
+"""Exercise the real editor with isolated, deterministic SSE and batch replies."""
+import json
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.sync_api import expect
+
+from test_app_ui import browser, ui_page  # noqa: F401
+from test_antd_editor_ui import HTML, setup
+
+
+def history_routes(page):
+    sessions = {}
+
+    def handle(route):
+        req = route.request
+        params = parse_qs(urlsplit(req.url).query)
+        scope = (req.post_data_json if req.method == "POST" else {}).get("scope") or params.get("scope", ["slide"])[0]
+        key = scope + "-" + params.get("index", ["0"])[0]
+        rows = sessions.setdefault(key, [])
+        if req.method == "POST":
+            rows.insert(0, dict(id=key + "-" + str(len(rows)), title="新会话"))
+        active = params.get("session_id", [rows[0]["id"] if rows else None])[0]
+        route.fulfill(json=dict(sessions=rows, active=active, messages=[]))
+    page.route("**/slide-edit-agent/*/sessions**", handle)
+    return sessions
+
+
+def respond(route, number):
+    payload = route.request.post_data_json
+    html = payload["slideContent"].replace("原始演示内容" if number == 1 else "第一版", "第一版" if number == 1 else "第二版")
+    proposal = dict(proposalId="p" + str(number), changed=True, htmlContent=html,
+                    baseHash="base" if number == 1 else "draft", validation={"valid": True}, slideData={})
+    events = [
+        {"type": "run_started"}, {"type": "thinking_delta", "text": "private reasoning"},
+        {"type": "assistant_message", "text": '<html>never display</html>'},
+        {"type": "tool_started", "tool": "set_text", "callId": "test", "toolInput": {"hidden": "raw-json"}},
+        {"type": "tool_finished", "tool": "set_text", "callId": "test", "ok": True},
+        {"type": "draft_updated", "html": html},
+        {"type": "run_finished", "status": "completed", "proposal": proposal,
+         "summary": '已调整标题 {"params": "raw-json"}'},
+    ]
+    route.fulfill(content_type="text/event-stream",
+                  body="".join("data: " + json.dumps(event, ensure_ascii=False) + "\n\n" for event in events))
+
+
+def test_visual_queue_reuses_draft_and_original_hash_with_comparison(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    waiting, saved = [], []
+    page.route("**/slide-edit-agent/stream", lambda route: waiting.append(route))
+
+    def apply(route):
+        saved.append(route.request.post_data_json)
+        route.fulfill(json={"success": True, "htmlContent": saved[-1]["htmlContent"]})
+
+    page.route("**/slide-edit-agent/apply", apply)
+    editor = page.get_by_role("region", name="AI 编辑助手", exact=True)
+    expect(editor.get_by_text("全部页面", exact=True)).to_be_visible()
+    expect(editor.get_by_role("button", name="视觉模式")).to_have_count(0)
+    page.route("**/slide-edit-agent/references", lambda route: route.fulfill(json={"name": "课前.txt", "text": "导入正文"}))
+    editor.locator('input[aria-label="选择参考资料"]').set_input_files(
+        dict(name="课前.txt", mimeType="text/plain", buffer="导入正文".encode()))
+    expect(editor.get_by_role("button", name="移除资料 课前.txt")).to_be_visible()
+    field = editor.get_by_role("textbox", name="AI 编辑指令")
+    field.fill("调整标题")
+    with page.expect_request("**/slide-edit-agent/stream"):
+        field.press("Enter")
+    expect(editor.get_by_text("正在分析当前页布局", exact=True)).to_be_visible()
+    assert len(waiting) == 1, (state["errors"], editor.inner_text())
+    assert waiting[0].request.post_data_json["slideScreenshot"].startswith("data:image/jpeg;base64,")
+    assert waiting[0].request.post_data_json["references"][0]["text"] == "导入正文"
+    expect(field).to_be_editable()
+    field.fill("再加一句说明")
+    field.press("Enter")
+    expect(editor.get_by_text("排队中 1", exact=True)).to_be_visible()
+    with page.expect_request("**/slide-edit-agent/stream"):
+        respond(waiting[0], 1)
+    page.wait_for_timeout(120)
+    assert len(waiting) == 2
+    second = waiting[1].request.post_data_json
+    assert "第一版" in second["slideContent"] and second["savedBaseHash"] == "base"
+    assert second["sessionId"] == waiting[0].request.post_data_json["sessionId"]
+    respond(waiting[1], 2)
+    expect(editor.get_by_text("已合并至后续草稿")).to_be_visible()
+    expect(editor.get_by_text("✓ 已修改文字")).to_have_count(2)
+    assert all(s not in editor.inner_text() for s in ("private reasoning", "raw-json", "never display"))
+    assert not saved
+    editor.get_by_role("button", name="查看改动").click()
+    dialog = page.locator(".editor-ant-dialog")
+    expect(dialog).to_be_visible()
+    expect(dialog.locator(".editor-compare-frame iframe")).to_have_count(2)
+    assert "原始演示内容" in dialog.locator('iframe[title="改动前"]').get_attribute("srcdoc")
+    assert "第二版" in dialog.locator('iframe[title="改动后"]').get_attribute("srcdoc")
+    assert dialog.locator('iframe[title="改动后"]').get_attribute("sandbox") == ""
+    dialog.get_by_role("button", name="滑动卷帘").click()
+    slider = dialog.get_by_role("slider", name="滑动对比位置")
+    expect(slider).to_be_visible()
+    slider.press("ArrowRight")
+    expect(slider).to_have_value("51")
+    dialog.get_by_role("button", name="保留并保存").click()
+    expect(editor.get_by_text("✓ 已应用修改")).to_be_visible()
+    assert len(saved) == 1 and saved[0]["expectedBaseHash"] == "base"
+    assert "第二版" in page.evaluate("slidesData[0].html_content")
+    assert not state["errors"]
+
+
+def test_session_history_switches_by_scope_and_slide(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    def sessions(route):
+        req = route.request
+        params = parse_qs(urlsplit(req.url).query)
+        key = params.get("scope", ["slide"])[0] + params.get("index", ["0"])[0]
+        if req.method == "POST":
+            return route.fulfill(json=dict(sessions=[dict(id="blank", title="新会话")], active="blank", messages=[]))
+        active = params.get("session_id", [key])[0]
+        route.fulfill(json=dict(sessions=[dict(id=key, title="上次会话"), dict(id="older", title="第一轮")],
+                              active=active, messages=[dict(role="user", content="历史提问 " + active),
+                                                     dict(role="assistant", content="已读取参考图")]))
+    page.route("**/slide-edit-agent/*/sessions**", sessions)
+    page.route("**/slide-edit-agent/*/deck**", lambda r: r.fulfill(json=dict(pages=[], revision="r")))
+    page.locator(".slide-thumbnail").nth(1).click()
+    expect(page.get_by_text("历史提问 slide1", exact=True)).to_be_visible()
+    page.get_by_role("combobox", name="历史会话").click()
+    page.get_by_text("第一轮", exact=True).click()
+    expect(page.get_by_text("历史提问 older", exact=True)).to_be_visible()
+    expect(page.get_by_text("历史提问 slide1", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="新建会话").click()
+    expect(page.get_by_text("历史提问 older", exact=True)).to_have_count(0)
+    page.get_by_text("已选多页", exact=True).click()
+    expect(page.get_by_role("combobox", name="选择要编辑的页面")).to_be_visible()
+    expect(page.get_by_text("历史提问 selected1", exact=True)).to_be_visible()
+    page.get_by_text("全部页面", exact=True).click()
+    expect(page.get_by_role("button", name="全页体检")).to_be_visible()
+    expect(page.get_by_text("历史提问 all1", exact=True)).to_be_visible()
+    assert not state["errors"]
+
+
+def test_all_page_review_retry_and_restore_controls(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    page.evaluate("Notify.confirm = async () => true")
+    page.route("**/slide-edit-agent/*/deck**", lambda r: r.fulfill(json=dict(
+        pages=[dict(index=i) for i in range(2)], revision="r" * 64)))
+    jobs, calls = [], []
+
+    def start(route):
+        body = route.request.post_data_json
+        jobs.append(body)
+        action = body["action"]
+        route.fulfill(json=dict(id=action, action=action, snapshot=123 if action == "repair" else None,
+             pages=[dict(index=i, title=f"标题 {i}", status="pending") for i in body["indices"]]))
+
+    def respond_page(route):
+        i = int(urlsplit(route.request.url).path.split("/")[-1])
+        action = urlsplit(route.request.url).path.split("/")[-3]
+        calls.append((action, i))
+        assert route.request.post_data_json["screenshot"].startswith("data:image/jpeg")
+        if action == "review":
+            return route.fulfill(json=dict(index=i, status="done", issues=["内容溢出"], message="发现问题"))
+        if i == 1 and calls.count((action, i)) == 1:
+            return route.fulfill(json=dict(index=i, status="failed", message="可重试"))
+        route.fulfill(json=dict(index=i, status="done", changed=True,
+                                html_content=HTML.replace("原始演示内容", f"修复页 {i}")))
+
+    page.route("**/slide-edit-agent/*/batches", start)
+    page.route("**/slide-edit-agent/*/batches/*/pages/*", respond_page)
+    page.get_by_text("全部页面", exact=True).click()
+    page.get_by_role("button", name="全页体检").click()
+    expect(page.get_by_role("button", name="修复全部问题")).to_be_visible()
+    assert jobs[0]["indices"] == [0, 1] and jobs[0]["action"] == "review"
+    page.get_by_role("button", name="修复全部问题").click()
+    expect(page.get_by_role("button", name="重试本页")).to_be_visible()
+    assert jobs[1]["issues"] == {"0": ["内容溢出"], "1": ["内容溢出"]}
+    page.get_by_role("button", name="重试本页").click()
+    expect(page.get_by_text("批量修复 · 已完成 2/2")).to_be_visible()
+    expect(page.get_by_role("button", name="整批回滚")).to_be_visible()
+    assert calls.count(("repair", 0)) == 1 and calls.count(("repair", 1)) == 2
+    assert "修复页 1" in page.evaluate("slidesData[1].html_content")
+    assert not state["errors"]
+
+
+def test_structure_requires_confirmation_then_refreshes_thumbnails(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    page.route("**/slide-edit-agent/*/deck**", lambda r: r.fulfill(json=dict(
+        pages=[dict(index=i) for i in range(2)], revision="r" * 64)))
+    operations = []
+
+    def structure(route):
+        operations.append(route.request.post_data_json)
+        pages = [dict(page_number=i + 1, title=title, slide_id=f"s{i}", html_content=HTML.replace("原始演示内容", title))
+                 for i, title in enumerate(["封面", "实施计划", "课程总结"])]
+        route.fulfill(json=dict(message="已新增第 3 页", current=2, pages=pages, outline=dict(slides=pages)))
+
+    page.route("**/slide-edit-agent/*/structure", structure)
+    page.get_by_text("全部页面", exact=True).click()
+    field = page.get_by_role("textbox", name="AI 编辑指令")
+    page.evaluate("Notify.confirm = async () => false")
+    field.fill("删除第 1 页")
+    field.press("Enter")
+    expect(page.get_by_text("已取消，课件未更改")).to_be_visible()
+    assert not operations
+    page.evaluate("Notify.confirm = async () => true")
+    field.fill("新增一页 课程总结")
+    field.press("Enter")
+    expect(page.get_by_text("已新增第 3 页")).to_be_visible()
+    expect(page.locator(".slide-thumbnail")).to_have_count(3)
+    expect(page.locator(".editor-ant-title")).to_contain_text("第 3 / 3 页")
+    assert len(operations) == 1 and operations[0]["source"] == 2 and operations[0]["title"] == "课程总结"
+    assert not state["errors"], state["errors"]

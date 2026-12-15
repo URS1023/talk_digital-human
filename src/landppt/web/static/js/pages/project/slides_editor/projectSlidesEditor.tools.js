@@ -284,13 +284,13 @@
                 const result = await response.json();
 
                 if (result.success && result.image_info) {
-                    return result.image_info.absolute_url;
+                    return `/api/image/view/${encodeURIComponent(imageId)}`;
                 } else {
                     // 如果获取失败，使用默认的URL格式
-                    return `${window.location.origin}/api/image/${imageId}`;
+                    return `${window.location.origin}/api/image/view/${encodeURIComponent(imageId)}`;
                 }
             } catch (error) {
-                return `${window.location.origin}/api/image/${imageId}`;
+                return `${window.location.origin}/api/image/view/${encodeURIComponent(imageId)}`;
             }
         }
 
@@ -411,90 +411,36 @@
 
 
 
-        // 自动将所有已上传的图片信息嵌入到消息中
-        function autoEmbedUploadedImages(message) {
-            if (uploadedImages.length === 0) {
-                return message;
-            }
-
-            // 构建图片信息文本
-            let imageInfoText = '\n\n📷 图片信息：\n';
-            uploadedImages.forEach((image, index) => {
-                imageInfoText += `${index + 1}. 图片名称：${image.name}\n`;
-                const url = (image && typeof image.url === 'string') ? image.url : '';
-                const displayUrl = url && url.startsWith('data:image') ? '（本地图片，已随消息发送）' : (url || '（无URL）');
-                imageInfoText += `   图片地址：${displayUrl}\n`;
-                imageInfoText += `   文件大小：${formatFileSize(image.size)}\n`;
-                if (index < uploadedImages.length - 1) {
-                    imageInfoText += '\n';
-                }
-            });
-
-            // imageInfoText += '\n请分析这些图片的内容，并根据我的要求进行处理。';
-
-            return message + imageInfoText;
-        }
+        // Attach binary image content separately from the human-readable message.
+        function autoEmbedUploadedImages(message) { return message; }
 
         // 获取所有已上传的图片信息
         function getAllUploadedImages() {
             return uploadedImages.map(image => ({
                 name: image.name,
                 // 视觉模式优先使用 dataUrl，避免外部模型无法访问私有URL
-                url: visionModeEnabled ? (image.dataUrl || image.url || '') : (image.url || ''),
+                url: image.dataUrl || (image.id && !image.url?.startsWith('data:') ? '/api/image/view/' + encodeURIComponent(image.id) : image.url || ''),
                 size: image.size > 0 ? formatFileSize(image.size) : '未知大小',
                 id: image.id
             }));
         }
 
-        // 视觉模式切换功能
         let visionCaptureError = '';
-        async function toggleVisionMode() {
-            const nextEnabled = !visionModeEnabled;
-            const visionBtn = document.getElementById('aiVisionToggleBtn');
-            if (!visionBtn || visionBtn.disabled) return;
-
-            if (nextEnabled) {
-                visionBtn.disabled = true;
-                showNotification('视觉模式启用中：正在捕获当前幻灯片…', 'info');
-                let screenshot;
-                try { screenshot = await captureSlideScreenshot({ force: true }); }
-                finally { visionBtn.disabled = false; }
-                if (!screenshot) {
-                    showNotification(`视觉模式启用失败：${visionCaptureError || '当前页截图失败，请稍后重试'}`, 'warning');
-                    return;
-                }
-
-                visionModeEnabled = true;
-                visionBtn.classList.add('active');
-                visionBtn.title = '关闭视觉模式 - AI将不再看到当前幻灯片';
-                showNotification('视觉模式已启用 - AI现在可以看到当前幻灯片', 'success');
-                return;
-            }
-
-            visionModeEnabled = false;
-
-            visionBtn.classList.remove('active');
-            visionBtn.title = '启用视觉模式 - AI将能看到当前幻灯片';
-            showNotification('视觉模式已关闭', 'info');
-        }
-
         // 捕获当前幻灯片截图
-        async function captureSlideScreenshot({ force = false } = {}) {
-            if (!visionModeEnabled && !force) {
-                return null;
-            }
+        async function captureSlideScreenshot({ index = currentSlideIndex, source, onLayout } = {}) {
 
             visionCaptureError = '';
             try {
-                if (!slidesData[currentSlideIndex]) throw new Error('请先选择一个幻灯片');
-                return await withSlideCaptureFrame(currentSlideIndex, async (renderer, doc) => {
+                if (!slidesData[index]) throw new Error('请先选择一个幻灯片');
+                return await withSlideCaptureFrame(index, async (renderer, doc) => {
+                    if (onLayout) onLayout(inspectRenderedPage(doc));
                     const canvas = await renderer(doc.body, {
                         width: 1280, height: 720, windowWidth: 1280, windowHeight: 720,
                         scrollX: 0, scrollY: 0, x: 0, y: 0, scale: 1,
                         useCORS: true, allowTaint: false, backgroundColor: '#ffffff', logging: false
                     });
                     return canvas.toDataURL('image/jpeg', 0.8);
-                });
+                }, source);
             } catch (error) {
                 console.error('captureSlideScreenshot failed:', error);
                 visionCaptureError = error?.name === 'SecurityError'

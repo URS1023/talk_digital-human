@@ -160,7 +160,6 @@ function clearAIMessages() {
 }
 
 // 每页的对话（已渲染的消息、工具调用、按钮）按页保存，切页时收起、切回时恢复。
-const aiChatDomBySlide = new Map();
 const aiChatContextBySlide = new Map();
 let aiChatDomKey = null;
 
@@ -169,30 +168,239 @@ function aiChatSlideKey(index = currentSlideIndex) {
     return slide && slide.slide_id ? `id:${slide.slide_id}` : `index:${index}`;
 }
 
+const editorChats = new Map();
+let visibleChat = null;
+let editorScope = 'slide';
+let editorSelectedPages = [];
+let editorReferences = [];
+let editorAttaching = false;
+const editorQueue = [];
+
+function notifyChatControls() {
+    window.dispatchEvent(new CustomEvent('landppt:editor-conversation', {detail: {
+        active: visibleChat?.active, sessions: visibleChat?.sessions || [],
+        queued: editorQueue.length, pending: editorAttaching, references: [...editorReferences],
+    }}));
+}
+
+async function chatAPI(path, body) {
+    const url = '/api/ai/slide-edit-agent/' + encodeURIComponent(window.landpptEditorConfig.projectId) + path;
+    const response = await fetch(url, body === undefined ? {cache: 'no-store'} :
+        {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : '会话服务暂时不可用，请重试');
+    return result;
+}
+
+function chatTarget(bucket) {
+    return bucket === visibleChat ? document.getElementById('aiChatMessages') : bucket.parked;
+}
+
+function chatLine(bucket, role, content, attachments = []) {
+    const line = chatElement('div', 'ai-message ' + role, content);
+    line.id = 'editor-msg-' + newLandPPTConversationId();
+    line.dataset.complete = 'true';
+    if (attachments.length) line.append(chatElement('span', 'editor-sent-files', attachments.join(' · ')));
+    const target = chatTarget(bucket);
+    target.append(line);
+    if (target === document.getElementById('aiChatMessages')) target.scrollTop = target.scrollHeight;
+    return line;
+}
+
+function resetBucket(bucket) {
+    const target = chatTarget(bucket);
+    [...target.children].filter(node => !node.classList.contains('system')).forEach(node => node.remove());
+    bucket.history.length = 0;
+}
+
+async function loadChat(bucket, { create = false, id, replace = false } = {}) {
+    const params = new URLSearchParams({scope: bucket.scope, index: String(bucket.index)});
+    if (id) params.set('session_id', id);
+    const result = create ? await chatAPI('/sessions', {scope: bucket.scope, index: bucket.index}) :
+        await chatAPI('/sessions?' + params);
+    if (!Array.isArray(result.sessions)) {
+        if (create) throw new Error('会话未能创建，请检查服务状态');
+        return;
+    }
+    if (replace) resetBucket(bucket);
+    bucket.active = result.active;
+    bucket.sessions = result.sessions;
+    if (bucket.scope === 'slide' && bucket.active) aiChatSessionIds[bucket.index] = bucket.active;
+    for (const item of result.messages || []) {
+        const line = chatLine(bucket, item.role, item.content, item.attachments);
+        bucket.history.push({role: item.role, content: item.content, messageId: line.id});
+    }
+    notifyChatControls();
+    if (bucket.scope !== 'slide' && result.active && !create) {
+        const context = await chatAPI('/deck?session_id=' + encodeURIComponent(result.active));
+        if (bucket.active !== result.active) return;
+        for (const job of [context.undo, context.batch]) {
+            if (job && !job.rolled_back) renderDeckJob(job, bucket, chatLine(bucket, 'assistant', ''), {});
+        }
+    }
+}
+
+function showEditorConversation(scope = editorScope, index = currentSlideIndex, selection = editorSelectedPages) {
+    document.getElementById('aiVisionToggleBtn')?.remove();
+    editorScope = scope;
+    editorSelectedPages = selection;
+    const target = document.getElementById('aiChatMessages');
+    if (!target || index < 0 || !slidesData[index]) return;
+    const key = scope === 'slide' ? aiChatSlideKey(index) : scope;
+    if (visibleChat?.key === key) {
+        visibleChat.index = index;
+        if (scope === 'slide') aiChatHistory[index] = visibleChat.history;
+        notifyChatControls();
+        return;
+    }
+    if (visibleChat) {
+        [...target.children].filter(node => !node.classList.contains('system')).forEach(node => visibleChat.parked.append(node));
+    }
+    let bucket = editorChats.get(key);
+    if (!bucket) {
+        bucket = {scope, key, index, sessions: [], active: null, parked: document.createDocumentFragment(), history: [], running: 0};
+        editorChats.set(key, bucket);
+    }
+    visibleChat = bucket;
+    bucket.index = index;
+    aiChatDomKey = key;
+    if (scope === 'slide') aiChatHistory[index] = bucket.history;
+    target.append(bucket.parked);
+    const hint = target.querySelector('.system');
+    if (hint) hint.hidden = scope !== 'slide';
+    if (!bucket.loaded) {
+        if (scope !== 'slide') {
+            const help = scope === 'all' ? '可直接输入“新增一页 课程总结”“删除第 2 页”“将第 3 页移到第 1 页”，也可以检查整套课件。' :
+                '先选中页面，再输入要统一调整的文案、字体或布局。';
+            chatLine(bucket, 'assistant', help);
+        }
+        bucket.loaded = loadChat(bucket).catch(() => { bucket.loadFailed = true; });
+    }
+    target.scrollTop = target.scrollHeight;
+    publishAgentContext(aiChatContextBySlide.get(key) || null, false);
+    if (scope === 'slide') reshowPendingAgentPreview(index);
+    notifyChatControls();
+}
+
 function clearAIMessagesForSlideSwitch() {
-    const messagesContainer = document.getElementById('aiChatMessages');
-    const nextKey = aiChatSlideKey();
-    if (aiChatDomKey === nextKey) return;
+    showEditorConversation(editorScope, currentSlideIndex);
+}
 
-    // Park the previous page's messages (everything except the welcome hint).
-    const parked = document.createDocumentFragment();
-    Array.from(messagesContainer.children).forEach((node) => {
-        if (!node.classList.contains('system')) parked.appendChild(node);
+async function switchChatSession(id) {
+    const bucket = visibleChat;
+    if (!bucket || bucket.active === id && id) return;
+    if (bucket.running || bucket.switching) return showNotification('本会话仍有任务，请等待完成后再切换', 'info');
+    if (bucket.scope === 'slide' && hasPendingAgentProposal(bucket.index)) {
+        return showNotification('请先保留或撤销当前草稿，再切换会话', 'info');
+    }
+    bucket.switching = true;
+    try {
+        await bucket.loaded;
+        await loadChat(bucket, {create: !id, id, replace: true});
+        if (visibleChat === bucket) publishAgentContext(null);
+    } catch (error) {
+        showNotification(error.message, 'warning');
+    } finally {
+        bucket.switching = false;
+    }
+}
+
+async function attachEditorFiles(files) {
+    if (editorAttaching) return;
+    if (files.length + editorReferences.length > 4) return showNotification('最多挂载 4 份参考资料', 'info');
+    editorAttaching = true;
+    notifyChatControls();
+    try {
+        for (const file of files) {
+            if (file.size > 8 * 1024 * 1024) throw new Error('单份参考资料不能超过 8 MB');
+            const data = new FormData();
+            data.append('file', file);
+            const response = await fetch('/api/ai/slide-edit-agent/references', {method: 'POST', body: data});
+            const parsed = await response.json();
+            if (!response.ok || !parsed.text) throw new Error(parsed.detail || '未提取到可用文字');
+            editorReferences.push(parsed);
+        }
+    } catch (error) {
+        showNotification(error.message, 'error');
+    } finally {
+        editorAttaching = false;
+        notifyChatControls();
+    }
+}
+
+window.landpptEditorChat = {
+    show: showEditorConversation, switchSession: switchChatSession, attach: attachEditorFiles,
+    detach(index) { editorReferences.splice(index, 1); notifyChatControls(); },
+    review() { sendAIMessage({ messageOverride: editorScope === 'all' ? '审查全部页面问题' : '检查所选页面问题', action: 'review' }); }
+};
+window.dispatchEvent(new Event('landppt:editor-chat-ready'));
+
+async function sendAIMessage(options = {}) {
+    const box = document.getElementById('aiInputBox');
+    const message = (options.messageOverride ?? box.value).trim();
+    if (!message || !validateCurrentSlideIndex()) return;
+    if (editorAttaching) return showNotification('请等待参考资料提取完成', 'info');
+    if (!visibleChat) showEditorConversation();
+    const bucket = options.bucket || visibleChat;
+    if (!bucket || bucket.switching) return showNotification('请等待会话加载', 'info');
+    const indices = options.indices || [...editorSelectedPages];
+    if (bucket.scope === 'selected' && !indices.length) return showNotification('请先选择页面', 'warning');
+    if (options.messageOverride === undefined) {
+        box.value = '';
+        box.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+    bucket.running++;
+    const turn = {bucket, index: bucket.index, message, indices, action: options.action, issues: options.issues,
+        images: getAllUploadedImages(), references: [...editorReferences], history: options.chatHistoryOverride,
+        files: [...getAllUploadedImages(), ...editorReferences].map(item => item.name)};
+    // Resolve the initial history before appending local turns. Later inputs remain editable.
+    await bucket.loaded;
+    if (options.appendUserMessage !== false) {
+        const node = chatLine(bucket, 'user', message, turn.files);
+        bucket.history.push({role: 'user', content: message, messageId: node.id});
+    }
+    turn.reply = chatLine(bucket, 'assistant', isAISending ? '已排队，将接续上一条指令' : '准备页面…');
+    turn.reply.dataset.complete = 'false';
+    return new Promise(resolve => {
+        editorQueue.push({...turn, resolve});
+        notifyChatControls();
+        drainEditorQueue();
     });
-    if (aiChatDomKey !== null && parked.childNodes.length) {
-        aiChatDomBySlide.set(aiChatDomKey, parked);
-    }
+}
 
-    const restored = aiChatDomBySlide.get(nextKey);
-    if (restored) {
-        messagesContainer.appendChild(restored);
-        aiChatDomBySlide.delete(nextKey);
-        messagesContainer.querySelectorAll('.ai-message.assistant').forEach(refreshAIAssistantMessageLayout);
-        messagesContainer.scrollTop = messagesContainer.scrollHeight;
+async function drainEditorQueue() {
+    if (isAISending || !editorQueue.length) return;
+    isAISending = true;
+    while (editorQueue.length) {
+        const turn = editorQueue.shift();
+        const {bucket, reply} = turn;
+        notifyChatControls();
+        try {
+            if (bucket.loadFailed) {
+                await loadChat(bucket);
+                bucket.loadFailed = false;
+            }
+            if (!bucket.active) await loadChat(bucket, {create: true});
+            if (!bucket.active) throw new Error('会话暂时不可用，请重试');
+            const session = bucket.sessions.find(row => row.id === bucket.active);
+            if (session?.title === '新会话') session.title = turn.message.slice(0, 36);
+            if (bucket.scope === 'slide') await executeSlideTurn(turn);
+            else await executeDeckTurn(turn);
+        } catch (error) {
+            reply.textContent = cleanAgentSummary(error.message, '本轮编辑未完成，请稍后重试');
+            reply.classList.add('editor-chat-error');
+        } finally {
+            bucket.running--;
+            reply.dataset.complete = 'true';
+            if (bucket === visibleChat) {
+                const target = chatTarget(bucket);
+                target.scrollTop = target.scrollHeight;
+            }
+            turn.resolve();
+            notifyChatControls();
+        }
     }
-    aiChatDomKey = nextKey;
-    publishAgentContext(aiChatContextBySlide.get(nextKey) || null, false);
-    reshowPendingAgentPreview(currentSlideIndex);
+    isAISending = false;
 }
 
 // 验证当前幻灯片索引的有效性
@@ -208,11 +416,7 @@ function validateCurrentSlideIndex(functionName = 'unknown') {
 
 // 清除AI对话上下文
 async function clearAIContext() {
-    if (await Notify.confirm('确定要清除当前幻灯片的对话上下文吗？这将删除当前幻灯片的所有对话记录。', { danger: true })) {
-        clearAIMessages();
-        publishAgentContext(null);
-        showNotification('对话上下文已清除', 'info');
-    }
+    if (await Notify.confirm('开始新会话？原有记录仍可从历史会话中打开。')) await switchChatSession();
 }
 
 // 显示当前幻灯片大纲
@@ -661,273 +865,47 @@ function compactAgentText(value, maxLength = 420) {
     return `${text.slice(0, maxLength)}...`;
 }
 
-function stringifyAgentPayload(payload) {
-    if (payload === null || payload === undefined) return '';
-    if (typeof payload !== 'object') return compactAgentText(String(payload));
-    try {
-        return JSON.stringify(payload, (key, value) => (
-            typeof value === 'string' ? compactAgentText(value, 400) : value
-        ), 2);
-    } catch (error) {
-        return compactAgentText(String(payload));
-    }
+function cleanAgentSummary(value, fallback = '本轮处理已完成') {
+    return String(value || '').replace(/\x60{3}[\s\S]*?(?:\x60{3}|$)/g, '')
+        .replace(/<[a-z][^>]*>[\s\S]*/ig, '')
+        .replace(/(?:^|\s)[{\[]\s*(?:[{\[]|["']|\w+\s*:)[\s\S]*/g, '').trim() || fallback;
 }
 
-/**
- * 一次 run 在聊天气泡里的视图：状态条 + 步骤时间线 + 总结 + 结果操作。
- */
+function chatElement(tag, className, text) {
+    const node = document.createElement(tag);
+    node.className = className;
+    if (text) node.textContent = text;
+    return node;
+}
+
 function createAgentRunView(messageDiv, options = {}) {
-    const anchor = messageDiv.querySelector('.ai-answer-regenerate-btn');
-
-    const root = document.createElement('div');
-    root.className = 'agent-run';
-
-    const status = document.createElement('div');
-    status.className = 'agent-run-status is-running';
-
-    // The status line doubles as the collapse toggle for the tool-call list.
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'agent-run-toggle';
-    toggle.setAttribute('aria-expanded', 'true');
-
-    const statusIcon = document.createElement('i');
-    statusIcon.className = 'fas fa-circle-notch fa-spin agent-run-status-icon';
-
-    const statusText = document.createElement('span');
-    statusText.className = 'agent-run-status-text';
-    statusText.textContent = '正在分析当前页面…';
-
-    const countEl = document.createElement('span');
-    countEl.className = 'agent-run-count';
-
-    const toggleCaret = document.createElement('i');
-    toggleCaret.className = 'fas fa-chevron-right agent-run-caret';
-    toggleCaret.setAttribute('aria-hidden', 'true');
-
-    toggle.append(statusIcon, statusText, countEl, toggleCaret);
-    toggle.addEventListener('click', () => {
-        const collapsed = root.classList.toggle('is-collapsed');
-        toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-    });
-
-    const stopBtn = document.createElement('button');
-    stopBtn.type = 'button';
-    stopBtn.className = 'agent-run-stop';
-    stopBtn.textContent = '停止';
-    stopBtn.addEventListener('click', () => {
-        stopBtn.disabled = true;
-        stopBtn.textContent = '停止中…';
-        if (typeof options.onStop === 'function') options.onStop();
-    });
-
-    status.appendChild(toggle);
-    status.appendChild(stopBtn);
-
-    const steps = document.createElement('div');
-    steps.className = 'agent-run-steps';
-
-    const actions = document.createElement('div');
-    actions.className = 'agent-run-actions';
-
-    root.appendChild(status);
-    root.appendChild(steps);
-    root.appendChild(actions);
-    messageDiv.insertBefore(root, anchor || null);
-
-    const stepsByCallId = new Map();
-    let liveThought = null;
-
-    function scrollToBottom() {
-        const container = document.getElementById('aiChatMessages');
-        if (container) container.scrollTop = container.scrollHeight;
-    }
-
-    function addStepRow({ icon, label, summary, detail, state }) {
-        const row = document.createElement('div');
-        row.className = `agent-step is-${state || 'running'}`;
-
-        const head = document.createElement('button');
-        head.type = 'button';
-        head.className = 'agent-step-head';
-        head.setAttribute('aria-expanded', 'false');
-
-        const stateIcon = document.createElement('i');
-        stateIcon.className = `fas ${icon} agent-step-icon`;
-
-        const labelEl = document.createElement('span');
-        labelEl.className = 'agent-step-label';
-        labelEl.textContent = label;
-
-        const summaryEl = document.createElement('span');
-        summaryEl.className = 'agent-step-summary';
-        summaryEl.textContent = summary || '';
-
-        const caret = document.createElement('i');
-        caret.className = 'fas fa-chevron-right agent-step-caret';
-        caret.setAttribute('aria-hidden', 'true');
-
-        head.appendChild(stateIcon);
-        head.appendChild(labelEl);
-        head.appendChild(summaryEl);
-        head.appendChild(caret);
-        row.appendChild(head);
-
-        const detailEl = document.createElement('pre');
-        detailEl.className = 'agent-step-detail';
-        detailEl.textContent = detail || '';
-        if (detail) row.appendChild(detailEl);
-
-        head.addEventListener('click', () => {
-            const expanded = row.classList.toggle('is-expanded');
-            head.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-        });
-
-        steps.appendChild(row);
-        scrollToBottom();
-
-        return {
-            row,
-            summaryEl,
-            detailEl,
-            setState(nextState) {
-                row.classList.remove('is-running', 'is-done', 'is-failed');
-                row.classList.add(`is-${nextState}`);
-            },
-            setIcon(nextIcon) {
-                stateIcon.className = `fas ${nextIcon} agent-step-icon`;
-            },
-            setSummary(text) {
-                summaryEl.textContent = text || '';
-            },
-            setDetail(text) {
-                detailEl.textContent = text || '';
-                if (text && !detailEl.isConnected) row.appendChild(detailEl);
-            }
-        };
-    }
-
+    const root = chatElement('div', 'editor-run');
+    const header = chatElement('div', 'editor-run-header');
+    const status = chatElement('strong', 'editor-run-status', '正在分析当前页布局');
+    status.setAttribute('role', 'status');
+    const stop = makeAgentActionButton('停止', 'fa-stop', 'ghost', () => options.onStop?.());
+    const steps = chatElement('div', 'editor-run-steps');
+    const summary = chatElement('div', 'editor-run-summary');
+    const actions = chatElement('div', 'editor-run-actions');
+    header.append(status, stop);
+    root.append(header, steps, summary, actions);
+    messageDiv.replaceChildren(root);
+    const calls = new Map();
     return {
-        root,
-        setStatus(text, state) {
-            statusText.textContent = text;
-            if (state) {
-                status.className = `agent-run-status is-${state}`;
-                statusIcon.className = state === 'running'
-                    ? 'fas fa-circle-notch fa-spin agent-run-status-icon'
-                    : `fas ${state === 'failed' ? 'fa-triangle-exclamation' : 'fa-check'} agent-run-status-icon`;
-            }
-        },
-        hideStop() {
-            stopBtn.remove();
-        },
-        finish(state) {
-            const count = steps.querySelectorAll('.agent-step:not(.is-thought)').length;
-            countEl.textContent = count ? `${count} 步` : '';
-            root.classList.add('is-finished');
-            if (count && state !== 'failed') {
-                root.classList.add('is-collapsed');
-                toggle.setAttribute('aria-expanded', 'false');
-            }
-        },
-        // Thoughts render like tool rows: one collapsed line, full text on expand.
-        // Collapsed thoughts are a one-line ticker: the current sentence updates in place and
-        // scrolls up when the next one starts. Streamed reasoning grows a live row; a thought
-        // that arrives whole is played through quickly.
-        streamThinking(text) {
-            if (!text) return;
-            if (!liveThought) {
-                const step = addStepRow({ icon: 'fa-lightbulb', label: '思考', summary: '', detail: '', state: 'running' });
-                step.row.classList.add('is-thought');
-                liveThought = { step, text: '', ticker: createThoughtTicker(step.summaryEl) };
-            }
-            liveThought.text += text;
-            liveThought.ticker.update(liveThought.text, true);
-            liveThought.step.setDetail(compactAgentText(liveThought.text.trim(), 8000));
-            scrollToBottom();
-        },
-        addThinking(text) {
-            const full = String(text || '').trim();
-            if (liveThought) {
-                const { step, ticker } = liveThought;
-                liveThought = null;
-                const finalText = full || step.detailEl.textContent;
-                step.setState('done');
-                ticker.update(finalText, false);
-                step.setDetail(compactAgentText(finalText, 8000));
-                return;
-            }
-            if (!full) return;
-            const step = addStepRow({
-                icon: 'fa-lightbulb',
-                label: '思考',
-                summary: '',
-                detail: compactAgentText(full, 8000),
-                state: 'done'
-            });
-            step.row.classList.add('is-thought');
-            createThoughtTicker(step.summaryEl).play(full);
-        },
-        // Text the model writes between tool calls (not reasoning): shown in full.
-        addMessage(text) {
-            const full = String(text || '').trim();
-            if (!full) return;
-            const row = document.createElement('div');
-            row.className = 'agent-message-row';
-            row.textContent = full;
-            steps.appendChild(row);
-            scrollToBottom();
-        },
+        setStatus(text, state) { status.textContent = text; root.dataset.state = state; },
+        setSummary(text) { summary.textContent = cleanAgentSummary(text); },
+        setActions(nodes) { actions.replaceChildren(...nodes.filter(Boolean)); },
+        hideStop() { stop.hidden = true; },
         startTool(event) {
-            const meta = getAgentToolMeta(event.tool);
-            const step = addStepRow({
-                icon: 'fa-circle-notch fa-spin',
-                label: meta.label,
-                summary: '',
-                detail: stringifyAgentPayload(event.toolInput),
-                state: 'running'
-            });
-            stepsByCallId.set(event.callId || `${event.iteration}:${event.tool}`, { step, meta, event });
+            const label = AGENT_TOOL_META[event.tool]?.label || '调整页面';
+            const item = chatElement('div', 'editor-run-step', '· 正在' + label);
+            calls.set(event.callId, { item, label });
+            steps.append(item);
         },
         finishTool(event) {
-            const key = event.callId || `${event.iteration}:${event.tool}`;
-            const entry = stepsByCallId.get(key);
-            const meta = getAgentToolMeta(event.tool);
-            const detail = [
-                stringifyAgentPayload(entry ? entry.event.toolInput : event.toolInput),
-                '↓',
-                stringifyAgentPayload(event.observation)
-            ].filter(Boolean).join('\n');
-
-            if (!entry) {
-                addStepRow({
-                    icon: event.ok ? meta.icon : 'fa-triangle-exclamation',
-                    label: meta.label,
-                    summary: compactAgentText(event.summary, 140),
-                    detail,
-                    state: event.ok ? 'done' : 'failed'
-                });
-                return;
-            }
-            entry.step.setIcon(event.ok ? meta.icon : 'fa-triangle-exclamation');
-            entry.step.setSummary(compactAgentText(event.summary, 140));
-            entry.step.setDetail(detail);
-            entry.step.setState(event.ok ? 'done' : 'failed');
+            const step = calls.get(event.callId);
+            if (step) step.item.textContent = (event.ok === false ? '× 未能' : '✓ 已') + step.label;
         },
-        addNote(text, state = 'done') {
-            addStepRow({
-                icon: state === 'failed' ? 'fa-triangle-exclamation' : 'fa-circle-info',
-                label: text,
-                summary: '',
-                detail: '',
-                state
-            });
-        },
-        setActions(nodes) {
-            actions.innerHTML = '';
-            nodes.filter(Boolean).forEach(node => actions.appendChild(node));
-            scrollToBottom();
-        }
     };
 }
 
@@ -943,359 +921,171 @@ function makeAgentActionButton(label, icon, variant, onClick) {
 /**
  * run 结束后的结果区：保留并保存 / 撤销 / 看改动 / 全屏预览。
  */
-function renderAgentRunResult(view, result, previewSession) {
-    const proposal = result && result.proposal;
-
-    if (!proposal || !proposal.changed) {
-        view.setActions([
-            proposal && proposal.diff
-                ? makeAgentActionButton('查看改动', 'fa-code-compare', 'ghost', () => showAgentDiff(proposal.diff))
-                : null
-        ]);
-        if (previewSession) {
-            previewSession.revert();
-            previewSession.release();
-        }
+function renderAgentRunResult(view, result, previewSession, previous, turn) {
+    const proposal = result?.proposal;
+    const index = previewSession.slideIndex;
+    if (!proposal?.changed || proposal.validation?.valid === false || result.status === 'failed') {
+        if (previous) previous.session.push(previous.proposal.htmlContent);
+        else previewSession.revert();
+        previewSession.release();
         return;
     }
-
-    const invalid = proposal.validation && proposal.validation.valid === false;
-
-    const hint = document.createElement('span');
-    hint.className = 'agent-action-hint';
-    hint.textContent = invalid
-        ? `校验未通过：${(proposal.validation.errors || []).join('；')}`
-        : '预览中，尚未保存';
-    if (invalid) hint.classList.add('is-error');
-
-    const slideIndexForProposal = previewSession ? previewSession.slideIndex : currentSlideIndex;
+    if (previous) {
+        proposal.baseHash = previous.proposal.baseHash;
+        previous.session.release();
+        previous.view.setActions([chatElement('span', 'agent-action-hint', '已合并至后续草稿')]);
+    }
+    proposal.slideIndex = index + 1;
+    previewSession.push(proposal.htmlContent);
+    const before = previewSession.baselineHtml;
+    const compare = (active) => makeAgentActionButton('查看改动', 'fa-code-compare', 'ghost', () =>
+        showAgentDiff(before, proposal.htmlContent, active ? [keepBtn, revertBtn] : []));
     const keep = async (btn) => {
+        if (pendingAgentProposals.get(index)?.proposal !== proposal || btn.disabled) return false;
         btn.disabled = true;
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 保存中…';
         try {
+            if (slidesData[index]?.html_content !== before) throw new Error('原页已更新，请先撤销预览并重新编辑');
             await applyAgentProposal(proposal);
-            if (previewSession) previewSession.release();
-            forgetPendingAgentProposal(slideIndexForProposal, proposal);
-            view.setActions([
-                makeAgentActionButton('已保存', 'fa-circle-check', 'muted', () => { }),
-                proposal.diff
-                    ? makeAgentActionButton('查看改动', 'fa-code-compare', 'ghost', () => showAgentDiff(proposal.diff))
-                    : null
-            ]);
+            previewSession.release();
+            forgetPendingAgentProposal(index, proposal);
+            view.setActions([chatElement('span', 'agent-action-hint', '✓ 已应用修改'), compare(false)]);
             return true;
         } catch (error) {
             btn.disabled = false;
-            btn.innerHTML = '<i class="fas fa-rotate-right"></i> 重试保存';
-            showNotification(`保存失败：${error.message || error}`, 'error');
+            btn.textContent = '重试保存';
+            showNotification(cleanAgentSummary(error.message, '保存失败，请重试'), 'error');
             return false;
         }
     };
     const keepBtn = makeAgentActionButton('保留并保存', 'fa-check', 'primary', keep);
-    keepBtn.disabled = !!invalid;
-    if (invalid) keepBtn.title = 'HTML 校验未通过，不能保存';
-
-    if (!invalid) {
-        pendingAgentProposals.set(slideIndexForProposal, { proposal, session: previewSession, keep: () => keep(keepBtn) });
-    }
-
     const revertBtn = makeAgentActionButton('撤销', 'fa-rotate-left', 'ghost', () => {
-        forgetPendingAgentProposal(slideIndexForProposal, proposal);
-        if (previewSession) {
-            previewSession.revert();
-            previewSession.release();
-        }
-        view.setActions([
-            makeAgentActionButton('已撤销', 'fa-ban', 'muted', () => { })
-        ]);
-        showNotification('已撤销 Agent 的改动', 'info');
+        if (pendingAgentProposals.get(index)?.proposal !== proposal || keepBtn.disabled) return;
+        forgetPendingAgentProposal(index, proposal);
+        if (slidesData[index]?.html_content === before) previewSession.revert();
+        else if (currentSlideIndex === index) refreshSlidePreview(index);
+        previewSession.release();
+        view.setActions([chatElement('span', 'agent-action-hint', '已撤销')]);
     });
-
-    view.setActions([
-        keepBtn,
-        revertBtn,
-        proposal.diff
-            ? makeAgentActionButton('查看改动', 'fa-code-compare', 'ghost', () => showAgentDiff(proposal.diff))
-            : null,
+    pendingAgentProposals.set(index, { proposal, view, session: previewSession, keep: () => keep(keepBtn),
+        revert: () => revertBtn.click(), chatId: turn.bucket.active, keepBtn, revertBtn });
+    view.setActions([keepBtn, revertBtn, compare(true),
         makeAgentActionButton('全屏预览', 'fa-expand', 'ghost', () => showHTMLPreview(proposal.htmlContent)),
-        hint
-    ]);
+        chatElement('span', 'agent-action-hint', '草稿预览 · 尚未保存')]);
 }
 
-/** unified diff 查看器。 */
-function showAgentDiff(diffText) {
-    const modal = document.createElement('div');
-    modal.className = 'agent-diff-modal';
-
-    const panel = document.createElement('div');
-    panel.className = 'agent-diff-panel';
-
-    const header = document.createElement('div');
-    header.className = 'agent-diff-header';
-    header.innerHTML = '<span><i class="fas fa-code-compare"></i> Agent 改动</span>';
-
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'agent-diff-close';
-    closeBtn.innerHTML = '<i class="fas fa-times"></i>';
-    header.appendChild(closeBtn);
-
-    const body = document.createElement('div');
-    body.className = 'agent-diff-body';
-    String(diffText || '').split('\n').forEach(line => {
-        const row = document.createElement('div');
-        row.className = 'agent-diff-line';
-        if (line.startsWith('+') && !line.startsWith('+++')) row.classList.add('is-add');
-        else if (line.startsWith('-') && !line.startsWith('---')) row.classList.add('is-del');
-        else if (line.startsWith('@@')) row.classList.add('is-hunk');
-        row.textContent = line || ' ';
-        body.appendChild(row);
+function showAgentDiff(before, after, actions = []) {
+    const modal = chatElement('div', 'agent-diff-modal');
+    const panel = chatElement('div', 'agent-diff-panel');
+    const header = chatElement('div', 'agent-diff-header', '页面改动对比');
+    const closer = chatElement('button', 'agent-diff-close', '×');
+    closer.setAttribute('aria-label', '关闭对比');
+    header.append(closer);
+    const body = chatElement('div', 'editor-compare');
+    body.dataset.nativePlain = '';
+    const switcher = chatElement('div', 'editor-compare-controls');
+    const stage = chatElement('div', 'editor-compare-stage');
+    const slider = document.createElement('input');
+    slider.type = 'range'; slider.min = '0'; slider.max = '100'; slider.value = '50';
+    slider.setAttribute('aria-label', '滑动对比位置');
+    const frames = [before, after].map((source, i) => {
+        const label = i ? '改动后' : '改动前';
+        const wrapper = chatElement('div', 'editor-compare-frame');
+        const frame = document.createElement('iframe');
+        frame.sandbox = ''; frame.title = label;
+        frame.srcdoc = source || slidesData[currentSlideIndex]?.html_content || '';
+        wrapper.append(frame, chatElement('span', 'editor-compare-label', label));
+        stage.append(wrapper);
+        return wrapper;
     });
-
+    const fit = () => frames.forEach(wrapper => {
+        wrapper.firstChild.style.transform = 'scale(' + wrapper.clientWidth / 1280 + ')';
+    });
+    const observer = new ResizeObserver(fit);
+    frames.forEach(frame => observer.observe(frame));
+    const mode = curtain => {
+        stage.classList.toggle('is-curtain', curtain);
+        slider.hidden = !curtain;
+        split.setAttribute('aria-pressed', String(!curtain));
+        swipe.setAttribute('aria-pressed', String(curtain));
+        fit();
+    };
+    const split = makeAgentActionButton('左右分屏', 'fa-columns', 'ghost', () => mode(false));
+    const swipe = makeAgentActionButton('滑动卷帘', 'fa-sliders', 'ghost', () => mode(true));
+    slider.oninput = () => stage.style.setProperty('--compare-position', slider.value + '%');
+    switcher.append(split, swipe);
+    const footer = chatElement('div', 'editor-compare-controls');
     const close = () => {
-        modal.remove();
-        document.removeEventListener('keydown', onKey);
+        observer.disconnect(); modal.remove(); document.removeEventListener('keydown', onKey);
     };
-    const onKey = (e) => {
-        if (e.key === 'Escape') close();
-    };
-
-    closeBtn.addEventListener('click', close);
-    modal.addEventListener('click', (e) => {
-        if (e.target === modal) close();
-    });
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    closer.onclick = close;
+    modal.onclick = e => { if (e.target === modal) close(); };
     document.addEventListener('keydown', onKey);
-
-    panel.appendChild(header);
-    panel.appendChild(body);
-    modal.appendChild(panel);
-    document.body.appendChild(modal);
+    actions.forEach((control, i) => footer.append(makeAgentActionButton(i ? '撤销' : '保留并保存',
+        i ? 'fa-rotate-left' : 'fa-check', i ? 'ghost' : 'primary', () => { close(); control.click(); })));
+    body.append(switcher, stage, slider, footer);
+    panel.append(header, body); modal.append(panel); document.body.append(modal);
+    mode(false);
 }
 
-/**
- * 构造侧栏 agent 请求体。
- */
-async function buildSidebarAgentPayload(message, chatHistoryForContext) {
-    const currentSlide = slidesData[currentSlideIndex];
-
-    let slideOutline = null;
-    if (projectOutline && projectOutline.slides && projectOutline.slides[currentSlideIndex]) {
-        slideOutline = projectOutline.slides[currentSlideIndex];
-    }
-
-    let slideScreenshot = null;
-    if (visionModeEnabled) {
-        slideScreenshot = await captureSlideScreenshot();
-        if (!slideScreenshot) {
-            throw new Error('当前页截图失败，请重试或关闭视觉模式后发送');
-        }
-    }
-
+async function buildSidebarAgentPayload(message, chatHistoryForContext, turn = {}) {
+    const index = turn.index ?? currentSlideIndex;
+    const page = slidesData[index];
+    const previous = pendingAgentProposals.get(index);
+    const source = previous?.proposal.htmlContent || page.html_content;
+    const screenshot = await captureSlideScreenshot({ index, source: turn.bucket || previous ? source : undefined });
+    if (!screenshot) throw new Error(visionCaptureError || '当前页截图失败，请重试');
     return {
-        projectId: window.landpptEditorConfig.projectId,
-        slideIndex: currentSlideIndex + 1,
-        mode: 'slide',
-        slideTitle: currentSlide.title,
-        slideContent: currentSlide.html_content,
-        userRequest: message,
-        slideOutline: slideOutline,
-        chatHistory: chatHistoryForContext,
-        conversation_id: getAIChatSessionId(),
-        contextWindow: readAgentContextSettings().window,
-        compactThreshold: readAgentContextSettings().threshold,
-        images: getAllUploadedImages(),
-        visionEnabled: visionModeEnabled,
-        slideScreenshot: slideScreenshot,
-        projectInfo: {
-            title: window.landpptEditorProjectInfo.title,
-            topic: window.landpptEditorProjectInfo.topic,
-            scenario: window.landpptEditorProjectInfo.scenario
-        }
+        projectId: window.landpptEditorConfig.projectId, slideIndex: index + 1, mode: 'slide',
+        slideTitle: page.title, slideContent: source, userRequest: message,
+        slideOutline: projectOutline?.slides?.[index] || null,
+        chatHistory: chatHistoryForContext, sessionId: turn.bucket?.active || undefined,
+        savedBaseHash: previous?.proposal.baseHash,
+        conversation_id: turn.bucket?.active || getAIChatSessionId(index),
+        contextWindow: readAgentContextSettings().window, compactThreshold: readAgentContextSettings().threshold,
+        images: turn.images || getAllUploadedImages(), references: turn.references || [],
+        visionEnabled: true, slideScreenshot: screenshot,
+        projectInfo: { title: window.landpptEditorProjectInfo.title, topic: window.landpptEditorProjectInfo.topic,
+            scenario: window.landpptEditorProjectInfo.scenario }
     };
 }
 
-// options:
-// - messageOverride: string (optional)
-// - appendUserMessage: boolean (default true)
-// - chatHistoryOverride: Array<{role:string,content:string}> (optional)
-// - skipAutoEmbed: boolean (default false)
-async function sendAIMessage(options = {}) {
-    const inputBox = document.getElementById('aiInputBox');
-    const sendBtn = document.getElementById('aiSendBtn');
-    const appendUserMessage = options.appendUserMessage !== false;
-    let message = (options.messageOverride ?? inputBox.value).trim();
-
-    if (!message || isAISending) {
-        return;
-    }
-
-    if (!options.skipAutoEmbed) {
-        message = autoEmbedUploadedImages(message);
-    }
-
-    if (currentSlideIndex < 0 || currentSlideIndex >= slidesData.length) {
-        showNotification('请先选择一个幻灯片', 'warning');
-        return;
-    }
-
-    let chatHistoryForContext = [];
-    if (Array.isArray(options.chatHistoryOverride)) {
-        chatHistoryForContext = options.chatHistoryOverride;
-    } else if (aiChatHistory[currentSlideIndex]) {
-        chatHistoryForContext = aiChatHistory[currentSlideIndex].map(msg => ({
-            role: msg.role,
-            content: msg.content
-        }));
-    }
-
-    isAISending = true;
-    sendBtn.disabled = true;
-    sendBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 响应中';
-    inputBox.disabled = true;
-
-    if (appendUserMessage) {
-        addAIMessage(message, 'user');
-        inputBox.value = '';
-    }
-
-    const waitingDiv = addWaitingAnimation();
-    const slideIndexForRun = currentSlideIndex;
-    let view = null;
-    let messageDiv = null;
-    let messageId = null;
-    let previewSession = null;
-
-    const ensureView = () => {
-        if (view) return view;
-        removeWaitingAnimation();
-        waitingDiv.remove();
-        messageId = 'ai-agent-message-' + Date.now();
-        messageDiv = addAIMessage('', 'assistant', messageId);
-        messageDiv.dataset.complete = 'false';
-        // The user may have switched pages before the first event: file the reply under its page.
-        routeAIMessageToSlide(messageDiv, slideIndexForRun);
-        view = createAgentRunView(messageDiv, {
-            onStop: () => {
-                if (activeAgentRun) activeAgentRun.cancel();
-            }
-        });
-        return view;
-    };
-
-    const setSummary = (text) => {
-        if (!messageDiv || !text) return;
-        setAIAssistantMessageText(messageDiv, text);
-        if (messageId) updateAIChatHistoryMessage(messageId, text);
-    };
-
+async function executeSlideTurn(turn) {
+    const { index, bucket, message, reply } = turn;
+    if (aiChatSlideKey(index) !== bucket.key) throw new Error('页面顺序发生改变，请重新选择页面');
+    const previous = pendingAgentProposals.get(index);
+    const view = createAgentRunView(reply, { onStop: () => activeAgentRun?.cancel() });
+    const preview = window.landpptAgentClient.beginPreviewSession(index);
+    if (previous) { previous.keepBtn.disabled = true; previous.revertBtn.disabled = true; }
     try {
-        const payload = await buildSidebarAgentPayload(message, chatHistoryForContext);
-        pendingAgentProposals.delete(slideIndexForRun);
-        previewSession = window.landpptAgentClient.beginPreviewSession(slideIndexForRun);
-
-        const run = window.landpptAgentClient.start({
-            payload,
-            handlers: {
-                onRunStarted: (event) => {
-                    ensureView().setStatus(
-                        event.protocol === 'text' ? '正在编辑（文本协议）…' : '正在编辑…',
-                        'running'
-                    );
-                },
-                onProtocolChanged: (event) => {
-                    ensureView().addNote(`已切换为文本协议：${compactAgentText(event.reason, 90)}`);
-                },
-                onMessage: (event) => {
-                    ensureView().addMessage(event.text);
-                },
-                onContext: (event) => {
-                    publishAgentContext(event);
-                    if (event.compaction) {
-                        const c = event.compaction;
-                        ensureView().addNote(
-                            `上下文已自动压缩：约 ${formatTokens(c.beforeTokens)} → ${formatTokens(c.afterTokens)} tokens`
-                        );
-                    }
-                },
-                onThinkingDelta: (event) => {
-                    ensureView().streamThinking(event.text);
-                },
-                onThinking: (event) => {
-                    ensureView().addThinking(event.text);
-                },
-                onToolStarted: (event) => {
-                    const v = ensureView();
-                    v.setStatus(`${getAgentToolMeta(event.tool).label}…`, 'running');
-                    v.startTool(event);
-                },
-                onToolFinished: (event) => {
-                    ensureView().finishTool(event);
-                },
-                onDraft: (event) => {
-                    if (!event.html) return;
-                    previewSession.push(event.html);
-                    ensureView().setStatus(`已更新预览（第 ${event.revision} 次改动）`, 'running');
-                },
-                onValidation: (event) => {
-                    if (event.valid === false) {
-                        ensureView().addNote(
-                            `安全校验未通过：${(event.errors || []).join('；')}`,
-                            'failed'
-                        );
-                    }
-                },
-                onError: (event) => {
-                    ensureView().addNote(
-                        `${event.phase || '错误'}：${compactAgentText(event.message, 160)}`,
-                        'failed'
-                    );
-                }
-            }
-        });
-
+        const payload = await buildSidebarAgentPayload(message, turn.history || [], turn);
+        const run = window.landpptAgentClient.start({ payload, handlers: {
+            onRunStarted: () => view.setStatus('正在分析当前页布局', 'running'),
+            onContext: event => {
+                if (bucket === visibleChat) publishAgentContext(event);
+                else aiChatContextBySlide.set(bucket.key, event);
+            },
+            onToolStarted: event => view.startTool(event),
+            onToolFinished: event => view.finishTool(event),
+            onDraft: event => { if (event.html) preview.push(event.html); },
+        } });
         activeAgentRun = run;
         const result = await run.done;
-
-        const v = ensureView();
-        v.hideStop();
-        const invalidDraft = result.proposal && result.proposal.validation
-            && result.proposal.validation.valid === false;
-        const finalState = invalidDraft || result.status === 'failed' ? 'failed' : 'done';
-        v.setStatus(
-            invalidDraft ? '草稿校验未通过' : (AGENT_STATUS_TEXT[result.status] || '完成'),
-            finalState
-        );
-        v.finish(finalState);
-        setSummary(result.summary || AGENT_STATUS_TEXT[result.status] || '已完成');
-        renderAgentRunResult(v, result, previewSession);
+        const invalid = result.proposal?.validation?.valid === false;
+        view.setStatus(invalid ? '草稿校验未通过' : AGENT_STATUS_TEXT[result.status] || '完成',
+            invalid || result.status === 'failed' ? 'failed' : 'done');
+        view.setSummary(result.summary);
+        bucket.history.push({role: 'assistant', content: cleanAgentSummary(result.summary), messageId: reply.id});
+        renderAgentRunResult(view, result, preview, previous, turn);
     } catch (error) {
-        removeWaitingAnimation();
-        waitingDiv.remove();
-        const text = error && error.aborted
-            ? '已中止本次编辑。'
-            : `抱歉，Agent 编辑失败：${(error && error.message) || error}`;
-        if (view) {
-            view.hideStop();
-            view.setStatus(error && error.aborted ? '已中止' : '编辑失败', 'failed');
-            view.finish('failed');
-            setSummary(text);
-            if (previewSession) {
-                previewSession.revert();
-                previewSession.release();
-            }
-        } else {
-            routeAIMessageToSlide(addAIMessage(text, 'assistant'), slideIndexForRun);
-        }
+        if (previous) previous.session.push(previous.proposal.htmlContent);
+        else preview.revert();
+        preview.release();
+        throw error;
     } finally {
-        if (messageDiv) {
-            messageDiv.dataset.complete = 'true';
-            refreshAIAssistantMessageLayout(messageDiv);
-        }
+        if (previous) { previous.keepBtn.disabled = false; previous.revertBtn.disabled = false; }
         activeAgentRun = null;
-        isAISending = false;
-        sendBtn.disabled = false;
-        sendBtn.innerHTML = '<i class="fas fa-paper-plane"></i> 发送';
-        inputBox.disabled = false;
-        inputBox.focus();
+        view.hideStop();
     }
 }
 
@@ -1470,62 +1260,6 @@ function publishAgentContext(snapshot, remember = true) {
     }));
 }
 
-// ---- Thought ticker (collapsed reasoning shown as a single scrolling line) ----
-function splitThoughtSegments(text) {
-    return String(text || '')
-        .split(/(?<=[。！？!?；;])|(?<=\.)\s+|\n+/)
-        .map(part => part.replace(/^[#>*\-\s]+/, '').trim())
-        .filter(Boolean);
-}
-
-function createThoughtTicker(el) {
-    el.textContent = '';
-    el.classList.add('agent-ticker');
-    const track = document.createElement('span');
-    track.className = 'agent-ticker-track';
-    el.appendChild(track);
-    let timer = null;
-
-    function render(segments, index, live) {
-        while (track.children.length < segments.length) {
-            const line = document.createElement('span');
-            line.className = 'agent-ticker-line';
-            track.appendChild(line);
-        }
-        while (track.children.length > segments.length) track.lastChild.remove();
-        segments.forEach((segment, i) => {
-            const line = track.children[i];
-            if (line.textContent !== segment) line.textContent = segment;
-            const current = live && i === segments.length - 1;
-            line.classList.toggle('is-live', current);
-            // Show the newest words only once the growing sentence no longer fits.
-            line.classList.toggle('is-overflow', current && line.scrollWidth > line.clientWidth + 1);
-        });
-        el.style.setProperty('--ticker-index', String(Math.max(0, index)));
-    }
-
-    return {
-        update(text, live) {
-            clearInterval(timer);
-            const segments = splitThoughtSegments(text);
-            render(segments, segments.length - 1, live);
-        },
-        play(text) {
-            clearInterval(timer);
-            const segments = splitThoughtSegments(text);
-            const last = segments.length - 1;
-            let index = Math.max(0, last - 5);
-            render(segments, index, false);
-            if (index >= last) return;
-            timer = setInterval(() => {
-                index += 1;
-                el.style.setProperty('--ticker-index', String(index));
-                if (index >= last) clearInterval(timer);
-            }, 450);
-        }
-    };
-}
-
 // ---- Pending agent edits (previewed on the canvas, not yet saved) ----
 const pendingAgentProposals = new Map();
 
@@ -1557,14 +1291,160 @@ function reshowPendingAgentPreview(slideIndex) {
     }));
 }
 
-/** Move a message to its page's parked conversation when another page is on screen. */
-function routeAIMessageToSlide(node, slideIndex) {
-    const key = aiChatSlideKey(slideIndex);
-    if (key === aiChatDomKey) return;
-    let parked = aiChatDomBySlide.get(key);
-    if (!parked) {
-        parked = document.createDocumentFragment();
-        aiChatDomBySlide.set(key, parked);
+function deckCommand(value, count) {
+    const text = value.trim().replace(/^(?:请|帮我|请帮我)\s*/, '').replace(/[。！]$/, '');
+    let match = text.match(/^(?:删除|移除|删掉)\s*第?\s*(\d+)\s*页$/);
+    if (match) return {operation: 'delete', source: Number(match[1]) - 1};
+    match = text.match(/^(?:将|把)?\s*第?\s*(\d+)\s*页\s*(?:移到|移至|移动到|移动至|调到|挪到|调整到)\s*第?\s*(\d+)\s*页$/);
+    if (match) return {operation: 'move', source: Number(match[1]) - 1, target: Number(match[2]) - 1};
+    match = text.match(/^(?:在\s*第?\s*(\d+)\s*页(后|前)\s*)?(?:新增|增加|添加|插入)\s*(?:一|1)?\s*页(?:幻灯片)?(?:\s*[:：，,]?\s*(.*))?$/);
+    if (match) return {operation: 'insert', source: match[1] ? Number(match[1]) - (match[2] === '前' ? 1 : 0) : count,
+        title: match[3]?.replace(/^(标题为|标题是|主题是|关于)/, '') || '新建幻灯片'};
+    return null;
+}
+
+function deckAction(text) {
+    if (/审查|检查|体检|排查|找出.{0,10}问题/.test(text)) return 'review';
+    if (/^(?:请|帮我|请帮我)?(?:概括|总结|解释|分析|查看|列出|查询|对比|有哪些|为什么|是否)|[?？]$/.test(text)) return 'query';
+    return 'edit';
+}
+
+async function executeDeckTurn(turn) {
+    const {bucket, message, reply} = turn;
+    const session_id = bucket.active;
+    if (pendingAgentProposals.size) throw new Error('请先保留或撤销单页草稿，再处理多页');
+    const context = await chatAPI('/deck?session_id=' + encodeURIComponent(session_id));
+    const command = bucket.scope === 'all' && deckCommand(message, context.pages.length);
+    if (command) {
+        const {operation, source, target} = command;
+        if (source < 0 || source >= context.pages.length + Number(operation === 'insert') ||
+            (target !== undefined && (target < 0 || target >= context.pages.length))) throw new Error('指定页码超出范围');
+        const question = operation === 'delete' ? '删除第 ' + (source + 1) + ' 页及该页讲稿、音频？' :
+            operation === 'move' ? '将第 ' + (source + 1) + ' 页移到第 ' + (target + 1) + ' 页？' :
+            '新增第 ' + (source + 1) + ' 页「' + command.title + '」？';
+        if (!await Notify.confirm(question, {danger: operation === 'delete'})) {
+            reply.textContent = '已取消，课件未更改'; return;
+        }
+        const result = await chatAPI('/structure', {session_id, revision: context.revision, instruction: message, ...command});
+        slidesData = result.pages;
+        projectOutline = result.outline;
+        selectedSlideIndices.clear();
+        aiChatHistory = {}; aiChatSessionIds = {};
+        for (const [key, item] of editorChats) {
+            if (item.scope === 'slide' && !item.running) editorChats.delete(key);
+        }
+        currentSlideIndex = -1;
+        refreshSidebar();
+        selectSlide(result.current);
+        reply.textContent = result.message;
+        return;
     }
-    parked.appendChild(node);
+    if (/^(请|帮我|请帮我)?\s*(删除|移除|新增|插入|移动|调整页序|重排页序)/.test(message) && /页/.test(message)) {
+        throw new Error('请在全部页面中明确指定页码，如“删除第 2 页”或“将第 3 页移到第 1 页”');
+    }
+    const action = turn.action || deckAction(message);
+    const indices = bucket.scope === 'all' && action !== 'repair' ? context.pages.map(p => p.index) : turn.indices;
+    if (!indices.length) throw new Error('请先选择页面');
+    const writes = ['edit', 'repair'].includes(action);
+    const notice = writes ? '将先创建版本快照，再逐页校验并保存，可整批回滚。' : '只检查并返回建议，原页保持不变。';
+    if (!await Notify.confirm('将调用 AI 处理 ' + indices.length + ' 页，按实际调用计费。' + notice)) {
+        reply.textContent = '已取消，未调用 AI'; return;
+    }
+    const job = await chatAPI('/batches', {session_id, revision: context.revision, action,
+        instruction: message, indices, issues: turn.issues || {}, attachments: turn.files});
+    const controls = renderDeckJob(job, bucket, reply, turn);
+    await controls.run(job.pages);
+}
+
+function renderDeckJob(job, bucket, reply, turn) {
+    const root = chatElement('div', 'editor-batch');
+    const heading = chatElement('strong', 'editor-batch-heading');
+    heading.setAttribute('role', 'status');
+    const pages = chatElement('div', 'editor-batch-pages');
+    const actions = chatElement('div', 'editor-run-actions');
+    const session = bucket.active;
+    const url = '/batches/' + encodeURIComponent(job.id);
+    let running = false;
+    const update = () => {
+        const done = job.pages.filter(p => p.status === 'done').length;
+        const failed = job.pages.filter(p => p.status === 'failed');
+        const pending = job.pages.filter(p => p.status === 'pending' || (p.status === 'running' && Date.now() / 1000 - p.started > 900));
+        const repairable = job.pages.filter(p => p.issues?.length);
+        const label = {review: '页面体检', repair: '批量修复', edit: '批量编辑', query: '页面分析'}[job.action];
+        heading.textContent = label + ' · 已完成 ' + done + '/' + job.pages.length + (failed.length ? ' · ' + failed.length + ' 页失败' : '');
+        pages.replaceChildren();
+        for (const p of job.pages) {
+            const row = chatElement('div', 'editor-batch-row');
+            const name = chatElement('button', 'editor-batch-page', '第 ' + (p.index + 1) + ' 页 · ' + (p.title || '未命名'));
+            name.type = 'button'; name.onclick = () => selectSlide(p.index);
+            const state = {done: p.changed ? '已保存' : '检查完成', failed: '未完成', pending: '等待', running: '处理中…'};
+            row.append(name, chatElement('span', 'editor-batch-state', state[p.status]));
+            if (job.action === 'review') {
+                for (const problem of p.issues || []) row.append(chatElement('div', 'editor-batch-issue', cleanAgentSummary(problem)));
+            }
+            if (p.message && (p.status === 'failed' || job.action !== 'review' || !p.issues?.length)) {
+                row.append(chatElement('div', 'editor-batch-issue', cleanAgentSummary(p.message)));
+            }
+            if (!running && p.status === 'failed') row.append(makeAgentActionButton('重试本页', 'fa-rotate-right', 'ghost', () => run([p])));
+            pages.append(row);
+        }
+        actions.replaceChildren();
+        if (running) return;
+        if (pending.length) actions.append(makeAgentActionButton('继续未处理页', 'fa-play', 'ghost', () => run(pending)));
+        if (job.action === 'review' && repairable.length) {
+            actions.append(makeAgentActionButton('修复全部问题', 'fa-wand-magic-sparkles', 'primary', () => {
+                if (session !== bucket.active) return;
+                sendAIMessage({bucket, action: 'repair', indices: repairable.map(p => p.index),
+                    issues: Object.fromEntries(repairable.map(p => [p.index, p.issues])),
+                    messageOverride: '按体检清单修复全部问题，保留原页事实与主题。'});
+            }));
+        }
+        if (job.snapshot && job.pages.some(p => p.changed)) {
+            actions.append(makeAgentActionButton('整批回滚', 'fa-rotate-left', 'ghost', async btn => {
+                if (!await Notify.confirm('恢复本批改动前的页面？后续已另行修改的页面会阻止回滚。')) return;
+                btn.disabled = true;
+                try {
+                    await chatAPI(url + '/rollback', {});
+                    location.reload();
+                } catch (error) {
+                    btn.disabled = false; showNotification(error.message, 'error');
+                }
+            }));
+        }
+    };
+    const run = async list => {
+        if (running || session !== bucket.active) return;
+        running = true;
+        bucket.running++;
+        const todo = [...list];
+        const worker = async () => {
+            while (todo.length) {
+                const page = todo.shift();
+                page.status = 'running'; page.started = Date.now() / 1000; update();
+                try {
+                    const source = slidesData[page.index]?.html_content;
+                    if (!source) throw new Error('页面尚未就绪，请刷新后重试');
+                    let layout = [];
+                    const screenshot = await captureSlideScreenshot({index: page.index, source, onLayout: value => {layout = value;}});
+                    if (!screenshot) throw new Error(visionCaptureError || '截图失败');
+                    const result = await chatAPI(url + '/pages/' + page.index, {html_content: source, screenshot, layout,
+                        images: turn.images || [], references: turn.references || []});
+                    Object.assign(page, result);
+                    if (result.changed && slidesData[page.index]?.html_content === source) {
+                        syncAppliedSlideHtml(page.index, result.html_content);
+                    }
+                } catch (error) {
+                    page.status = 'failed';
+                    page.message = error.message || '本页未完成，请重试';
+                }
+                update();
+            }
+        };
+        try { await Promise.all([worker(), worker()]); }
+        finally { running = false; bucket.running--; update(); }
+    };
+    root.append(heading, pages, actions);
+    reply.replaceChildren(root);
+    update();
+    return {run};
 }

@@ -800,7 +800,8 @@ def test_ai_sidebar_header_and_long_input_keep_actions_visible(
         "e => {const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}"
     )
     send_box = dialog.get_by_role("button", name="发送", exact=True).bounding_box()
-    for name in ["上传图片", "视觉模式", "自由对话", "清除上下文"]:
+    assert dialog.get_by_role("button", name="视觉模式", exact=True).count() == 0
+    for name in ["上传图片", "自由对话", "清除上下文"]:
         button = dialog.get_by_role("button", name=name, exact=True)
         box = button.bounding_box()
         assert abs(box["y"] - send_box["y"]) < 2
