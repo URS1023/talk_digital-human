@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from .assets import router as assets_router, scan_books
+from .availability import router as availability_router
 from ..auth.middleware import get_current_user_required
 from ..banana_slides.models import BananaProject
 from ..database.database import SessionLocal
@@ -26,6 +27,7 @@ router = APIRouter()
 
 
 router.include_router(assets_router)
+router.include_router(availability_router)
 
 
 def _collect_overview(user_id: int, include_live_studio: bool = True) -> Dict[str, Any]:
