@@ -2,17 +2,18 @@ import { useState } from 'react';
 import { Alert, Button, Flex, Progress, Space, Upload } from 'antd';
 import { FilePptOutlined } from '@ant-design/icons';
 
-type Links = { studio_url: string; video_url: string; publish_url: string };
+type Links = { edit_url: string; studio_url: string; video_url: string; publish_url: string };
 
-export async function openImageDeck(id: string, target: keyof Links) {
+export async function openImageDeck(id: string, target: keyof Links, replace = false) {
   const res = await fetch('/api/courseware/from-image/' + encodeURIComponent(id), { method: 'POST' });
   const json = await res.json();
   if (target === 'video_url' && res.status === 409 && json.detail?.code === 'partially_drawn') {
-    location.assign('/digital-human?tab=video&source=banana&project=' + encodeURIComponent(id));
+    location.assign('/video-studio?source=banana&project=' + encodeURIComponent(id));
     return;
   }
   if (!res.ok || !json[target]) throw new Error(json.detail?.message || json.detail || '暂时无法打开课件，请稍后重试');
-  location.assign(json[target]);
+  if (replace) location.replace(json[target]);
+  else location.assign(json[target]);
 }
 
 export default function ImportPptx() {
@@ -35,7 +36,7 @@ export default function ImportPptx() {
     xhr.responseType = 'json';
     xhr.upload.onprogress = e => { if (e.lengthComputable) setProgress(Math.round(e.loaded / e.total * 100)); };
     xhr.onload = () => {
-      if (xhr.status === 200 && xhr.response?.studio_url) setLinks(xhr.response);
+      if (xhr.status === 200 && xhr.response?.edit_url) setLinks(xhr.response);
       else setError(typeof xhr.response?.detail === 'string' ? xhr.response.detail : '没有完成转换，请检查文稿后重试');
     };
     xhr.onerror = () => setError('上传中断，请检查连接后重试');
@@ -54,7 +55,7 @@ export default function ImportPptx() {
       <Progress percent={progress} status="active" showInfo={progress !== 100} /></div>}
     {error && <Alert type="error" showIcon title={error} action={<Button onClick={() => file && convert(file)}>重新导入</Button>} />}
     {links && <Alert type="success" showIcon title="已存入我的课件" action={<Space wrap>
-      <Button href={links.studio_url}>校对与混排</Button><Button type="primary" href={links.video_url}>配讲稿与视频</Button>
+      <Button href={links.edit_url}>编辑课件</Button><Button type="primary" href={links.video_url}>制作视频</Button>
     </Space>} />}
   </Flex>;
 }

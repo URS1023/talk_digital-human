@@ -68,7 +68,7 @@ export function Figures({ pick, busy, bookId }: { pick: (pic: Illustration) => v
       })}</div>
       {result?.total === 0 && <Empty description="未找到插图，请切换教材或更换关键词" />}
       {result?.total > 12 && <Pagination size="small" simple current={page} total={result?.total} pageSize={12} onChange={setPage} />}
-    </> : <a href="/create?mode=textbook">导入教材，提取原书插图</a>}
+    </> : <a href="/eduslide">导入教材，提取原书插图</a>}
   </div>;
 }
 
@@ -127,6 +127,6 @@ export function NewPages({ insert, busy }: { insert: (values: ApiData) => Promis
       <Button type="primary" loading={busy} disabled={!selected.length} onClick={async () => {
         if (await insert({ source_id: source, page_ids: selected })) setSelected([]);
       }}>按所选顺序插入 {selected.length} 页</Button>
-    </> : <a href="/create?mode=image2k">创建视觉课件</a>}
+    </> : <a href="/create/image2k">创建视觉课件</a>}
   </div>;
 }

@@ -20,8 +20,8 @@ logger = logging.getLogger(__name__)
 
 def links(pid: str) -> dict:
     return {"project_id": pid, "edit_url": f"/projects/{pid}/edit",
-            "studio_url": f"/projects/{pid}/edit?workspace=studio",
-            "video_url": f"/digital-human?tab=video&source=landppt&project={pid}",
+            "studio_url": f"/projects/{pid}/edit",
+            "video_url": f"/video-studio?source=landppt&project={pid}",
             "publish_url": f"/distribution?kind=landppt&id={pid}"}
 
 

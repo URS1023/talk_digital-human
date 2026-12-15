@@ -13,6 +13,9 @@ export interface Project {
 }
 export const projectStates: Record<string, [string, string]> = { completed: ['已完成', 'success'], in_progress: ['进行中', 'default'], draft: ['草稿', 'warning'], archived: ['已归档', 'default'] };
 export const projectPath = (project: Pick<Project, 'project_id'>) => `/projects/${encodeURIComponent(project.project_id)}`;
+export const projectDestination = (project: Project) => projectPath(project) + (
+  project.status === 'completed' ? '/edit' : project.status === 'in_progress' ? '/todo' : ''
+);
 const coverTones = 6;
 export function ProjectTitleCover({ project }: { project: Project }) {
   const tone = [...project.project_id].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7) % coverTones;
@@ -35,7 +38,7 @@ export function ProjectStatus({ project }: { project: Project }) {
 }
 
 export function ProjectLibraryTitle({ project }: { project: Project }) {
-  return <div className="project-library-title"><a href={projectPath(project)} className="project-title" title={project.title}>{project.title}</a><Space size={4}>
+  return <div className="project-library-title"><a href={projectDestination(project)} className="project-title" title={project.title}>{project.title}</a><Space size={4}>
     {project.is_pinned && <Tooltip title="已置顶"><PushpinFilled aria-label="已置顶" /></Tooltip>}
     {project.is_favorite && <Tooltip title="已收藏"><StarFilled aria-label="已收藏" /></Tooltip>}
   </Space></div>;
@@ -67,7 +70,7 @@ export function useProjectActions(onRename: (id: string, title: string) => void,
     try {
       const result = await request(`/api/projects/${encodeURIComponent(project.project_id)}/duplicate`, 'POST');
       if (result.status !== 'success' || !result.project_id) throw new Error('复制失败');
-      navigatePage(`/projects/${encodeURIComponent(result.project_id)}`);
+      navigatePage(projectDestination({ ...project, project_id: result.project_id }));
     } catch (error) { message.error((error as Error).message); locked.current = false; setBusy(false); }
   }
   function remove(project: Project) {
@@ -124,7 +127,7 @@ export function useProjectActions(onRename: (id: string, title: string) => void,
   const renameDialog = <Modal title="重命名项目" modalRender={modalFocus} open={!!rename} onCancel={() => { if (!busy) setRename(null); }} onOk={saveName} confirmLoading={busy} okText="保存" cancelText="取消" destroyOnHidden>
     <Form form={form} layout="vertical" onFinish={saveName}><Form.Item name="title" label="项目名称" htmlFor="renameProjectTitle" rules={[{ required: true, whitespace: true, message: '项目名称不能为空' }, { max: 255, message: '项目名称不能超过 255 个字符' }]}><Input id="renameProjectTitle" autoFocus maxLength={255} /></Form.Item></Form>
   </Modal>;
-  return { actions, renameDialog };
+  return { actions, renameDialog, menuItems };
 }
 
 function ProjectContext({ project }: { project: Project }) {
@@ -136,7 +139,7 @@ function ProjectContext({ project }: { project: Project }) {
 
 export function ProjectCollection({ projects, actions, empty }: { projects: Project[]; actions: (project: Project) => ReactNode; empty?: ReactNode }) {
   const [view, setView] = useState<'cards' | 'list'>('cards');
-  const placeholder = empty || <Empty description="暂无项目"><Button href="/scenarios">创建项目</Button></Empty>;
+  const placeholder = empty || <Empty description="暂无项目"><Button href="/create">创建项目</Button></Empty>;
   return <>
     <div className="project-view-switch" role="group" aria-label="项目显示方式"><Button aria-pressed={view === 'cards'} type={view === 'cards' ? 'primary' : 'default'} onClick={() => setView('cards')}>封面</Button><Button aria-pressed={view === 'list'} type={view === 'list' ? 'primary' : 'default'} onClick={() => setView('list')}>列表</Button></div>
     <div className={`project-collection project-collection--${view}`}>
@@ -146,7 +149,7 @@ export function ProjectCollection({ projects, actions, empty }: { projects: Proj
       { title: '更新', dataIndex: 'updated', width: 130 },
       { title: '操作', width: 120, render: (_, project) => actions(project) },
     ]} /></div>
-    <div className="mobile-projects">{projects.length ? projects.map(project => <Card className="project-library-card" size="small" key={project.project_id} cover={<a className="project-cover-link" href={projectPath(project)} aria-label={`打开项目 ${project.title}`}><ProjectCover project={project} /></a>}><ProjectLibraryTitle project={project} /><ProjectContext project={project} /><div className="mobile-project-meta"><div className="mobile-project-state"><ProjectStatus project={project} /><span className="subtle">{project.updated}</span></div>{actions(project)}</div></Card>) : placeholder}</div>
+    <div className="mobile-projects">{projects.length ? projects.map(project => <Card className="project-library-card" size="small" key={project.project_id} cover={<a className="project-cover-link" href={projectDestination(project)} aria-label={`打开项目 ${project.title}`}><ProjectCover project={project} /></a>}><ProjectLibraryTitle project={project} /><ProjectContext project={project} /><div className="mobile-project-meta"><div className="mobile-project-state"><ProjectStatus project={project} /><span className="subtle">{project.updated}</span></div>{actions(project)}</div></Card>) : placeholder}</div>
     </div>
   </>;
 }
