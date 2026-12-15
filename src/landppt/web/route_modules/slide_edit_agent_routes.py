@@ -10,7 +10,7 @@ import json
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile
 from fastapi.responses import StreamingResponse
 
 from ...auth.middleware import get_current_user_required
@@ -371,6 +371,15 @@ async def change_deck(project_id: str, body: deck.StructureRequest, user: User =
 async def create_batch(project_id: str, body: deck.StartBatch, user: User = Depends(get_current_user_required)):
     async with AsyncSessionLocal() as db:
         return await deck.start_batch(db, user.id, project_id, body)
+
+
+@router.get("/api/ai/slide-edit-agent/{project_id}/batches/{batch_id}")
+async def read_batch_status(project_id: str, batch_id: str, response: Response,
+                            watch: list[int] = Query(default=[], max_length=2),
+                            user: User = Depends(get_current_user_required)):
+    response.headers["Cache-Control"] = "no-store"
+    async with AsyncSessionLocal() as db:
+        return await deck.batch_status(db, user.id, project_id, batch_id, watch)
 
 
 @router.post("/api/ai/slide-edit-agent/{project_id}/batches/{batch_id}/pages/{index}")

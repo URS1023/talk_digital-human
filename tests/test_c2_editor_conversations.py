@@ -548,3 +548,37 @@ async def test_expired_batch_slots_do_not_block_other_projects_or_accept_late_re
             await routes.deck.finish_page(db, 7, "document-test", job["id"], 1, previous, error="迟到的响应")
         assert exc.value.status_code == 409
     assert (await run(editor, job, 1)).json()["status"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_reopened_batch_reads_only_watched_current_results_without_model_calls(editor, monkeypatch):
+    session = await chat(editor, "all")
+    job = await batch(editor, session)
+    endpoint = f"{URL}/batches/{job['id']}"
+    first = (await run(editor, job, 0)).json()
+    assert first["changed"]
+    now = routes.deck.time.time()
+    monkeypatch.setattr(routes.deck, "time", SimpleNamespace(time=lambda: now))
+    async with editor.factory() as db:
+        await routes.deck.claim_page(db, 7, "document-test", job["id"], 1,
+            routes.deck.PageInput(screenshot=screenshot(), html_content="second canvas"))
+    editor.user.id = 9
+    assert (await editor.client.get(endpoint + "?watch=0")).status_code == 404
+    editor.user.id = 7
+    status = await editor.client.get(endpoint)
+    assert status.status_code == 200 and "html_content" not in status.text
+    assert "no-store" in status.headers["cache-control"]
+    assert status.json()["pages"][1]["status"] == "running"
+    refreshed = (await editor.client.get(endpoint + "?watch=0&watch=1")).json()
+    assert refreshed["pages"][0]["html_content"] == first["html_content"]
+    assert refreshed["pages"][0]["slide_id"] == "stable-cover"
+    assert "html_content" not in refreshed["pages"][1]
+    async with editor.factory() as db:
+        (await db.scalar(select(SlideData).where(SlideData.slide_index == 0))).html_content = "newer work"
+        await db.commit()
+    now += routes.deck.PAGE_LEASE_SECONDS + 1
+    expired = (await editor.client.get(endpoint + "?watch=0&watch=1")).json()
+    assert "html_content" not in expired["pages"][0] and expired["pages"][0]["stale"]
+    assert expired["pages"][1]["status"] == "pending"
+    assert (await context(editor, session))["batch"]["pages"][1]["status"] == "pending"
+    assert len(editor.calls) == len(editor.charged) == 1

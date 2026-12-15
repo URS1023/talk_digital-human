@@ -648,3 +648,113 @@ def test_ime_confirmation_and_shift_enter_do_not_submit_a_paid_turn(ui_page):
     page.locator(".slide-thumbnail").first.click()
     expect(field).to_have_value("")
     assert not state["errors"]
+
+
+def test_restored_inflight_batch_recovers_after_network_error_without_resubmitting(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)["all-0"] = [dict(id="current", title="上次批量编辑")]
+    page.evaluate("slidesData[0].slide_id = 'same-slide'")
+    job = dict(id="resume", action="edit", snapshot=12, pages=[
+        dict(index=0, title="封面", status="running", started=page.evaluate("Date.now() / 1000")),
+        dict(index=1, title="第二页", status="pending")])
+    page.route("**/slide-edit-agent/*/deck**", lambda r: r.fulfill(json=dict(batch=job)))
+    requests = []
+
+    def poll(route):
+        req = route.request
+        requests.append((req.method, parse_qs(urlsplit(req.url).query)))
+        if len(requests) == 1:
+            return route.fulfill(status=503, json={"detail": "短暂断线"})
+        job["pages"][0].update(status="done", changed=True, slide_id="same-slide",
+            html_content=HTML.replace("原始演示内容", "恢复后的页面"))
+        route.fulfill(json=job)
+
+    page.route("**/slide-edit-agent/*/batches/resume**", poll)
+    page.get_by_text("全部页面", exact=True).click()
+    expect(page.get_by_text("处理中…", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="继续未处理页")).to_have_count(0)
+    expect(page.get_by_text("批量编辑 · 已完成 1/2")).to_be_visible(timeout=10000)
+    expect(page.get_by_role("button", name="继续未处理页")).to_be_visible()
+    expect(page.get_by_role("button", name="整批回滚")).to_be_visible()
+    assert "恢复后的页面" in page.evaluate("slidesData[0].html_content")
+    assert requests == [("GET", {"watch": ["0"]})] * 2
+    assert not state["errors"]
+
+
+def test_restored_progress_does_not_overwrite_a_newer_local_edit(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)["all-0"] = [dict(id="current", title="上次批量编辑")]
+    page.evaluate("slidesData[0].slide_id = 'slide-0'")
+    job = dict(id="resume", action="edit", snapshot=12, pages=[
+        dict(index=0, title="封面", status="running", started=page.evaluate("Date.now() / 1000"))])
+    page.route("**/slide-edit-agent/*/deck**", lambda r: r.fulfill(json=dict(batch=job)))
+    held = []
+    page.route("**/slide-edit-agent/*/batches/resume**", lambda r: held.append(r))
+    with page.expect_request("**/slide-edit-agent/*/batches/resume**", timeout=5000):
+        page.get_by_text("全部页面", exact=True).click()
+    page.wait_for_timeout(60)
+    page.evaluate("slidesData[0].html_content = '正在编辑的内容'")
+    job["pages"][0].update(status="done", changed=True, slide_id="slide-0", html_content="之前的结果")
+    held[0].fulfill(json=job)
+    expect(page.get_by_text("批量编辑 · 已完成 1/1")).to_be_visible()
+    assert page.evaluate("slidesData[0].html_content") == "正在编辑的内容"
+    expect(page.get_by_text("已保留当前编辑，请核对最新版本", exact=False)).to_be_visible()
+    assert not state["errors"]
+
+
+def test_lost_batch_write_response_reconciles_without_second_edit_or_charge(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    page.evaluate("Notify.confirm = async () => true")
+    page.route("**/slide-edit-agent/*/deck**", lambda r: r.fulfill(json=dict(
+        pages=[dict(index=0)], revision="r" * 64)))
+    job = dict(id="lost", action="edit", snapshot=44, pages=[dict(index=0, title="封面", status="pending")])
+    page.route("**/slide-edit-agent/*/batches", lambda r: r.fulfill(json=job))
+    calls = []
+
+    def handle(route):
+        calls.append(route.request.method)
+        if route.request.method == "POST":
+            job["pages"][0].update(status="done", changed=True, slide_id="index:0",
+                html_content=HTML.replace("原始演示内容", "仅保存一次"))
+            return route.abort()
+        route.fulfill(json=job)
+
+    page.route("**/slide-edit-agent/*/batches/lost**", handle)
+    page.get_by_text("全部页面", exact=True).click()
+    field = page.get_by_role("textbox", name="AI 编辑指令")
+    field.fill("调整标题")
+    field.press("Enter")
+    expect(page.get_by_text("批量编辑 · 已完成 1/1")).to_be_visible(timeout=7000)
+    expect(page.get_by_role("button", name="整批回滚")).to_be_visible()
+    expect(page.get_by_role("button", name="重试本页")).to_have_count(0)
+    assert "仅保存一次" in page.evaluate("slidesData[0].html_content")
+    assert calls == ["POST", "GET"] and not state["errors"]
+
+
+def test_late_progress_from_parked_chat_waits_and_rechecks_rollback_when_reopened(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)["all-0"] = [dict(id="current", title="上次批量编辑")]
+    job = dict(id="parked", action="edit", snapshot=12, pages=[
+        dict(index=0, title="封面", status="running", started=page.evaluate("Date.now() / 1000"))])
+    page.route("**/slide-edit-agent/*/deck**", lambda r: r.fulfill(json=dict(batch=job)))
+    held = []
+    page.route("**/slide-edit-agent/*/batches/parked**", lambda r: held.append(r))
+    with page.expect_request("**/slide-edit-agent/*/batches/parked**", timeout=5000):
+        page.get_by_text("全部页面", exact=True).click()
+    page.get_by_text("当前页", exact=True).click()
+    job["pages"][0].update(status="done", changed=True, slide_id="index:0", html_content="迟到的结果")
+    held[0].fulfill(json=job)
+    page.wait_for_timeout(120)
+    assert "原始演示内容" in page.evaluate("slidesData[0].html_content")
+    with page.expect_request("**/slide-edit-agent/*/batches/parked**", timeout=5000):
+        page.get_by_text("全部页面", exact=True).click()
+    page.wait_for_timeout(60)
+    held[1].fulfill(json={**job, "rolled_back": True})
+    expect(page.get_by_text("此批次已回滚")).to_be_visible()
+    assert "原始演示内容" in page.evaluate("slidesData[0].html_content")
+    assert len(held) == 2 and not state["errors"]

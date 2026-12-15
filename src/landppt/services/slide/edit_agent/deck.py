@@ -38,11 +38,16 @@ class Batch(Base):
     created_at: Mapped[float] = mapped_column(Float, default=time.time)
 
     def public(self):
+        now = time.time()
+        pages = []
+        for index, state in self.states.items():
+            page = {k: v for k, v in state.items()
+                    if k in ("status", "message", "issues", "title", "changed", "started")}
+            if state["status"] == "running" and now - state["started"] >= PAGE_LEASE_SECONDS:
+                page.update(status="pending", message="上次处理已中断，可继续未处理页")
+            pages.append({"index": int(index), **page})
         return {"id": self.id, "action": self.action, "instruction": self.instruction,
-                "rolled_back": self.rolled_back, "snapshot": self.version_id,
-                "pages": [{"index": int(i), **{k: v for k, v in state.items()
-                           if k in ("status", "message", "issues", "title", "changed", "started")}}
-                          for i, state in self.states.items()]}
+                "rolled_back": self.rolled_back, "snapshot": self.version_id, "pages": pages}
 
 
 # Allow a minute to persist a result after the 840-second model timeout.
@@ -239,14 +244,34 @@ async def start_batch(db, owner, project_id, body):
     return batch.public()
 
 
-async def _owned_batch(db, owner, project_id, batch_id):
-    batch = await db.scalar(select(Batch).join(ChatSession).where(
-        Batch.id == batch_id, ChatSession.owner_id == owner, ChatSession.project_id == project_id))
+async def _owned_batch(db, owner, project_id, batch_id, *, allow_rolled_back=False):
+    batch = await db.scalar(select(Batch).join(ChatSession).join(Project, Project.project_id == ChatSession.project_id)
+                            .where(Batch.id == batch_id, ChatSession.owner_id == owner,
+                                   ChatSession.project_id == project_id, Project.user_id == owner))
     if not batch:
         raise HTTPException(404, "批次不存在")
-    if batch.rolled_back:
+    if batch.rolled_back and not allow_rolled_back:
         raise HTTPException(409, "此批次已回滚")
     return batch
+
+
+async def batch_status(db, owner, project_id, batch_id, watch):
+    """Read progress without replaying requests or returning the whole slide deck."""
+    batch = await _owned_batch(db, owner, project_id, batch_id, allow_rolled_back=True)
+    result = batch.public()
+    changed = [p for p in result["pages"] if p["index"] in watch and p["changed"]]
+    if batch.rolled_back or not changed:
+        return result
+    service = ProjectAgentService(db)
+    pages, _ = await service.pages(await service.project(project_id, owner))
+    for output in changed:
+        index = output["index"]
+        state = batch.states[str(index)]
+        if _same_page(state, pages.get(index), index):
+            output.update(slide_id=state["id"], html_content=pages[index]["html_content"])
+        else:
+            output["stale"] = True
+    return result
 
 
 def _same_page(state, page, index):

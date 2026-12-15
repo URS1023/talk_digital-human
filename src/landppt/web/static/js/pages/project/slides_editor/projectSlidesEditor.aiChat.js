@@ -207,12 +207,16 @@ function notifyChatControls() {
     }}));
 }
 
-async function chatAPI(path, body) {
+async function chatAPI(path, body, signal) {
     const url = '/api/ai/slide-edit-agent/' + encodeURIComponent(window.landpptEditorConfig.projectId) + path;
-    const response = await fetch(url, body === undefined ? {cache: 'no-store'} :
+    const response = await fetch(url, body === undefined ? {cache: 'no-store', signal} :
         {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : '会话服务暂时不可用，请重试');
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result) {
+        const error = new Error(typeof result?.detail === 'string' ? result.detail : '会话服务暂时不可用，请重试');
+        error.status = response.ok ? 0 : response.status;
+        throw error;
+    }
     return result;
 }
 
@@ -300,6 +304,7 @@ function showEditorConversation(scope = editorScope, index = currentSlideIndex, 
     aiChatDomKey = key;
     if (scope === 'slide') aiChatHistory[index] = bucket.history;
     target.append(bucket.parked);
+    refreshVisibleBatches();
     const hint = target.querySelector('.system');
     if (hint) hint.hidden = scope !== 'slide';
     if (!bucket.loaded) {
@@ -1397,6 +1402,12 @@ async function executeDeckTurn(turn) {
     await controls.run(job.pages);
 }
 
+function refreshVisibleBatches() {
+    for (const card of document.querySelectorAll('#aiChatMessages .editor-batch')) card.refreshProgress?.();
+}
+
+document.addEventListener('visibilitychange', refreshVisibleBatches);
+
 function renderDeckJob(job, bucket, reply, turn) {
     const root = chatElement('div', 'editor-batch');
     const heading = chatElement('strong', 'editor-batch-heading');
@@ -1405,11 +1416,74 @@ function renderDeckJob(job, bucket, reply, turn) {
     const actions = chatElement('div', 'editor-run-actions');
     const session = bucket.active;
     const url = '/batches/' + encodeURIComponent(job.id);
-    let running = false;
+    let running = false, refreshing = false, stopped = false, timer, failures = 0;
+    const watched = new Map();
+    const visible = () => !document.hidden && root.isConnected && session === bucket.active && bucket === visibleChat;
+    const schedule = (delay = 0) => {
+        clearTimeout(timer);
+        if (running || refreshing || stopped || job.rolled_back || !visible() || !job.pages.some(p => p.status === 'running')) return;
+        timer = setTimeout(refresh, delay);
+    };
+    const refresh = async () => {
+        if (running || refreshing || !visible()) return;
+        const params = new URLSearchParams();
+        for (const p of job.pages.filter(p => p.status === 'running').slice(0, 2)) {
+            params.append('watch', String(p.index));
+            if (!watched.has(p.index)) watched.set(p.index, slidesData[p.index]?.html_content);
+        }
+        if (!params.has('watch')) return;
+        refreshing = true;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 12000);
+        try {
+            const next = await chatAPI(url + '?' + params, undefined, controller.signal);
+            if (!visible()) return;
+            if (next.id !== job.id || !Array.isArray(next.pages)) throw new Error('进度数据不完整');
+            for (const page of next.pages) {
+                if (page.status === 'running' || !watched.has(page.index)) continue;
+                const source = watched.get(page.index);
+                watched.delete(page.index);
+                if (!page.changed || next.rolled_back) continue;
+                const local = slidesData[page.index];
+                const editing = page.index === currentSlideIndex && (currentMode !== 'preview' ||
+                    (typeof quickEditMode !== 'undefined' && quickEditMode));
+                if (page.stale) {
+                    page.message = '该页后来有更新，请核对最新版本';
+                } else if (local && page.html_content && String(local.slide_id || 'index:' + page.index) === page.slide_id &&
+                    local.html_content === source && source === getInitialSlideState(page.index) &&
+                    !editing && !hasPendingAgentProposal(page.index)) {
+                    syncAppliedSlideHtml(page.index, page.html_content);
+                } else {
+                    page.message = '已保留当前编辑，请核对最新版本';
+                }
+            }
+            failures = 0;
+            Object.assign(job, next);
+            update();
+        } catch (error) {
+            if (visible()) {
+                stopped = [401, 403, 404].includes(error.status);
+                failures += 1;
+                heading.textContent = stopped ? '该批次已不可访问，请重新打开会话' : '暂时无法同步进度，将自动重试';
+            }
+        } finally {
+            clearTimeout(timeout);
+            refreshing = false;
+            schedule(Math.min(15000, 1500 * 2 ** Math.min(failures, 4)));
+        }
+    };
+    root.refreshProgress = schedule;
     const update = () => {
+        if (job.rolled_back) {
+            heading.textContent = '此批次已回滚';
+            pages.replaceChildren();
+            actions.replaceChildren();
+            return;
+        }
+        const busy = running || job.pages.some(p => p.status === 'running');
         const done = job.pages.filter(p => p.status === 'done').length;
         const failed = job.pages.filter(p => p.status === 'failed');
-        const pending = job.pages.filter(p => p.status === 'pending' || (p.status === 'running' && Date.now() / 1000 - p.started > 900));
+        const pending = job.pages.filter(p => p.status === 'pending');
         const repairable = job.pages.filter(p => p.issues?.length);
         const label = {review: '页面体检', repair: '批量修复', edit: '批量编辑', query: '页面分析'}[job.action];
         heading.textContent = label + ' · 已完成 ' + done + '/' + job.pages.length + (failed.length ? ' · ' + failed.length + ' 页失败' : '');
@@ -1426,11 +1500,11 @@ function renderDeckJob(job, bucket, reply, turn) {
             if (p.message && (p.status === 'failed' || job.action !== 'review' || !p.issues?.length)) {
                 row.append(chatElement('div', 'editor-batch-issue', cleanAgentSummary(p.message)));
             }
-            if (!running && p.status === 'failed') row.append(makeAgentActionButton('重试本页', 'fa-rotate-right', 'ghost', () => run([p])));
+            if (!busy && p.status === 'failed') row.append(makeAgentActionButton('重试本页', 'fa-rotate-right', 'ghost', () => run([p])));
             pages.append(row);
         }
         actions.replaceChildren();
-        if (running) return;
+        if (busy) return;
         if (pending.length) actions.append(makeAgentActionButton('继续未处理页', 'fa-play', 'ghost', () => run(pending)));
         if (job.action === 'review' && repairable.length && done + failed.length === job.pages.length) {
             actions.append(makeAgentActionButton('修复全部问题', 'fa-wand-magic-sparkles', 'primary', () => {
@@ -1462,30 +1536,41 @@ function renderDeckJob(job, bucket, reply, turn) {
             while (todo.length) {
                 const page = todo.shift();
                 page.status = 'running'; page.started = Date.now() / 1000; update();
+                const source = slidesData[page.index]?.html_content;
+                let submitted = false;
                 try {
-                    const source = slidesData[page.index]?.html_content;
                     if (!source) throw new Error('页面尚未就绪，请刷新后重试');
                     let layout = [];
                     const screenshot = await captureSlideScreenshot({index: page.index, source, onLayout: value => {layout = value;}});
                     if (!screenshot) throw new Error(visionCaptureError || '截图失败');
+                    submitted = true;
                     const result = await chatAPI(url + '/pages/' + page.index, {html_content: source, screenshot, layout,
                         images: turn.images || [], references: turn.references || []});
+                    if (result.index !== page.index || !result.status) throw new Error('等待确认本页结果');
+                    submitted = false;
                     Object.assign(page, result);
                     if (result.changed && slidesData[page.index]?.html_content === source) {
                         syncAppliedSlideHtml(page.index, result.html_content);
                     }
                 } catch (error) {
-                    page.status = 'failed';
-                    page.message = error.message || '本页未完成，请重试';
+                    if (submitted && (!error.status || error.status >= 500)) {
+                        // A lost reply may follow a successful save. Reconcile by GET before offering a retry.
+                        watched.set(page.index, source);
+                        page.message = '正在核对保存结果';
+                    } else {
+                        page.status = 'failed';
+                        page.message = error.message || '本页未完成，请重试';
+                    }
                 }
                 update();
             }
         };
         try { await Promise.all([worker(), worker()]); }
-        finally { running = false; bucket.running--; update(); }
+        finally { running = false; bucket.running--; update(); schedule(); }
     };
     root.append(heading, pages, actions);
     reply.replaceChildren(root);
     update();
+    schedule();
     return {run};
 }
