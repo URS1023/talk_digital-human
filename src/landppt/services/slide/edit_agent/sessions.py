@@ -123,7 +123,7 @@ def append_message(db, chat, role, content, attachments=()):
         chat.title = " ".join(content.split())[:36] or chat.title
     chat.updated_at = time.time()
     db.add(ChatMessage(session_id=chat.session_id, role=role, content=content,
-                       attachments=[str(name)[:180] for name in attachments][:12]))
+                       attachments=[str(name)[:180] for name in attachments][:14]))
 
 
 async def prepare_turn(db, owner, request, *, write=True):

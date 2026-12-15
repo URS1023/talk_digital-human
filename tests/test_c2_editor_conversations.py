@@ -381,3 +381,18 @@ def test_editor_technical_output_never_leaks_into_stream_or_restored_history(raw
     assert event["summary"] == expected
     assert ChatMessage(role="assistant", content=raw).public()["content"] == expected
     assert ChatMessage(role="user", content=raw).public()["content"] == raw
+
+
+@pytest.mark.asyncio
+async def test_history_keeps_names_for_all_ten_images_and_four_documents_without_payloads(editor):
+    session = await chat(editor)
+    images = [{"name": f"图片{i}.png", "url": screenshot()} for i in range(10)]
+    documents = [{"name": f"讲义{i}.txt", "text": "附件原文不写入会话"} for i in range(4)]
+    body = {"sessionId": session, "projectId": "document-test", "slideIndex": 1,
+            "slideContent": "unchanged canvas", "userRequest": "检查这些资料", "slideScreenshot": screenshot(),
+            "images": images, "references": documents}
+    result = await editor.client.post(BASE + "/stream", json=body)
+    assert result.status_code == 200 and len(editor.calls) == 1
+    saved = (await editor.client.get(URL + "/sessions", params={"session_id": session})).json()
+    assert saved["messages"][0]["attachments"] == [item["name"] for item in images + documents]
+    assert "data:image" not in str(saved) and "附件原文不写入会话" not in str(saved)
