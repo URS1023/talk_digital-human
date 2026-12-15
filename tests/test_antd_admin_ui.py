@@ -259,8 +259,8 @@ def test_admin_settings_keep_navigation_and_save_reachable(
     admin(page, load, "oauth" if scene == "oauth" else "smtp", credits_enabled=False)
     if scene == "resend":
         page.get_by_role("radio", name="Resend", exact=True).check()
-    assert page.locator('.admin-navigation a[href="/admin/credits"]').count() == 0
-    assert page.locator('.admin-navigation a[aria-current="page"]').count() == 1
+    assert page.locator('.admin-navigation').count() == 0
+    assert page.get_by_role("link", name="返回管理后台").get_attribute("href") == "/admin"
     assert page.evaluate("document.documentElement.scrollWidth") <= width
     page.locator(".admin-page input:visible").last.scroll_into_view_if_needed()
     button = page.locator(".settings-savebar .ant-btn-primary")
@@ -289,3 +289,25 @@ def test_mail_save_validates_active_provider_and_preserves_hidden_values(
     page.get_by_role("button", name="保存邮件设置", exact=True).click()
     page.get_by_text("操作完成", exact=True).wait_for()
     assert writes == [("http://ui.test/admin/api/smtp", config)]
+
+
+@pytest.mark.parametrize("width,credits", [(1440, True), (390, False), (320, True)])
+def test_administration_directory_is_a_separate_role_gated_page(ui_page, width, credits):
+    page, load = ui_page
+    page.set_viewport_size({"width": width, "height": 760})
+    requests = []
+    page.on("request", lambda request: requests.append(request.url))
+    load("pages/admin/directory.html", path="/admin", credits_enabled=credits)
+    tools = page.get_by_role("navigation", name="管理工具")
+    assert tools.is_visible()
+    expected = {"/admin/users", "/admin/ai-providers", "/admin/model-center", "/admin/smtp",
+                "/admin/oauth", "/admin/community", "/ai-config"}
+    if credits:
+        expected.add("/admin/credits")
+    assert {link.get_attribute("href") for link in tools.locator("a").all()} == expected
+    assert not [url for url in requests if "/admin/api/" in url]
+    assert not page.locator(".app-sidebar,.admin-navigation").count()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    load("pages/admin/directory.html", path="/admin", user=dict(username="creator", is_admin=False))
+    assert not page.get_by_role("navigation", name="管理工具").count()
+    assert page.get_by_text("需要管理员权限").is_visible()

@@ -40,6 +40,10 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
   const authPage = data.page === 'auth';
   const home = data.page === 'home';
   const dashboard = data.page === 'dashboard';
+  const adminTool = !!data.user?.is_admin &&
+    ((data.page.startsWith('admin-') && data.page !== 'admin-directory') || data.page === 'model-center');
+  const parent = adminTool ? { href: '/admin', label: '返回管理后台' }
+    : data.user ? { href: '/dashboard', label: '创作空间' } : { href: '/home', label: '返回首页' };
   const fullScreen = ['slides-editor', 'generator-workspace'].includes(data.page);
   const { modal, message } = App.useApp();
   const [notice, setNotice] = useState<ApiData>();
@@ -119,7 +123,7 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
         {!fullScreen && <header className="app-header">
           {dashboard || home || authPage
             ? <a className="app-brand cw-brand" href={dashboard ? '/home' : data.user ? '/dashboard' : '/home'}><BrandSymbol /> 云智课件</a>
-            : <div className="cw-back"><a href={data.user ? '/dashboard' : '/home'}><ArrowLeftOutlined aria-hidden />{data.user ? '创作空间' : '返回首页'}</a></div>}
+            : <div className="cw-back"><a href={parent.href}><ArrowLeftOutlined aria-hidden />{parent.label}</a></div>}
           {authPage ? (
             <Space size={8} className="app-account">
               <AppearanceToggle />

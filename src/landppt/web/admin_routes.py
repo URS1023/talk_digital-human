@@ -168,97 +168,45 @@ async def get_admin_user_required(
     return user
 
 
-# Redirect /admin to /admin/users
+def _admin_page(request: Request, user: User, template: str):
+    return templates.TemplateResponse(
+        request,
+        template,
+        {"user": user, "credits_enabled": app_config.enable_credits_system},
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
 @router.get("", response_class=HTMLResponse)
 async def admin_root(request: Request, user: User = Depends(get_admin_user_required)):
-    """Redirect to admin users page"""
-    from fastapi.responses import RedirectResponse
-    return RedirectResponse(url="/admin/users", status_code=302)
+    return _admin_page(request, user, "pages/admin/directory.html")
 
 
-# Admin pages
 @router.get("/users", response_class=HTMLResponse)
-async def admin_users_page(
-    request: Request,
-    user: User = Depends(get_admin_user_required)
-):
-
-    """Admin user management page"""
-    return templates.TemplateResponse(
-        "pages/admin/users.html",
-        {
-            "request": request,
-            "user": user,
-            "credits_enabled": app_config.enable_credits_system
-        }
-    )
+async def admin_users_page(request: Request, user: User = Depends(get_admin_user_required)):
+    return _admin_page(request, user, "pages/admin/users.html")
 
 
 @router.get("/credits", response_class=HTMLResponse)
-async def admin_credits_page(
-    request: Request,
-    user: User = Depends(get_admin_user_required)
-):
-    """Admin credits/points management page"""
+async def admin_credits_page(request: Request, user: User = Depends(get_admin_user_required)):
     if not app_config.enable_credits_system:
         raise HTTPException(status_code=404, detail="积分系统未启用")
-    
-    return templates.TemplateResponse(
-        "pages/admin/credits.html",
-        {
-            "request": request,
-            "user": user,
-            "credits_enabled": app_config.enable_credits_system,
-        }
-    )
+    return _admin_page(request, user, "pages/admin/credits.html")
 
 
 @router.get("/smtp", response_class=HTMLResponse)
-async def admin_smtp_page(
-    request: Request,
-    user: User = Depends(get_admin_user_required)
-):
-    """Admin SMTP settings page"""
-    return templates.TemplateResponse(
-        "pages/admin/smtp.html",
-        {
-            "request": request,
-            "user": user,
-            "credits_enabled": app_config.enable_credits_system
-        }
-    )
+async def admin_smtp_page(request: Request, user: User = Depends(get_admin_user_required)):
+    return _admin_page(request, user, "pages/admin/smtp.html")
 
 
 @router.get("/oauth", response_class=HTMLResponse)
-async def admin_oauth_page(
-    request: Request,
-    user: User = Depends(get_admin_user_required)
-):
-    """Admin OAuth settings page"""
-    return templates.TemplateResponse(
-        "pages/admin/oauth.html",
-        {
-            "request": request,
-            "user": user,
-            "credits_enabled": app_config.enable_credits_system
-        }
-    )
+async def admin_oauth_page(request: Request, user: User = Depends(get_admin_user_required)):
+    return _admin_page(request, user, "pages/admin/oauth.html")
 
 
 @router.get("/community", response_class=HTMLResponse)
-async def admin_community_page(
-    request: Request,
-    user: User = Depends(get_admin_user_required)
-):
-    """Admin community operations page."""
-    return templates.TemplateResponse(
-        "pages/admin/community.html",
-        {
-            "request": request,
-            "user": user,
-            "credits_enabled": app_config.enable_credits_system,
-        }
-    )
+async def admin_community_page(request: Request, user: User = Depends(get_admin_user_required)):
+    return _admin_page(request, user, "pages/admin/community.html")
 
 
 def _get_env_file_path() -> Path:
