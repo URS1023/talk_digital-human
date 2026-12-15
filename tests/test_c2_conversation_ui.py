@@ -611,3 +611,39 @@ def test_unsent_instructions_follow_their_slide_scope_and_session(ui_page):
     panel.get_by_text("全部页面", exact=True).click()
     expect(field).to_have_value("全套统一字体")
     assert not state["errors"]
+
+
+def test_ime_confirmation_and_shift_enter_do_not_submit_a_paid_turn(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    turns = []
+
+    def finish(route):
+        turns.append(route.request.post_data_json)
+        result = {"type": "run_finished", "status": "completed", "summary": "指令已执行"}
+        route.fulfill(content_type="text/event-stream", body="data: " + json.dumps(result) + "\n\n")
+
+    page.route("**/slide-edit-agent/stream", finish)
+    field = page.get_by_role("textbox", name="AI 编辑指令")
+    field.fill("稿件")
+    for composing in [{"isComposing": True}, {"keyCode": 229}]:
+        assert field.evaluate(
+            """(e, flags) => e.dispatchEvent(new KeyboardEvent('keydown',
+               {key:'Enter', code:'Enter', ...flags, bubbles:true, cancelable:true}))""", composing,
+        )
+        expect(field).to_have_value("稿件")
+    field.press("End")
+    field.press("Shift+Enter")
+    field.press_sequentially("abc")
+    expect(field).to_have_value("稿件\nabc")
+    assert not turns
+    with page.expect_response("**/slide-edit-agent/stream"):
+        field.press("Enter")
+    expect(page.get_by_text("指令已执行", exact=True)).to_be_visible()
+    assert [turn["userRequest"] for turn in turns] == ["稿件\nabc"]
+    expect(field).to_have_value("")
+    page.locator(".slide-thumbnail").nth(1).click()
+    page.locator(".slide-thumbnail").first.click()
+    expect(field).to_have_value("")
+    assert not state["errors"]

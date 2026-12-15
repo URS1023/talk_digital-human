@@ -199,7 +199,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const aiInputBox = document.getElementById('aiInputBox');
     if (aiInputBox) {
         aiInputBox.addEventListener('keydown', function (event) {
-            if (event.key === 'Enter' && !event.shiftKey) {
+            if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
                 event.preventDefault();
                 sendAIMessage();
             }
@@ -211,7 +211,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const aiNativeInputBox = document.getElementById('aiNativeInputBox');
     if (aiNativeInputBox) {
         aiNativeInputBox.addEventListener('keydown', function (event) {
-            if (event.key === 'Enter' && !event.shiftKey) {
+            if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
                 event.preventDefault();
                 sendNativeChatMessage();
             }

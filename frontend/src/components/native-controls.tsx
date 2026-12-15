@@ -87,8 +87,19 @@ export function NativeControls({ root, extraRoots = noExtraRoots }: { root: HTML
     const status = invalid.current.has(node) ? 'error' as const : undefined;
     const blur = () => { if (node.isConnected && records.current.has(node)) node.dispatchEvent(new FocusEvent('blur')); };
     const keyDown = (event: React.KeyboardEvent) => {
-      // Forward Enter shortcuts but keep Tab/Escape under Ant's focus handling.
-      if (event.key === 'Enter') { const forwarded = new KeyboardEvent(event.type, { key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, bubbles: true, cancelable: true }); if (!node.dispatchEvent(forwarded)) event.preventDefault(); else if (event.type === 'keydown' && node instanceof HTMLInputElement && node.form && !event.ctrlKey && !event.metaKey) { event.preventDefault(); node.form.requestSubmit(); } }
+      // Candidate confirmation belongs to the IME. Keep modifier keys on
+      // forwarded Enter so Shift+Enter can insert a newline in text areas.
+      if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
+      const forwarded = new KeyboardEvent(event.type, {
+        key: event.key, code: event.code, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey, altKey: event.altKey, bubbles: true, cancelable: true,
+      });
+      if (!node.dispatchEvent(forwarded)) event.preventDefault();
+      else if (event.type === 'keydown' && node instanceof HTMLInputElement && node.form
+               && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        node.form.requestSubmit();
+      }
     };
     const primary = /primary|accent/.test(node.className) || node.classList.contains('active') || node.matches('#aiSendBtn,#aiNativeSendBtn,.speech-btn-dark,.outline-modal-btn--solid,.tpl-confirm-btn,.image-library-action:not(.secondary),.ai-optimize-confirm');
     const icon = node.matches('#aiImageUploadBtn,#aiNativeImageUploadBtn') ? <PictureOutlined aria-hidden /> : node.id === 'aiVisionToggleBtn' ? <EyeOutlined aria-hidden /> : node.matches('#aiClearContextBtn,#aiNativeClearContextBtn,.ai-clear-context-btn') ? <ClearOutlined aria-hidden /> : node.matches('.ai-native-dialog-btn') ? <CommentOutlined aria-hidden /> : undefined;
