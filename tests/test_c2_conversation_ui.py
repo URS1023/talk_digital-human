@@ -359,3 +359,78 @@ def test_delayed_reference_and_upload_stay_on_the_original_page(ui_page):
     expect(editor.get_by_role("button", name="移除资料 首屏.txt")).to_be_visible()
     expect(page.locator("#aiUploadedImages img")).to_have_attribute("alt", "首屏.svg")
     assert not state["errors"]
+
+
+def test_svg_and_bmp_are_sent_as_valid_pixels_even_when_gallery_is_offline(ui_page):
+    import base64
+    from io import BytesIO
+
+    from PIL import Image
+    from landppt.services.slide.edit_agent.references import validate_image
+
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    uploads, payloads, remote = [], [], []
+    page.on("request", lambda req: remote.append(req.url) if "external.invalid" in req.url else None)
+
+    def offline(route):
+        uploads.append(route.request.post_data_buffer)
+        route.fulfill(status=503, json={"success": False})
+
+    def finish(route):
+        payloads.append(route.request.post_data_json)
+        data = {"type": "run_finished", "status": "completed", "summary": "已读取两张参考图"}
+        route.fulfill(content_type="text/event-stream", body="data: " + json.dumps(data) + "\n\n")
+
+    page.route("**/api/image/upload", offline)
+    page.route("**/slide-edit-agent/stream", finish)
+    svg = (b'<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="2000">'
+           b'<rect width="100%" height="100%" fill="#ff0000"/>'
+           b'<image href="https://external.invalid/pixel" width="1" height="1"/></svg>')
+    bmp = BytesIO()
+    Image.new("RGB", (3, 2), (0, 128, 255)).save(bmp, "BMP")
+    page.locator("#aiImageFileInput").set_input_files([
+        dict(name="矢量图.svg", mimeType="image/svg+xml", buffer=svg),
+        dict(name="教材插图.bmp", mimeType="image/bmp", buffer=bmp.getvalue()),
+    ])
+    expect(page.locator("#aiUploadedImages img")).to_have_count(2)
+    assert len(uploads) == 2 and svg in uploads[0] and bmp.getvalue() in uploads[1]
+    field = page.get_by_role("textbox", name="AI 编辑指令")
+    field.fill("参考两张图调整标题")
+    with page.expect_response("**/slide-edit-agent/stream"):
+        field.press("Enter")
+    expect(page.get_by_text("已读取两张参考图", exact=True)).to_be_visible()
+    images = payloads[0]["images"]
+    assert [image["name"] for image in images] == ["矢量图.svg", "教材插图.bmp"]
+    for image, size, color in zip(images, [(2048, 1024), (3, 2)], [(255, 0, 0), (0, 128, 255)], strict=True):
+        url = validate_image(image["url"])
+        assert url.startswith("data:image/png;base64,")
+        with Image.open(BytesIO(base64.b64decode(url.split(",", 1)[1]))) as decoded:
+            assert decoded.size == size
+            assert decoded.convert("RGB").getpixel((1, 1)) == color
+    assert not remote and not state["errors"]
+
+
+def test_unreadable_or_oversized_images_do_not_block_the_next_upload(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    uploads = []
+
+    def save(route):
+        uploads.append(route.request.post_data_buffer)
+        route.fulfill(json={"success": True, "image_id": "survivor"})
+
+    page.route("**/api/image/upload", save)
+    page.route("**/api/image/survivor/info", lambda r: r.fulfill(json={"success": True, "image_info": {"title": "徽标"}}))
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><circle r="10"/></svg>'
+    page.locator("#aiImageFileInput").set_input_files([
+        dict(name="损坏.bmp", mimeType="image/bmp", buffer=b"invalid"),
+        dict(name="超大.svg", mimeType="image/svg+xml", buffer=svg.replace(b'="30"', b'="30000"')),
+        dict(name="徽标.svg", mimeType="image/svg+xml", buffer=svg),
+    ])
+    expect(page.locator('#aiUploadedImages img[alt="徽标.svg"]')).to_be_visible()
+    expect(page.locator("#aiUploadedImages img")).to_have_count(1)
+    assert len(uploads) == 1 and svg in uploads[0]
+    assert not state["errors"]

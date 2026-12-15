@@ -121,7 +121,7 @@
             // 支持的图片格式
             const supportedTypes = [
                 'image/jpeg', 'image/jpg', 'image/png', 'image/gif',
-                'image/webp', 'image/bmp', 'image/svg+xml'
+                'image/webp', 'image/bmp', 'image/x-ms-bmp', 'image/x-bmp', 'image/svg+xml'
             ];
 
             const validFiles = [];
@@ -173,6 +173,42 @@
             uploadFiles(validFiles);
         }
 
+        // Keep the original file for the gallery. The model accepts raster
+        // images only, so prepare a bounded copy without inserting SVG markup.
+        async function editorReferenceData(file) {
+            const source = new Image();
+            const blobUrl = URL.createObjectURL(file);
+            try {
+                await new Promise((resolve, reject) => {
+                    source.onload = resolve;
+                    source.onerror = () => reject(new Error('图片已损坏或格式不支持，请重新选择'));
+                    source.src = blobUrl;
+                });
+                const width = source.naturalWidth;
+                const height = source.naturalHeight;
+                if (!width || !height || width * height > 32000000 || Math.max(width, height) > 32768) {
+                    throw new Error('图片尺寸过大或无效，请缩小后再试');
+                }
+                if (!/^(?:image\/(?:svg\+xml|(?:x-(?:ms-)?)?bmp))$/i.test(file.type)) {
+                    return await readFileAsDataUrl(file);
+                }
+                const scale = Math.min(1, 2048 / Math.max(width, height));
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.max(1, Math.round(width * scale));
+                canvas.height = Math.max(1, Math.round(height * scale));
+                const context = canvas.getContext('2d');
+                if (!context) throw new Error('无法转换参考图片，请另存为 PNG 后重试');
+                context.drawImage(source, 0, 0, canvas.width, canvas.height);
+                const copy = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+                if (!copy || copy.size > 12 * 1024 * 1024) {
+                    throw new Error('转换后的参考图过大，请缩小后再试');
+                }
+                return await readFileAsDataUrl(copy);
+            } finally {
+                URL.revokeObjectURL(blobUrl);
+            }
+        }
+
         async function uploadFiles(files) {
             if (files.length === 0) return;
 
@@ -187,37 +223,23 @@
                     const file = files[i];
                     if (visibleChat?.composer === composer) updateUploadProgress((i / files.length) * 100, `上传中 ${i + 1}/${files.length}: ${file.name}`);
 
-                    let dataUrl = null;
+                    let dataUrl;
                     try {
-                        const maybe = await readFileAsDataUrl(file);
-                        dataUrl = typeof maybe === 'string' ? maybe : null;
-                    } catch (e) {
-                        // 忽略读取失败，继续走上传URL
+                        dataUrl = await editorReferenceData(file);
+                    } catch (error) {
+                        showNotification(file.name + '：' + (error.message || '无法读取图片，请重新选择'), 'error');
+                        continue;
                     }
 
                     const result = await uploadSingleFile(file);
-                    if (result.success) {
-                        addUploadedImage({
-                            ...result.data,
-                            dataUrl: dataUrl
-                        }, composer.images);
-                        addedCount++;
-                    } else {
-                        // 即使上传失败，仍允许用 dataUrl 参与对话（视觉模式）
-                        if (dataUrl) {
-                            addUploadedImage({
-                                id: null,
-                                name: file.name,
-                                size: file.size,
-                                url: '',
-                                file: file,
-                                dataUrl: dataUrl
-                            }, composer.images);
-                            addedCount++;
-                            showNotification(`上传失败，已改用本地图片参与对话：${file.name}`, 'warning');
-                        } else {
-                            showNotification(`上传失败: ${file.name} - ${result.message}`, 'error');
-                        }
+                    // A failed gallery write must not discard the local reference.
+                    const image = result.success ? result.data : {
+                        id: null, name: file.name, size: file.size, url: '', file,
+                    };
+                    addUploadedImage({ ...image, dataUrl }, composer.images);
+                    addedCount++;
+                    if (!result.success && visibleChat?.composer === composer) {
+                        showNotification('上传失败，已改用本地图片参与对话：' + file.name, 'warning');
                     }
                 }
 
