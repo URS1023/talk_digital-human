@@ -42,9 +42,9 @@ function ComposerForm({ data, compact }: { data: ApiData; compact: boolean }) {
   const values = creationModeFields({ ...initial, ...watched });
   const isVideo = values.content_mode === videoExplainer;
   const selectedStyle = pptStyleSelection(values);
-  const [sourceTab, setSourceTab] = useState(draft.current.sourceTab); const [files, setFiles] = useState<File[]>(draft.current.files);
+  const [sourceTab, setSourceTab] = useState<string>(data.initialSourceTab || draft.current.sourceTab); const [files, setFiles] = useState<File[]>(draft.current.files);
   const [warning, setWarning] = useState('');
-  const [chatOpen, setChatOpen] = useState(!!draft.current.chatOpen);
+  const [chatOpen, setChatOpen] = useState(!data.initialSourceTab && !!draft.current.chatOpen);
   const { pending, error, redirect } = feedback;
   const locked = draft;
   const mounted = useRef(true);

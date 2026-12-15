@@ -35,7 +35,6 @@ import {
   ReloadOutlined,
   SaveOutlined,
   SendOutlined,
-  SettingOutlined,
   StopOutlined,
   ThunderboltOutlined,
   UploadOutlined,
@@ -53,6 +52,8 @@ import {
 import '../components/banana-slides/banana-slides.css';
 
 type WorkspaceStep = 'config' | 'outline' | 'descriptions' | 'studio';
+
+import { openImageDeck } from '../components/courseware/import-pptx';
 
 const QUICK_EDIT_CHIPS = [
   '放大主标题字号，提高文字对比度和清晰度',
@@ -637,11 +638,10 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
   const renderStatusBanner = () => (
     <div className="banana-header">
       <div className="banana-title-group">
-        <span className="banana-badge" aria-hidden>🍌</span>
         <div>
-          <h1>图像 PPT 工作台 · Banana Slides</h1>
+          <h1>视觉课件</h1>
           <p className="banana-subtitle">
-            独立端到端图像直出模块：构思大纲 → 视觉描述 → GPT-Image 整页生图 → 框选局部重绘 → PPTX / PDF 导出
+            确认大纲、绘制页面，完成后可与矢量页混排，继续配音和发布。
           </p>
         </div>
       </div>
@@ -649,16 +649,14 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
         {status && (
           <>
             <Tag color={status.llm.configured ? 'success' : 'warning'}>
-              文本模型：{status.llm.model || status.llm.provider}
+              大纲{status.llm.configured ? '已配置' : '未配置'}
             </Tag>
             <Tag color={status.image.configured ? 'gold' : 'error'}>
-              生图模型：{status.image.configured ? status.image.model : '未配置 GPT-Image'}
+              绘图{status.image.configured ? '已配置' : '未配置'}
             </Tag>
           </>
         )}
-        <Button size="small" icon={<SettingOutlined />} href="/ai-config#image-service">
-          模型配置
-        </Button>
+        <Button size="small" href="/projects">我的课件</Button>
       </div>
     </div>
   );
@@ -913,6 +911,14 @@ export default function BananaSlidesPage({ data: _data }: { data?: ApiData }) {
         </div>
 
         <Space wrap size={8}>
+          <Button type="primary" loading={busyAction === 'unify'} disabled={!completedCount || completedCount !== pages.length || !!busyAction}
+            title="首次将所有完成页存入我的课件。再次打开保留精修结果，可在素材中重新选取源页。"
+            onClick={async () => {
+              setBusyAction('unify');
+              try { await openImageDeck(activeProject.id, 'studio_url'); }
+              catch (e) { message.error((e as Error).message); }
+              finally { setBusyAction(''); }
+            }}>精修、制片与发布</Button>
           <Button
             icon={<FullscreenOutlined />}
             disabled={completedCount === 0}

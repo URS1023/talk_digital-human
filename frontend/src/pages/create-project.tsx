@@ -1,7 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { App, Button, Empty, Flex, InputNumber, Select, Space, Tag } from 'antd';
 import {
-  ArrowRightOutlined,
   BookOutlined,
   FileTextOutlined,
   RocketOutlined,
@@ -13,6 +12,10 @@ import CreateComposer from '../components/create-composer';
 import { bananaApi, type BananaStylePreset } from '../components/banana-slides/types';
 import { navigatePage } from '../navigation';
 import '../components/ambient-wizard.css';
+
+import ImportPptx, { openImageDeck } from '../components/courseware/import-pptx';
+
+const EduSlidePage = lazy(() => import('./eduslide'));
 
 type WizardMode = 'vector' | 'image2k' | 'textbook' | 'document' | 'video';
 
@@ -32,14 +35,14 @@ const MODE_CARDS: Array<{
   {
     key: 'image2k',
     title: '2K 视觉生图 PPT',
-    desc: 'GPT-Image-2.6 整页海报直出，支持框选局部重绘',
+    desc: '先确认内容与风格，再生成可局部重绘的图片页',
     badge: { text: '上新', tone: 'new' },
     icon: <ThunderboltOutlined aria-hidden />,
   },
   {
     key: 'textbook',
     title: '教材 PDF 拆章',
-    desc: 'MinerU 4.4.6 自动分章、识公式并裁剪原书插图',
+    desc: '识别章节和原书插图，按课次备课',
     badge: { text: '热门', tone: 'hot' },
     icon: <BookOutlined aria-hidden />,
   },
@@ -52,7 +55,7 @@ const MODE_CARDS: Array<{
   {
     key: 'video',
     title: 'PPT 转数字人视频',
-    desc: '选用已有课件一键合成 1080p 真人绿幕播讲成片',
+    desc: '导入本地 PPTX 或选择已有课件，制作 2D 或真人讲解',
     icon: <VideoCameraOutlined aria-hidden />,
   },
 ];
@@ -77,20 +80,29 @@ export default function CreateProject({ data }: { data: ApiData }) {
 
   const [videoSources, setVideoSources] = useState<{ landppt: any[]; banana: any[] } | null>(null);
   const { message } = App.useApp();
+  const [sourceError, setSourceError] = useState(false);
+  const [reloadSources, setReloadSources] = useState(0);
+  useEffect(() => {
+    const url = new URL(location.href);
+    url.searchParams.set('mode', mode);
+    history.replaceState(history.state, '', url);
+  }, [mode]);
 
   useEffect(() => {
     if (mode !== 'video' || videoSources) return;
     const controller = new AbortController();
+    setSourceError(false);
     void fetch('/api/digital-human/sources', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
       .then(res => (res.ok ? res.json() : null))
       .then(json => {
-        if (!controller.signal.aborted && json?.success) {
+        if (!json?.success) throw new Error();
+        if (!controller.signal.aborted) {
           setVideoSources({ landppt: json.landppt || [], banana: json.banana || [] });
         }
       })
-      .catch(() => { /* ignore in isolated test mode */ });
+      .catch(() => { if (!controller.signal.aborted) setSourceError(true); });
     return () => controller.abort();
-  }, [mode, videoSources]);
+  }, [mode, videoSources, reloadSources]);
 
   useEffect(() => {
     if (mode !== 'image2k' || presets.length) return;
@@ -143,7 +155,7 @@ export default function CreateProject({ data }: { data: ApiData }) {
       <div className="page-heading ac-wizard-hero">
         <div>
           <h1>创建 PPT</h1>
-          <p>云智课件统一创作向导：一处入口直达矢量可编辑、2K 视觉生图、MinerU 教材拆章与数字人视频</p>
+          <p>从主题、资料或已有课件开始，随时回到作品库继续制作。</p>
         </div>
         <Button href="/projects">项目列表</Button>
       </div>
@@ -178,7 +190,7 @@ export default function CreateProject({ data }: { data: ApiData }) {
               <strong>文档导入提示：</strong>在下方创作面板中直接上传 Word / PDF / Markdown / TXT 参考资料，系统会自动抽取结构并生成可编辑矢量 PPT。
             </div>
           )}
-          <CreateComposer data={data} />
+          <CreateComposer key={mode} data={{ ...data, initialSourceTab: mode === 'document' ? 'file' : 'manual' }} />
         </div>
       )}
 
@@ -242,47 +254,23 @@ export default function CreateProject({ data }: { data: ApiData }) {
         </div>
       )}
 
-      {/* Mode 3: Textbook PDF Split via MinerU 4.4.6 */}
       {mode === 'textbook' && (
         <div className="ac-wizard-panel">
-          <div className="ac-dropzone">
-            <Tag color="processing" style={{ position: 'absolute', top: 14, left: 16 }}>
-              已对接内网 MinerU 4.4.6 深度版面解析
-            </Tag>
-            <div className="ac-fan-stack" aria-hidden="true">
-              <div className="ac-fan-card">PDF</div>
-              <div className="ac-fan-card">章节</div>
-              <div className="ac-fan-card">插图</div>
-              <div className="ac-fan-card">公式</div>
-              <div className="ac-fan-card">PPTX</div>
-            </div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--ac-ink-primary)' }}>
-              整本教材 / 长文档 PDF 一键拆章建课
-            </div>
-            <div style={{ fontSize: 13, color: 'var(--ac-ink-muted)', maxWidth: 560 }}>
-              自动识别教材章节目录、保留数学公式与表格、精准裁剪原书高清插图及图注，一键批量导出章节教学 PPTX 与 ZIP 交付包。
-            </div>
-            <div style={{ marginTop: 10 }}>
-              <a className="ac-btn-ai" href="/eduslide">
-                <BookOutlined aria-hidden />
-                <span>进入教材工坊上传 PDF</span>
-                <ArrowRightOutlined aria-hidden />
-              </a>
-            </div>
-          </div>
+          <Suspense fallback={<p role="status">正在读取教材…</p>}><EduSlidePage data={data} embedded /></Suspense>
         </div>
       )}
 
       {/* Mode 5: PPT to Digital Human Video */}
       {mode === 'video' && (
         <div className="ac-wizard-panel">
+          <ImportPptx />
           <Flex justify="space-between" align="center" wrap="wrap" gap={10}>
             <div>
               <strong style={{ fontSize: 15, color: 'var(--ac-ink-heading)' }}>
-                从已有课件一键转 1080p 数字人播讲视频
+                选择已有课件
               </strong>
               <div style={{ fontSize: 12.5, color: 'var(--ac-ink-muted)', marginTop: 2 }}>
-                自动载入 LandPPT 演讲稿或 Banana 2K 图像课件，对接 Qwen 3 TTS · MiMo TTS · QuickTalk HD 绿幕合成
+                沿用课件的页序和讲稿，在演播室选择讲解范围与形象。
               </div>
             </div>
             <a className="ac-btn-ai" href="/digital-human?tab=video">
@@ -291,12 +279,12 @@ export default function CreateProject({ data }: { data: ApiData }) {
             </a>
           </Flex>
 
-          {videoSources && (videoSources.landppt.length > 0 || videoSources.banana.length > 0) ? (
+          {sourceError ? <div role="alert">课件列表载入失败 <Button onClick={() => setReloadSources(n => n + 1)}>重试</Button></div> : !videoSources ? <p role="status">正在读取课件…</p> : (videoSources.landppt.length > 0 || videoSources.banana.length > 0) ? (
             <div className="ac-source-deck-grid">
               {videoSources.landppt.slice(0, 4).map(item => (
                 <div key={`lp-${item.id}`} className="ac-source-deck-card">
                   <div>
-                    <Tag color="blue">矢量课件</Tag>
+                    <Tag color="blue">我的课件</Tag>
                     <div style={{ fontWeight: 700, marginTop: 6 }}>{item.title}</div>
                     <div style={{ fontSize: 12, color: 'var(--ac-ink-muted)' }}>{item.slide_count} 页</div>
                   </div>
@@ -310,7 +298,7 @@ export default function CreateProject({ data }: { data: ApiData }) {
                     <div style={{ fontWeight: 700, marginTop: 6 }}>{item.title}</div>
                     <div style={{ fontSize: 12, color: 'var(--ac-ink-muted)' }}>{item.slide_count} 页已生图</div>
                   </div>
-                  <Button size="small" type="primary" href={`/digital-human?tab=video&source=banana&project=${encodeURIComponent(item.id)}`}>选此课件配数字人</Button>
+                  <Button size="small" type="primary" onClick={() => void openImageDeck(item.id, 'video_url').catch(e => message.error(e.message))}>选此课件配数字人</Button>
                 </div>
               ))}
             </div>
