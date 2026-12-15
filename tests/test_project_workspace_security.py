@@ -105,7 +105,8 @@ def test_explicit_planning_view_stays_accessible_after_slides_exist(
     app.dependency_overrides[get_current_user_required] = lambda: _user(7)
     response = TestClient(app).get("/projects/owned/todo" + query)
     assert response.status_code == 200
-    assert response.json() == {"template": "pages/project/project_slides_editor.html", "view": expected}
+    template = "todo_board_with_editor.html" if expected == "generate" else "todo_board.html"
+    assert response.json() == {"template": "pages/project/" + template, "view": None}
     assert "no-store" in response.headers["cache-control"]
     assert manager.get_project.await_count == 2
     assert all(

@@ -661,26 +661,12 @@
         'standardExport': standard_pptx_export_enabled | default(false),
         'autoRepair': enable_auto_layout_repair | default(false),
         'workspace': ws.state,
-        'workspaceView': workspace_view | default('slides'),
+        'nativeTool': native_tool | default('design'),
         'user': {'username': user.username, 'is_admin': user.is_admin} if user is defined and user else none,
         'creditsEnabled': credits_enabled | default(false)
     } | tojson }}
     </script>
-    {% if workspace_view is defined %}
-    <script id="workspaceData" type="application/json">{
-        "detail": { {% include "components/project/workspace_detail_data.html" %} },
-        "planning": { {% include "components/project/workspace_planning_data.html" %} },
-        "generation": {
-            "page": "generator-workspace", "embedded": true, "projectId": {{ project.project_id | tojson }}, "title": {{ project.title | tojson }},
-            "generationMode": {{ ((project.project_metadata or {}).get('generation_mode', 'freeform')) | tojson }},
-            "unattendedActive": {{ (unattended_active | default(false)) | tojson }},
-            "workspace": {{ ws.state | tojson }},
-            "slideTitles": {{ (project.outline.slides | map(attribute='title', default='未命名页面') | list if project.outline and project.outline.slides else []) | tojson }},
-            "templateInitial": { "topic": {{ project.topic | tojson }}, "templateMode": {{ ((project.project_metadata or {}).get('template_mode', '')) | tojson }} },
-            "generationInitial": { "slides": {{ (project.slides_data or []) | tojson }}, "total": {{ (project.outline.slides | length if project.outline and project.outline.slides else 0) | tojson }}, "status": {{ project.status | tojson }} }
-        }
-    }</script>
-    {% endif %}
+
     <script defer src="/static/js/shared/notification_center.js?v=20261012-antd"></script>
     <script defer src="/static/js/shared/site_notice.js?v=20260322"></script>
     <script defer src="/static/js/shared/unattended_monitor.js?v=20261012"></script>

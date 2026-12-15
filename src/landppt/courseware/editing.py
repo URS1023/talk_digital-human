@@ -122,6 +122,9 @@ def describe(uid, pid, sid):
                              .filter_by(project_id=pid, slide_id=sid).order_by(PageRevision.id.desc()).limit(30))
         return dict(html=row.html_content, version=p.version, digest=digest(row), reference=reference,
                     artwork_change=artwork_change(db, uid, p, md),
+                    artwork_id=(md.get("source_id") or (p.project_metadata or {}).get("source_id"))
+                    if md.get("source_kind") == "banana" else None,
+                    artwork_page=md.get("source_page_id"),
                     book_id=md.get("book_id"), source_pages=md.get("source_pages") or [],
                     regions=md.get("ocr_regions") or [], history=[
                         dict(version=r.version, label=r.label, created=r.created_at) for r in history])

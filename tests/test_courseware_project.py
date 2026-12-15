@@ -61,7 +61,27 @@ def test_import_edit_and_reopen(owner, monkeypatch):
     assert response.status_code == 200, response.text
     links = response.json()
     pid = links["project_id"]
-    assert client.get(links["studio_url"]).status_code == 200
+    assert links["studio_url"] == links["edit_url"] == f"/projects/{pid}/edit"
+    assert links["video_url"] == f"/video-studio?source=landppt&project={pid}"
+    studio = client.get(links["edit_url"])
+    assert studio.status_code == 200 and '"page": "courseware-studio"' in studio.text
+    legacy = client.get(links["edit_url"] + "?workspace=studio&slide=second")
+    assert str(legacy.url).endswith(f"/projects/{pid}/edit?slide=second")
+    assert '"page": "courseware-studio"' in legacy.text
+    for mode in ("design", "export"):
+        url = f"/projects/{pid}/page-tools?tool={mode}&slide=second"
+        assert str(client.get(url).url).endswith(f"/projects/{pid}/edit?slide=second")
+        tools = client.get(url, headers={"Sec-Fetch-Dest": "iframe"})
+        assert tools.status_code == 200 and f'"nativeTool": "{mode}"' in tools.text
+        assert 'id="workspaceData"' not in tools.text
+    detail = client.get(f"/projects/{pid}")
+    assert '"page": "project-detail"' in detail.text
+    for old, new in (("exports", "/exports"), ("sources", "/project-sources")):
+        redirected = client.get(f"/projects/{pid}/edit?workspace={old}")
+        assert str(redirected.url).endswith(f"{new}?project={pid}")
+        assert str(client.get(f"/image-gallery?tab={old}&project={pid}").url) == str(redirected.url)
+    for page in ("presenters", "resources", "template-packages"):
+        assert f'"page": "{page}"' in client.get("/" + page).text
     with SessionLocal() as db:
         p = db.scalar(select(Project).filter_by(project_id=pid, user_id=uid))
         assert p.title == "讲义" and len(p.outline["slides"]) == 2

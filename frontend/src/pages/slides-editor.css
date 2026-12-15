@@ -329,3 +329,12 @@
   .landppt-editor .quick-edit-toolbar { max-width: calc(100vw - 16px); overflow-x: auto; }
 }
 @media (max-height: 500px) { .editor-ant-header { min-height: 44px; } .editor-ant-title > span { display: none; } .editor-ant-toolbar { padding-block: 4px; } .editor-ant-dialog { top: 8px; } .editor-ant-dialog .ant-modal-container { max-height: calc(100dvh - 16px); } .editor-ant-canvas .svg-editor { height: calc(100dvh - 16px); } }
+
+.landppt-editor .cw-render-host { position:fixed; inset:0; z-index:-1; visibility:hidden; pointer-events:none; }
+.cw-export-dialog { padding:14px 20px 22px; background:var(--lp-surface); color:var(--lp-text); min-height:100dvh; overflow:auto; max-height:100dvh; }
+.cw-export-dialog h2 { margin:0; font-size:16px; overflow-wrap:anywhere; }
+.cw-export-dialog h3 { margin:16px 0 6px; font-size:13px; color:var(--lp-secondary); }
+.cw-export-dialog .ant-btn { display:flex; height:auto; justify-content:flex-start; padding:10px 14px; margin-bottom:6px; text-align:left; white-space:normal; }
+.cw-export-dialog small { display:block; font-size:12px; color:var(--lp-secondary); }
+.landppt-editor .cw-standalone.workspace-shell .app-main { padding:0; }
+.landppt-editor .workspace-files-heading .ant-select { min-width:110px; }

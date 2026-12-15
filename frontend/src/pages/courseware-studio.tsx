@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
-import { Alert, App, Button, Empty, Input, Modal, Popconfirm, Segmented, Space, Spin, Tag } from 'antd';
-import { ArrowLeftOutlined, CheckOutlined, EditOutlined, HistoryOutlined, RedoOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Dropdown, Empty, Input, Modal, Popconfirm, Segmented, Space, Spin, Tag } from 'antd';
+import { ArrowLeftOutlined, CheckOutlined, DownloadOutlined, EditOutlined, MoreOutlined, HistoryOutlined, RedoOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { SlideDocument } from '../components/slide-document';
 import { Figures, NewPages, dragKey, readPicture, type Illustration } from '../components/courseware/materials';
+import PageTools, { type PageTool } from '../components/courseware/page-tools';
 import './courseware-studio.css';
 
 type Rect = { x: number; y: number; w: number; h: number };
 type Line = Rect & { text: string; confidence: number; suggestion?: string };
 type Slide = { id: string; index: number; kind: string; title: string; script: string; digest: string };
-type Info = { artwork_change?: { image: string; version: number }; book_id?: string; source_pages?: number[]; html: string; digest: string; version: number; reference: string; regions: Line[]; history: { version: number; label: string; created: number }[] };
+type Info = { artwork_id?: string; artwork_page?: string; artwork_change?: { image: string; version: number }; book_id?: string; source_pages?: number[]; html: string; digest: string; version: number; reference: string; regions: Line[]; history: { version: number; label: string; created: number }[] };
 type Deck = { version: number; title: string; slides: Slide[] };
 type Tool = '校对' | '插图' | '重绘' | '插页' | '历史';
 const fit = (num: number, max = 1) => Math.max(0, Math.min(max, num));
@@ -44,6 +45,7 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
   const pid = encodeURIComponent(data.projectId);
   const base = '/api/courseware/projects/' + pid;
   const { message } = App.useApp();
+  const [pageTool, setPageTool] = useState<PageTool>();
   const [deck, setDeck] = useState<Deck>();
   const [row, setRow] = useState<Slide>();
   const [info, setInfo] = useState<Info>();
@@ -74,7 +76,11 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
   const path = row ? slidePath(base, row.id) : '';
   const scriptDirty = !!row && script !== row.script;
   const pending = !!(picture || preview || (text && rect && text !== info?.regions[selected]?.text));
-  const dirty = pending || scriptDirty;
+  const dirty = pending || scriptDirty || !!(draftOpen && draft.trim()) || (tool === '重绘' && !!prompt.trim());
+  function openTool(next: PageTool) {
+    if (dirty) { message.info('请先保存讲稿、应用画面修改或清空重绘描述。'); return; }
+    if (!busy && row) setPageTool(next);
+  }
   const reset = () => {
     setHot(-1); setSelected(-1); setRect(undefined); setPicture(undefined); setText(''); setPreview(''); setOriginal(false);
   };
@@ -96,7 +102,7 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
   async function load(id?: string, existing?: Deck) {
     const next = existing || await request(base) as Deck;
     const current = next.slides.find(slide => slide.id === id) || next.slides[0];
-    if (!current) { setDeck(next); return; }
+    if (!current) { setDeck(next); setRow(undefined); setInfo(undefined); reset(); return; }
     const detail = await request(slidePath(base, current.id)) as Info;
     if (detail.version !== next.version || detail.digest !== current.digest) throw new Error('编辑期间课件已更新，请重新载入。');
     setDeck(next); setRow(current); setInfo(detail); setScript(current.script);
@@ -107,8 +113,8 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
   }
   useEffect(() => { void run('正在打开课件', () => load(new URLSearchParams(location.search).get('slide') || undefined)); }, [base]);
   const switchTo = (next: Tool) => {
-    if (busy || next === tool || (pending && !window.confirm('放弃当前未应用的画面修改吗？'))) return;
-    reset(); setTool(next);
+    if (busy || next === tool || ((pending || (tool === '重绘' && prompt.trim())) && !window.confirm('放弃当前未应用的画面修改吗？'))) return;
+    reset(); setPrompt(''); setTool(next);
   };
   const edit = async (payload: ApiData, note: string) => {
     if (!row || !info || busy) return false;
@@ -156,7 +162,7 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
     else setRect({ x: Math.min(x, drag.x), y: Math.min(y, drag.y), w: Math.abs(x - drag.x), h: Math.abs(y - drag.y) });
   };
   const finish = () => { drawing.current = null; setRect(r => r && r.w > .004 && r.h > .004 ? r : undefined); };
-  const editorUrl = '/projects/' + pid + '/edit?slide=' + encodeURIComponent(row?.id || '');
+  const projectUrl = '/projects/' + pid;
   const active = hot >= 0 ? hot : selected;
   const line = info?.regions[selected];
   const match = line?.suggestion || (line && reference.split(/[\n。！？]/).map(s => s.trim()).find(s => s.length > 1 && s !== line.text && s.includes(line.text)));
@@ -166,16 +172,31 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
   }}>重新载入</Button>} />;
   return <section className="cw-studio">
     <header className="cw-head">
-      <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => go('/projects')}>我的课件</Button>
-      <div className="cw-title"><strong>{data.title}</strong><small>精修与混排 {deck && ' · v' + deck.version}{dirty && ' · 待应用'}</small></div>
+      <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => go('/projects')}>作品库</Button>
+      <div className="cw-title"><strong>{data.title}</strong><small>编辑课件 {deck && ' · v' + deck.version}{dirty && ' · 待应用'}</small></div>
       <Space wrap size={6}>
-        <Button onClick={() => go(editorUrl)} disabled={saving} icon={<EditOutlined />}>编辑与导出</Button>
-        <Button disabled={!row || saving} icon={<VideoCameraOutlined />} onClick={() => go('/digital-human?tab=video&source=landppt&project=' + pid)}>制作视频</Button>
+        <Button onClick={() => openTool('design')} disabled={!row || saving} icon={<EditOutlined />}>页面设计</Button>
+        <Button onClick={() => openTool('export')} disabled={!row || saving} icon={<DownloadOutlined />}>导出</Button>
+        <Button disabled={!row || saving} icon={<VideoCameraOutlined />} onClick={() => go('/video-studio?source=landppt&project=' + pid)}>制作视频</Button>
         <Button type="primary" disabled={!row || saving} onClick={() => go('/distribution?kind=landppt&id=' + pid)}>发布</Button>
+        <Dropdown trigger={['click']} menu={{ items: [
+          { key: 'present', label: '放映课件', disabled: !row, onClick: () => window.open(projectUrl + '/fullscreen', '_blank', 'noopener') },
+          { key: 'detail', label: '项目详情与版本', onClick: () => go(projectUrl) },
+          { key: 'outline', label: '课件大纲', onClick: () => go(projectUrl + '/todo?view=planning') },
+          { key: 'sources', label: '项目资料', onClick: () => go('/project-sources?project=' + pid) },
+          { key: 'exports', label: '导出文件', onClick: () => go('/exports?project=' + pid) },
+          ...(info?.artwork_id && info?.artwork_page ? [{ key: 'original', label: '维护本页原图', onClick: () =>
+            go('/courseware/artwork/' + encodeURIComponent(info.artwork_id!) + '?' +
+              new URLSearchParams({ source: '1', step: 'studio', page: info.artwork_page!, slide: row!.id })) }] : []),
+        ] }}><Button disabled={saving} aria-label="更多课件操作" icon={<MoreOutlined />} /></Dropdown>
       </Space>
     </header>
+    {pageTool && row && <PageTools tool={pageTool} pid={pid} slide={row.id} onClose={sid => {
+      setPageTool(undefined);
+      if (pageTool === 'design') void run('正在同步页面', () => load(sid));
+    }} />}
     {notice}
-    {!row || !info || !deck ? <div className="cw-empty">{busy ? <Spin description={busy} /> : <Empty description={error || '课件还没有页面，请先完成生成'}><Button onClick={() => go(editorUrl)}>返回编辑器</Button></Empty>}</div> :
+    {!row || !info || !deck ? <div className="cw-empty">{busy ? <Spin description={busy} /> : <Empty description={error || '课件还没有页面，请先完成生成'}><Button onClick={() => go(projectUrl)}>查看项目详情</Button></Empty>}</div> :
     <div className="cw-layout">
       <aside className="cw-rail" aria-label="课件页面">
         {deck.slides.map(slide => <Thumbnail key={slide.id} slide={slide} base={base} active={slide.id === row.id}

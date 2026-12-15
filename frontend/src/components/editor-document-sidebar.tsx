@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Alert, App, Button, Empty, Input, Segmented, Select, Skeleton, Tag, Tooltip } from 'antd';
-import { ArrowLeftOutlined, ArrowRightOutlined, DeleteOutlined, EditOutlined, EyeOutlined, FileTextOutlined, FolderOutlined, DownloadOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, SearchOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Empty, Input, Select, Skeleton, Tag, Tooltip } from 'antd';
+import { ArrowLeftOutlined, ArrowRightOutlined, DeleteOutlined, EditOutlined, EyeOutlined, FileTextOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, SearchOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { nativeSelectIsOpen } from './native-controls';
 import { EditorOutlineNavigation } from './editor-outline-navigation';
@@ -154,18 +154,14 @@ export function EditorDocumentSidebar({ projectId, pages, current, selected, dia
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && textPanel) { event.preventDefault(); void save(); }
     else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && panel === 'contents') { event.preventDefault(); void bridge.save(); }
   }}>
-    <header className="workspace-files-heading"><strong>项目文件</strong>
-      <nav className="workspace-file-folders" aria-label="项目文件夹">
-        <Tooltip title="来源资料"><a aria-label="来源资料" href={`/project-sources?project=${encodeURIComponent(projectId)}`}><FolderOutlined aria-hidden /></a></Tooltip>
-        <Tooltip title="大纲与章节"><button aria-label="大纲与章节" type="button" onClick={() => { switchPanel('contents'); onNavigate?.(); }}><FileTextOutlined aria-hidden /></button></Tooltip>
-        <Tooltip title="导出文件"><a aria-label="导出文件" href={`/exports?project=${encodeURIComponent(projectId)}`}><DownloadOutlined aria-hidden /></a></Tooltip>
-        <Tooltip title="在当前页后新建幻灯片"><button aria-label="新建幻灯片" type="button" onClick={() => bridge.call('insertNewSlide')}><PlusOutlined aria-hidden /></button></Tooltip>
-      </nav>
+    <header className="workspace-files-heading">
+      <Select aria-label="页面内容" value={panel} onChange={switchPanel} variant="borderless" options={[
+        { value: 'slides', label: '幻灯片' }, { value: 'contents', label: '目录' },
+        { value: 'outline', label: '大纲' }, { value: 'speech', label: '多语言讲稿' },
+      ]} />
+      <Tooltip title="在当前页后新建幻灯片"><Button aria-label="新建幻灯片" type="text" onClick={() => bridge.call('insertNewSlide')} icon={<PlusOutlined aria-hidden />} /></Tooltip>
     </header>
     <div className="workspace-file-search"><Input aria-label="搜索项目文件" placeholder="查找页面…" prefix={<SearchOutlined aria-hidden />} value={filter} allowClear onChange={event => { setFilter(event.target.value); switchPanel('slides'); }} /></div>
-    <div className="editor-document-tabs"><Segmented block aria-label="左侧内容" value={panel} onChange={switchPanel} options={[
-      { value: 'slides', label: '幻灯片' }, { value: 'contents', label: '目录' }, { value: 'outline', label: '大纲' }, { value: 'speech', label: '讲稿' },
-    ]} /></div>
     <EditorOutlineNavigation pages={pages} current={current} visible={panel === 'contents'} disabled={[...drafts.current.values()].some(item => item.saving)} batchDisabled={dirtyCount > 0} onSelect={index => { onNavigate?.(); bridge.call('selectSlide', index); }} onBatchEdit={openBatch} />
     <EditorOutlineBatch open={batchOpen} projectId={projectId} pages={batchPages} origin={batchOrigin.current} onClose={() => setBatchOpen(false)} onSaved={items => { items.forEach(item => { drafts.current.delete(key('outline', item.key)); bridge.applyDocument(item.key, item.document); }); changed(); }} />
     {panel === 'slides' ? pages.length > 0 && <div className="editor-document-selection">Ctrl+点击多选 · 已选 {selected} 页{dirtyCount > 0 && <Tag>{dirtyCount} 份草稿</Tag>}</div> : panel === 'contents' ? null : <>

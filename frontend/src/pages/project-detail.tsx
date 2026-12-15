@@ -162,7 +162,7 @@ export default function ProjectDetail({ data }: { data: ApiData }) {
       <div><h1>{project.title}</h1><p><Tag color={state[1]} icon={project.status === 'completed' ? <CheckCircleOutlined aria-hidden /> : <ClockCircleOutlined aria-hidden />}>{state[0]}</Tag></p></div>
     </div><Space className="detail-project-actions" size={8} wrap>
       <ProjectAgent projectId={project.project_id} disabled={pending || edit !== null || optimizing} />
-      {project.status === 'in_progress' && data.board && <Button type="primary" icon={<UnorderedListOutlined aria-hidden />} href={`${base}/todo`}>查看 TODO 看板</Button>}
+      {project.status === 'in_progress' && data.board && <Button type="primary" icon={<UnorderedListOutlined aria-hidden />} href={`${base}/todo`}>查看生成进度</Button>}
       {project.status === 'completed' && project.hasSlides && <><Button type="primary" icon={<EyeOutlined aria-hidden />} href={`${base}/fullscreen`} target="_blank" rel="noopener">预览 PPT</Button><Tooltip title="打开编辑器"><Button href={`${base}/edit`} aria-label="打开编辑器" icon={<EditOutlined aria-hidden />} /></Tooltip></>}
       <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [
         { key: 'files', label: <a href={`/exports?project=${encodeURIComponent(project.project_id)}`}>查看导出文件</a>, icon: <DownloadOutlined aria-hidden /> },
@@ -170,7 +170,7 @@ export default function ProjectDetail({ data }: { data: ApiData }) {
         { key: 'archive', label: '归档项目', icon: <InboxOutlined aria-hidden /> }, { key: 'copy', label: '复制项目', icon: <CopyOutlined aria-hidden /> },
         { type: 'divider' }, { key: 'delete', label: '删除项目', icon: <DeleteOutlined aria-hidden />, danger: true },
       ], onClick: ({ key }) => {
-        if (key === 'copy') run(async () => { const result = await request(`/api${base}/duplicate`, 'POST'); if (result.status !== 'success' || !result.project_id) throw new Error('复制失败'); navigatePage(`/projects/${encodeURIComponent(result.project_id)}`); });
+        if (key === 'copy') run(async () => { const result = await request(`/api${base}/duplicate`, 'POST'); if (result.status !== 'success' || !result.project_id) throw new Error('复制失败'); navigatePage(`/projects/${encodeURIComponent(result.project_id)}${project.hasSlides ? '/edit' : ''}`); });
         else if (key !== 'files' && key !== 'sources') { confirmationTrigger.current = projectMenuTrigger.current; setConfirmation({ kind: key === 'archive' ? 'archive' : 'delete' }); }
       } }} disabled={pending}><Button ref={projectMenuTrigger} disabled={pending} aria-label="项目更多操作" icon={<MoreOutlined aria-hidden />} /></Dropdown>
     </Space></div>

@@ -36,7 +36,7 @@ def test_mixed_studio_preserves_page_identity_and_layout(ui_page, width, height)
                                      text="细胞的结枸", suggestion="细胞的结构")]})
 
     page.route("**/api/courseware/projects/**", respond)
-    load("pages/project/courseware_studio.html", path="/projects/ui-test/edit?workspace=studio&slide=second")
+    load("pages/project/courseware_studio.html", path="/projects/ui-test/edit?slide=second")
     expect(page.get_by_role("textbox", name="本页讲稿")).to_have_value("第二稿")
     assert page.title() != "untrusted"
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
@@ -46,7 +46,7 @@ def test_mixed_studio_preserves_page_identity_and_layout(ui_page, width, height)
     page.get_by_role("button", name="采用原文 · 细胞的结构").click()
     expect(page.get_by_role("textbox", name="校对文字")).to_have_value("细胞的结构")
     page.get_by_role("button", name="应用校对").click()
-    expect(page.get_by_text("精修与混排 · v2", exact=True)).to_be_visible()
+    expect(page.get_by_text("编辑课件 · v2", exact=True)).to_be_visible()
     assert writes[0][0] == base + "/slides/second"
     assert writes[0][1]["layer"]["text"] == "细胞的结构"
     assert writes[0][1]["layer"]["rect"] == dict(x=.1, y=.18, w=.3, h=.12)

@@ -105,8 +105,8 @@ export default function GeneratorChrome({ data, active = true }: { data: ApiData
     else if (id === 'pauseBtn') controller.pause();
     else if (id === 'resumeBtn') void controller.resumeGeneration();
     else if (id === 'stopBtn') void controller.stop();
-    else if (id === 'editorBtn' && data.embedded) location.assign(`${base}/edit`);
-    else window.open(`${base}/${id === 'editorBtn' ? 'edit' : 'fullscreen'}`, '_blank', 'noopener');
+    else if (id === 'editorBtn') location.assign(`${base}/edit`);
+    else window.open(`${base}/fullscreen`, '_blank', 'noopener');
   }
   return <>
     <GeneratorWizard controller={templateController} />

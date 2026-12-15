@@ -5,12 +5,12 @@ import { DownloadOutlined } from '@ant-design/icons';
 type Method = { key: string; label: string; description: string; command: string; args?: string[] };
 type Props = {
   projectTitle: string; count: number; client: boolean; native: boolean; vector: boolean; standard: boolean;
-  saving: boolean; run: (command: string, ...args: string[]) => unknown;
+  inline?: boolean; saving: boolean; run: (command: string, ...args: string[]) => unknown;
 };
 
 // Visibility follows the same native capabilities and server permission as the
 // former chooser. Opening the menu never loads a converter or starts a request.
-export function EditorExportChooser({ projectTitle, count, client, native, vector, standard, saving, run }: Props) {
+export function EditorExportChooser({ projectTitle, count, client, native, vector, standard, saving, run, inline = false }: Props) {
   const { message } = App.useApp();
   const [open, setOpen] = useState(false), [pending, setPending] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null), locked = useRef(false);
@@ -58,6 +58,17 @@ export function EditorExportChooser({ projectTitle, count, client, native, vecto
     { type: 'divider' },
     { key: 'hint', type: 'group', label: <span className="editor-export-hint">单页导出：右键左侧幻灯片，或按 Shift+F10</span> },
   ];
+  if (inline) return <section aria-label="导出格式">
+    <h2>{projectTitle} · {count} 页</h2>
+    {groups.filter(group => group.methods.length).map(group => <div key={group.key}>
+      <h3>{group.label}</h3>
+      {group.methods.map(method => <Button block key={method.key} disabled={!count || saving || pending}
+        icon={<DownloadOutlined />} onClick={() => void start(method)}>
+        <span>{method.label}<small>{method.description}</small></span>
+      </Button>)}
+    </div>)}
+    <div role="status">{pending && '正在准备文件，请保持此窗口打开…'}</div>
+  </section>;
   return <Dropdown trigger={['click']} open={open} placement="bottomRight" classNames={{ root: 'editor-export-menu' }}
     onOpenChange={(value, info) => { if (info.source === 'trigger' || !value) setOpen(value); if (!value) queueMicrotask(() => { if (!locked.current && !document.querySelector('.editor-ant-dialog')) trigger.current?.focus({ preventScroll: true }); }); }}
     menu={{ items, onClick: ({ key }) => { const method = methods.get(key); if (method) void start(method); } }}>

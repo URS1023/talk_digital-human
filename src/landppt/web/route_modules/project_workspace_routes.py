@@ -6,10 +6,11 @@ from __future__ import annotations
 
 import mimetypes
 import tempfile
+from urllib.parse import quote, urlencode
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from ...auth.middleware import get_current_user_required
 from ...core.config import ai_config, app_config
@@ -62,26 +63,26 @@ async def _resolve_project_narration_state(project_id: str, user_id: int) -> tup
     return has_speech_scripts, narration_languages
 
 
-async def _render_project_workspace(request, project, user, *, view="slides", todo_board=None, versions=None):
-    """All project URLs share one editor shell and the established controllers."""
-    project_id = project.project_id
-    if todo_board is None:
-        todo_board = await ppt_service.get_project_todo_board(project_id, user_id=user.id)
-    if versions is None:
-        versions = await ppt_service.project_manager.get_project_versions(project_id, user_id=user.id)
-    has_speech_scripts, narration_languages = await _resolve_project_narration_state(project_id, user.id)
-    response = templates.TemplateResponse(
-        "pages/project/project_slides_editor.html",
-        {
-            "request": request, "user": user, "project": project,
-            "todo_board": todo_board, "versions": versions, "workspace_view": view,
-            "unattended_active": await has_active_unattended_run(project_id, user.id),
-            "enable_auto_layout_repair": ai_config.enable_auto_layout_repair,
-            "narration_video_tools_enabled": bool(getattr(user, "is_admin", False)) and getattr(app_config, "narration_video_tools_enabled", True),
-            "has_speech_scripts": has_speech_scripts, "narration_languages": narration_languages,
-        },
-    )
-    return _apply_no_store_headers(response)
+def _legacy_workspace(request: Request, project_id: str):
+    """Resolve old bookmarks without selecting a different project or dropping a selected slide."""
+    view = request.query_params.get("workspace")
+    if not view:
+        return None
+    pid = quote(project_id, safe="")
+    base = f"/projects/{pid}"
+    query = dict(request.query_params)
+    query.pop("workspace", None)
+    if view in ("sources", "exports"):
+        query["project"] = project_id
+        target = "/project-sources" if view == "sources" else "/exports"
+    elif view in ("planning", "generate"):
+        target = base + "/todo"
+        query["view"] = view
+    elif view == "overview":
+        target = base
+    else:
+        target = base + "/edit"
+    return RedirectResponse(target + ("?" + urlencode(query) if query else ""), status_code=307)
 
 
 @router.get("/projects/{project_id}", response_class=HTMLResponse)
@@ -99,7 +100,10 @@ async def web_project_detail(
         todo_board = await ppt_service.get_project_todo_board(project_id, user_id=user.id)
         versions = await ppt_service.project_manager.get_project_versions(project_id, user_id=user.id)
 
-        return await _render_project_workspace(request, project, user, view="overview", todo_board=todo_board, versions=versions)
+        return _legacy_workspace(request, project_id) or _apply_no_store_headers(templates.TemplateResponse(
+            "pages/project/project_detail.html",
+            {"request": request, "project": project, "user": user, "todo_board": todo_board, "versions": versions},
+        ))
     except Exception as exc:
         return templates.TemplateResponse("error.html", {"request": request, "error": str(exc)})
 
@@ -159,9 +163,12 @@ async def web_project_todo_board(
             and (ppt_creation_running or has_slides or has_selected_template or auto_start)
         )
 
-        return await _render_project_workspace(
-            request, project, user, view="generate" if use_integrated_editor else "planning", todo_board=todo_board,
-        )
+        template = "todo_board_with_editor.html" if use_integrated_editor else "todo_board.html"
+        return _legacy_workspace(request, project_id) or _apply_no_store_headers(templates.TemplateResponse(
+            "pages/project/" + template,
+            {"request": request, "project": project, "user": user, "todo_board": todo_board,
+             "auto_start": auto_start, "unattended_active": await has_active_unattended_run(project_id, user.id)},
+        ))
     except Exception as exc:
         return templates.TemplateResponse("error.html", {"request": request, "error": str(exc)})
 
@@ -172,25 +179,33 @@ async def edit_project_ppt(
     project_id: str,
     user: User = Depends(get_current_user_required),
 ):
-    """高级编辑器页面。"""
-    try:
-        project = await ppt_service.project_manager.get_project(project_id, user_id=user.id)
-        if not project:
-            raise HTTPException(status_code=404, detail="Project not found")
+    """One authoring destination for all courseware, including historical studio links."""
+    project = await ppt_service.project_manager.get_project(project_id, user_id=user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return _legacy_workspace(request, project_id) or _apply_no_store_headers(templates.TemplateResponse(
+        "pages/project/courseware_studio.html", {"request": request, "user": user, "project": project}
+    ))
 
-        if request.query_params.get("workspace") == "studio":
-            return _apply_no_store_headers(templates.TemplateResponse(
-                "pages/project/courseware_studio.html", {"request": request, "user": user, "project": project}
-            ))
-        if not project.slides_data:
-            project.slides_data = []
 
-        return await _render_project_workspace(request, project, user)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.error("Error loading project editor for %s: %s", project_id, exc)
-        return templates.TemplateResponse("error.html", {"request": request, "error": str(exc)})
+@router.get("/projects/{project_id}/page-tools", response_class=HTMLResponse, include_in_schema=False)
+async def project_page_tools(request: Request, project_id: str, user: User = Depends(get_current_user_required)):
+    """Host the native design and export engines only inside the editor's tool dialog."""
+    project = await ppt_service.project_manager.get_project(project_id, user_id=user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    tool = request.query_params.get("tool")
+    if request.headers.get("sec-fetch-dest") != "iframe" or tool not in {"design", "export"}:
+        query = urlencode({"slide": request.query_params["slide"]}) if request.query_params.get("slide") else ""
+        return RedirectResponse(f"/projects/{quote(project_id, safe='')}/edit" + ("?" + query if query else ""), status_code=307)
+    has_scripts, languages = await _resolve_project_narration_state(project_id, user.id)
+    return _apply_no_store_headers(templates.TemplateResponse(
+        "pages/project/project_slides_editor.html",
+        {"request": request, "user": user, "project": project, "native_tool": tool,
+         "enable_auto_layout_repair": ai_config.enable_auto_layout_repair,
+         "narration_video_tools_enabled": bool(getattr(user, "is_admin", False)) and getattr(app_config, "narration_video_tools_enabled", True),
+         "has_speech_scripts": has_scripts, "narration_languages": languages},
+    ))
 
 
 @router.get("/projects/{project_id}/fullscreen", response_class=HTMLResponse)
