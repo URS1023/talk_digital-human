@@ -64,17 +64,20 @@ const keyOf = (t: Target) => t.target_kind + ':' + t.target_id;
 const pathOf = (t: Target) => t.target_kind + '/' + encodeURIComponent(t.target_id);
 const isLive = (t: Target) => t.legacy_share_enabled || t.policy.share_ppt_enabled || t.policy.share_video_enabled;
 const dateOf = (timestamp: number) => new Date(timestamp * 1000).toLocaleString('zh-CN', { hour12: false });
-const local = /^(localhost|127[.].*|0[.]0[.]0[.]0|\[::1\]|\[::\])$/i.test(location.hostname);
+const local = /^(localhost[.]?|127(?:[.]\d{1,3}){3}|0[.]0[.]0[.]0|\[::1\]|\[::\])$/i.test(location.hostname);
 
 function LinkActions({ url }: { url: string }) {
   const { message } = App.useApp();
-  const full = location.origin + url;
+  const field = useRef<HTMLInputElement>(null);
+  const full = new URL(url, location.origin).href;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(full);
       message.success('链接已复制');
     } catch {
-      message.info('请选中下方地址手动复制');
+      field.current?.focus();
+      field.current?.select();
+      message.info('已选中地址，请手动复制');
     }
   };
   return <>
@@ -82,9 +85,9 @@ function LinkActions({ url }: { url: string }) {
       <Button icon={<ExportOutlined />} href={url} target="_blank" rel="noopener noreferrer">
         {local ? '仅本机预览' : '打开链接'}
       </Button>
-      {!local && <Button icon={<CopyOutlined />} onClick={() => void copy()}>复制链接</Button>}
+      <Button icon={<CopyOutlined />} onClick={() => void copy()}>复制链接</Button>
     </Space>
-    {!local && <input className="dist-link-box" aria-label="分享地址" value={full} readOnly onFocus={e => e.target.select()} />}
+    <input ref={field} className="dist-link-box" aria-label="分享地址" value={full} readOnly onFocus={e => e.target.select()} />
   </>;
 }
 
@@ -162,7 +165,7 @@ function PublishPanel({ item, targets, busy, setBusy, update, choose }: {
           {enabled ? '更新发布内容' : ppt ? '核对并发布' : '发布视频'}
         </Button>}
         {!ready && !ppt && !item.master_id && item.target_kind !== 'video' &&
-          <Button href={'/digital-human?tab=video&source=' + item.target_kind + '&project=' + encodeURIComponent(item.target_id)}>去制作视频</Button>}
+          <Button href={'/video-studio?source=' + item.target_kind + '&project=' + encodeURIComponent(item.target_id)}>去制作视频</Button>}
         {enabled && <>
           <Button disabled={busy} onClick={() => confirm('更换' + label + '链接？', '原地址会立即失效，已发布的内容保持不变。',
             () => save({ [`rotate_${ch}_token`]: true }, '已更换链接'))}>更换链接</Button>
@@ -184,7 +187,7 @@ function PublishPanel({ item, targets, busy, setBusy, update, choose }: {
           {t.master_id ? '原图旧链接' : t.title} · {dateOf(t.updated_at)}{isLive(t) ? ' · 分享中' : ''}
         </Button>)}
       </div>}
-      {local && <Alert type="warning" showIcon title="当前地址仅本机可用" description="分享前请通过接收人可访问的站点地址打开本页。本机预览也会创建免登录链接。" />}
+      {local && <Alert type="warning" showIcon title="当前地址仅本机可用" description="可以复制和预览本机链接。其他设备需要使用可访问的站点地址。只有确认发布后才会创建免登录链接。" />}
       {dirty && <Alert type="info" showIcon title="水印或指针有未保存的更改，请保存或还原后再发布。" />}
       <div className="dist-share-grid">{channelCard('ppt')}{channelCard('video')}</div>
       {item.legacy_share_enabled && item.legacy_share_url && <div className="dist-share-card dist-legacy">

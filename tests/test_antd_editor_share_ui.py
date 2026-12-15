@@ -67,11 +67,12 @@ def test_publish_requires_review_and_keeps_legacy_separate(ui_page, width):
     expect(page.get_by_role("heading", name="正在编辑的课件", level=2)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     expect(page.get_by_role("link", name="去制作视频")).to_have_attribute(
-        "href", "/digital-human?tab=video&source=landppt&project=deck")
+        "href", "/video-studio?source=landppt&project=deck")
     page.get_by_role("button", name="核对并发布").click()
     expect(page.get_by_text("核对讲稿", exact=True)).to_be_visible()
     assert writes == []
     page.get_by_role("button", name="确认发布").click()
+    expect(page.get_by_label("分享地址").first).to_have_value("http://ui.test/s/ppt/test-link")
     expect(page.get_by_role("button", name="更换链接")).to_be_visible()
     assert writes == [("PUT", "distribution/policy/landppt/deck", {"share_ppt_enabled": True, "expected_ppt_revision": "r1"})]
     page.get_by_role("button", name="撤回旧链接").click()
@@ -90,4 +91,25 @@ def test_missing_or_filtered_work_does_not_silently_select_another_project(ui_pa
     page.get_by_placeholder("搜索作品名称").fill("另一份")
     expect(page.get_by_text("当前作品不在筛选结果中，请选择要管理的作品。")).to_be_visible()
     expect(page.get_by_role("button", name="核对并发布")).to_have_count(0)
+    assert not writes
+
+@pytest.mark.parametrize("host", ["127.0.0.1:8000", "localhost:8000", "[::1]:8000", "192.168.1.9:8000"])
+def test_published_address_can_be_copied_even_from_localhost(ui_page, host):
+    page, load = ui_page
+    writes = _manager(page, load)
+    page.add_init_script("""Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: async text => { window.copied = text; }
+    } })""")
+    origin = "http://" + host
+    page.goto(origin + "/distribution?kind=landppt&id=deck")
+    old = page.locator(".dist-legacy")
+    expect(old.get_by_label("分享地址")).to_have_value(origin + "/share/old")
+    expect(old.get_by_role("link")).to_have_attribute("href", "/share/old")
+    expect(page.locator(".dist-share-grid").get_by_label("分享地址")).to_have_count(0)
+    old.get_by_role("button", name="复制链接").click()
+    assert page.evaluate("window.copied") == origin + "/share/old"
+    page.evaluate("Object.defineProperty(navigator, 'clipboard', { value: undefined })")
+    old.get_by_role("button", name="复制链接").click()
+    expect(page.get_by_text("已选中地址，请手动复制")).to_be_visible()
+    assert old.get_by_label("分享地址").evaluate("el => el.selectionEnd - el.selectionStart === el.value.length")
     assert not writes
