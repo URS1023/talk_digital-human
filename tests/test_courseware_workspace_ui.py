@@ -99,9 +99,10 @@ def test_portal_access_and_status_retry(workspace):
     page.route("**/api/workspace/availability", lambda r: r.fulfill(status=503, json={}))
     load("pages/project/project_dashboard.html", path="/dashboard", user={"username": "creator", "is_admin": False})
     assert not page.locator('aside a[href="/ai-config"]').count()
-    expect(page.locator('.app-sidebar, .app-nav, .ac-service-dock')).to_have_count(0)
-    expect(page.locator('a[href="/presenters"]')).to_be_visible()
-    expect(page.locator('a[href="/resources"]')).to_be_visible()
+    expect(page.locator('.app-sidebar')).to_have_count(1)
+    expect(page.locator('.app-sidebar a[href="/avatars"]')).to_be_visible()
+    expect(page.locator('.app-sidebar a[href="/projects"]')).to_be_visible()
+    expect(page.locator('.app-sidebar a[href="/library/textbooks"]')).to_be_visible()
     page.get_by_role("button", name="查看创作工具状态").click()
     expect(page.get_by_text("暂时无法读取状态。")).to_be_visible()
     page.route("**/api/workspace/availability", lambda r: r.fulfill(json={"tools": {

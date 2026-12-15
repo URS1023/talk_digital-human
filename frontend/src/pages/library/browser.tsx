@@ -206,10 +206,10 @@ export default function LibraryBrowser({
         <div className="page-heading ac-lib-heading">
           <div>
             {showParentLink && <a className="library-parent" href="/projects">我的课件</a>}
-            <h1>
-              {titleOverride || entry.title}
+            <div className="ac-lib-title-row">
+              <h1>{titleOverride || entry.title}</h1>
               {library && <span className="library-total">共 {library.total} 件</span>}
-            </h1>
+            </div>
           </div>
           <Button type="primary" href={actionHref}>{action}</Button>
         </div>

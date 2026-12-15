@@ -1,6 +1,7 @@
 .library-index, .library-browser { width:100%; max-width:1440px; min-width:0; margin:0 auto; padding-bottom:32px; display:flex; flex-direction:column; gap:18px; }
 .library-browser .ac-lib-surface { display:flex; flex-direction:column; gap:14px; }
 .library-browser .ac-lib-heading { margin-bottom:2px; flex-wrap:wrap; }
+.library-browser .ac-lib-title-row { display:inline-flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
 .library-browser .page-heading h1 { font-size:clamp(20px,1.9vw,24px); letter-spacing:-.01em; margin:0; color:var(--ac-ink-heading); }
 
 /* Top Pastel Quick-Action Strip (aligned with Reference Screenshots 5 & 6) */
@@ -104,7 +105,7 @@
 
 .library-parent { display:inline-block; margin-bottom:4px; color:var(--lp-secondary); font-size:12.5px; }
 .library-parent::before { content:'‹'; margin-right:6px; }
-.library-total { margin-left:10px; color:var(--ac-ink-muted); font-size:13.5px; font-weight:500; white-space:nowrap; }
+.library-total { color:var(--ac-ink-muted); font-size:13.5px; font-weight:500; white-space:nowrap; }
 .library-browser .projects-toolbar { padding:10px 12px; border:1px solid var(--ac-border-lavender); border-radius:14px; background:var(--ac-bg-surface-subtle); }
 .library-browser .projects-search { max-width:none; }
 .library-browser .projects-toolbar .cw-folder { width:156px; max-width:100%; }

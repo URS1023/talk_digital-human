@@ -48,7 +48,9 @@ def test_full_library_and_atomic_organization(tmp_path, monkeypatch):
         api = "/api/workspace/assets"
         first = c.get(api).json()
         assert first["total"] == 82
-        assert first["counts"] == dict(vector=1, banana=27, videos=27, textbooks=27, imports=0, lessons=0, all=82, favorites=0)
+        assert first["counts"] == dict(vector=1, banana=27, videos=27, textbooks=27, imports=0, lessons=0, decks=28, all=82, favorites=0)
+        decks = c.get(api, params={"tab": "decks"}).json()
+        assert decks["total"] == 28 and all(item["kind"] in {"landppt", "banana"} for item in decks["items"])
         assert c.get("/api/workspace/collections").json() == {"success": True, "counts": first["counts"]}
         assert overview_data["banana_decks"][0]["href"].startswith("/courseware/artwork/")
         assert overview_data["video_jobs"][0]["href"].startswith("/video-studio?job=")
@@ -98,6 +100,7 @@ def test_full_library_and_atomic_organization(tmp_path, monkeypatch):
             assert result["total"] == 1 and result["items"][0]["id"] == expected
         counts = c.get("/api/workspace/collections").json()["counts"]
         assert counts["imports"] == counts["lessons"] == 1
+        assert counts["decks"] == counts["vector"] + counts["banana"] + counts["imports"] + counts["lessons"]
         assert counts["all"] == sum(counts[k] for k in assets.COLLECTIONS)
         user.id = 2
         counts = c.get("/api/workspace/collections").json()["counts"]

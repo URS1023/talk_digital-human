@@ -66,7 +66,8 @@ def test_filter_includes_converted_decks_and_returns_to_same_search(distribution
     page, visit, targets, writes = distribution
     page.set_viewport_size(dict(width=width, height=900))
     visit("?type=banana")
-    expect(page.locator(".dist-detail, .app-sidebar, .dist-page [role=tab]")).to_have_count(0)
+    expect(page.locator(".app-sidebar")).to_have_count(1)
+    expect(page.locator(".dist-detail, .dist-page [role=tab]")).to_have_count(0)
     expect(page.locator(".dist-target-item")).to_have_count(2)
     expect(page.get_by_text("已转图像课件", exact=True)).to_be_visible()
     expect(page.get_by_text("未转图像课件", exact=True)).to_be_visible()

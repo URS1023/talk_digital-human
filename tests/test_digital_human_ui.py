@@ -150,7 +150,8 @@ def test_distinct_presenter_pages_only_load_their_own_data(workspace, module, ro
     load("pages/digital_human/index.html", path=route_path + "?source=landppt&project=lesson%2B1&job=t1",
          module_page=module, module_title=heading, user=dict(username="current", is_admin=module == "model-center"))
     expect(page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
-    expect(page.locator(".app-sidebar, .ant-tabs-nav, .dh-video-layout")).to_have_count(0)
+    expect(page.locator(".app-sidebar")).to_have_count(1)
+    expect(page.locator(".ant-tabs-nav, .dh-video-layout")).to_have_count(0)
     assert requested == expected
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     if module == "my-customizations":
@@ -180,7 +181,7 @@ def test_video_draft_survives_reload_without_loading_unrelated_jobs(workspace, w
     load("pages/digital_human/index.html", path="/video-studio?source=custom",
          user=dict(username="creator", is_admin=False))
     expect(page.locator(".app-sidebar, .ant-tabs-nav")).to_have_count(0)
-    expect(page.get_by_role("link", name="我的视频")).to_have_attribute("href", "/library/videos")
+    expect(page.locator("#appMain").get_by_role("link", name="我的视频")).to_have_attribute("href", "/library/videos")
     title = page.get_by_role("textbox", name="视频标题")
     title.fill("制片过程中的标题")
     first = page.locator(".dh-slide-script-row textarea").first

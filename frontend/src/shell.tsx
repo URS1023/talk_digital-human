@@ -88,8 +88,13 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
   const authPage = data.page === 'auth';
   const home = data.page === 'home';
   const fullScreen = FULLSCREEN_EDITOR_PAGES.has(data.page);
-  const standalone = STANDALONE_PAGES.has(data.page);
+  const scopedProjectTool =
+    (data.page === 'project-sources' || data.page === 'exports') &&
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).has('project');
+  const standalone = STANDALONE_PAGES.has(data.page) || scopedProjectTool;
   const showSidebar = !authPage && !home && !fullScreen && !standalone;
+  const brandHref = data.page === 'dashboard' ? '/home' : '/dashboard';
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
@@ -297,7 +302,7 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
       {showSidebar && (
         <aside className="app-sidebar" aria-label="应用侧栏">
           <div className="sidebar-brand-row">
-            <a className="app-brand" href="/dashboard" aria-label="云智课件 创作空间">
+            <a className="app-brand" href={brandHref} aria-label="云智课件">
               <BrandSymbol />
               <span className="sidebar-wordmark">云智课件</span>
             </a>
@@ -352,7 +357,7 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
                   icon={<MenuOutlined aria-hidden />}
                   onClick={() => setMenuOpen(true)}
                 />
-                <a className="app-brand mobile-brand" href="/dashboard">云智课件</a>
+                <a className="app-brand mobile-brand" href={brandHref}>云智课件</a>
               </>
             ) : home || authPage ? (
               <a className="app-brand cw-brand" href={data.user ? '/dashboard' : '/home'}>

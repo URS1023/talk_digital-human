@@ -63,9 +63,11 @@ def test_collections_have_own_pages_no_tabs_or_duplicate_editors(catalogue, widt
 
     page.route("**/api/workspace/assets?*", assets)
     visit()
-    expect(page.locator(".library-link")).to_have_count(8)
-    expect(page.locator('.library-link[href="/library/images"]')).to_contain_text("3 件")
-    expect(page.locator(".library-index .cw-asset, .library-index [role=tab]")).to_have_count(0)
+    assert visits[-1]["tab"] == ["decks"]
+    expect(page.get_by_role("heading", name="我的课件", exact=True)).to_be_visible()
+    expect(page.locator(".library-index")).to_have_count(0)
+    expect(page.locator(".ac-lib-quick-card")).to_have_count(5)
+    expect(page.locator(".cw-asset")).to_have_count(3)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     visit("images")
     assert visits[-1]["tab"] == ["banana"]
