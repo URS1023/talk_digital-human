@@ -1,5 +1,7 @@
 .dh-studio {
+  width: 100%;
   max-width: 1440px;
+  box-sizing: border-box;
   margin: 0 auto;
   padding: 20px 24px 40px;
   display: flex;
@@ -24,6 +26,7 @@
 }
 
 .dh-icon-badge {
+  flex-shrink: 0;
   width: 36px;
   height: 36px;
   border-radius: 10px;
@@ -51,7 +54,7 @@
 
 .dh-model-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
   gap: 14px;
 }
 
@@ -66,13 +69,13 @@
 
 .dh-avatar-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(216px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 216px), 1fr));
   gap: 14px;
 }
 
 .dh-voice-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
   gap: 12px;
 }
 
@@ -134,6 +137,10 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.dh-voice-grid strong {
+  overflow-wrap: anywhere;
 }
 
 .dh-avatar-name {
@@ -264,6 +271,20 @@
   min-width: 0;
 }
 @media (max-width: 740px) {
+  .dh-studio {
+    padding: 10px 0 24px;
+    gap: 12px;
+  }
+  .dh-avatar-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+    gap: 10px;
+  }
+  .dh-avatar-body {
+    padding: 10px;
+  }
+  .dh-custom-grid .ant-card-head {
+    padding-inline: 12px;
+  }
   .dh-video-layout > .ant-card > .ant-card-head .ant-card-head-wrapper {
     flex-wrap: wrap;
     padding-block: 12px;

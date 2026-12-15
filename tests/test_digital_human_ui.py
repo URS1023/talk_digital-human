@@ -118,3 +118,48 @@ def test_older_job_deep_link_loads_selected_pages_and_rejects_missing_sources(wo
     expect(page.get_by_text("该课件不存在或你没有访问权限")).to_be_visible()
     expect(page.locator(".dh-slide-script-row")).to_have_count(0)
     expect(page.get_by_role("button", name="生成 2D 讲解视频")).to_be_disabled()
+
+
+@pytest.mark.parametrize("module, route_path, heading, expected", [
+    ("avatars", "/avatars", "数字人形象库", {"avatars"}),
+    ("voices", "/voices", "音色工坊", {"voices"}),
+    ("my-customizations", "/my-customizations", "我的定制", {"avatars", "voices"}),
+    ("model-center", "/admin/model-center", "数字人模型中心", {"models"}),
+])
+def test_distinct_presenter_pages_only_load_their_own_data(workspace, module, route_path, heading, expected):
+    page, load = workspace
+    page.set_viewport_size({"width": 390, "height": 844})
+    requested = set()
+
+    def media(route):
+        resource = urlsplit(route.request.url).path.removeprefix("/api/digital-human/")
+        if resource not in {"avatars", "voices", "models", "jobs", "sources"}:
+            route.fulfill(status=204)
+            return
+        requested.add(resource)
+        if resource == "avatars":
+            route.fulfill(json={"items": [dict(id="a1", name="自制讲师", media_type="image", owned=True,
+                                                default_voice_id="v1"), dict(id="a2", name="公共讲师")]})
+        elif resource == "voices":
+            route.fulfill(json={"items": [dict(id="v1", name="个人音色", owned=True, tts_provider="voice")]})
+        else:
+            route.fulfill(json={"models": [], "online": True})
+
+    page.route("**/api/digital-human/**", media)
+    load("pages/digital_human/index.html", path=route_path + "?source=landppt&project=lesson%2B1&job=t1",
+         module_page=module, module_title=heading, user=dict(username="current", is_admin=module == "model-center"))
+    expect(page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
+    expect(page.locator(".app-sidebar, .ant-tabs-nav, .dh-video-layout")).to_have_count(0)
+    assert requested == expected
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    if module == "my-customizations":
+        expect(page.get_by_text("公共讲师")).to_have_count(0)
+    if module != "model-center":
+        link = page.get_by_role("link", name="用于制片").first
+        target = urlsplit(link.get_attribute("href"))
+        assert target.path == "/video-studio"
+        params = parse_qs(target.query)
+        assert params["project"] == ["lesson+1"] and params["job"] == ["t1"]
+        assert params["voice"] == ["v1"]
+        if module != "voices":
+            assert params["avatar"] == ["a1"]
