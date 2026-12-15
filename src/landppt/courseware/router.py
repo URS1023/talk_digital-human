@@ -11,8 +11,10 @@ from ..auth.middleware import get_current_user_required
 from ..database.models import User
 from ..services.template_package.pptx_import import MAX_UPLOAD
 from . import service
+from .editor_routes import router as editor_router
 
 router = APIRouter(prefix="/api/courseware", tags=["Courseware"])
+router.include_router(editor_router)
 logger = logging.getLogger(__name__)
 
 

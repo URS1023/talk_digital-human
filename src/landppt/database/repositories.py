@@ -271,6 +271,8 @@ class ProjectRepository:
             )
             
             # 5. Delete project versions (references projects)
+            from ..courseware.models import PageRevision
+            await self.session.execute(delete(PageRevision).where(PageRevision.project_id == project_id))
             await self.session.execute(
                 delete(ProjectVersion).where(ProjectVersion.project_id == project_id)
             )

@@ -38,8 +38,11 @@ def artwork(raw: bytes) -> tuple[str, str]:
     return mime, base64.b64encode(output.getvalue()).decode("ascii")
 
 
-def image_html(raw: bytes, title: str) -> str:
-    mime, encoded = artwork(raw)
+def image_html(raw: bytes, title: str, *, lossless=False) -> str:
+    if lossless and raw.startswith(b"\x89PNG"):
+        mime, encoded = "image/png", base64.b64encode(raw).decode("ascii")
+    else:
+        mime, encoded = artwork(raw)
     return (
         '<!doctype html><html lang="zh"><head><meta charset="utf-8">'
         '<style>*{box-sizing:border-box}body{margin:0;background:#fff}'
