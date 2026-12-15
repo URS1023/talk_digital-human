@@ -1244,6 +1244,8 @@ def gallery_page(ui_page):
 
 @pytest.mark.parametrize("width", [1440, 1024, 768, 390, 320, 844])
 def test_gallery_long_titles_and_card_actions_fit_their_cards(gallery_page, width):
+    from playwright.sync_api import expect
+
     page, images, _ = gallery_page
     page.set_viewport_size({"width": width, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth") <= width
@@ -1257,11 +1259,24 @@ def test_gallery_long_titles_and_card_actions_fit_their_cards(gallery_page, widt
             assert bounds["x"] >= box["x"]
             assert bounds["x"] + bounds["width"] <= box["x"] + box["width"]
             assert bounds["height"] >= (44 if width <= 600 else 32)
-        assert card.get_by_role("button", name="复制链接").is_visible()
-        assert card.get_by_role("button", name="下载", exact=True).is_visible()
-        assert card.get_by_role(
-            "button", name="删除 " + images[0]["title"], exact=True
-        ).is_visible()
+        name = images[0]["title"]
+        expect(card.get_by_role("button", name="下载 " + name, exact=True)).to_be_visible()
+        more = card.get_by_role("button", name=name + " 更多操作", exact=True)
+        expect(more).to_be_visible()
+        more.click()
+        menu = page.get_by_role("menu")
+        for label in ("复制链接", "删除"):
+            action = menu.get_by_role("menuitem", name=label, exact=True)
+            expect(action).to_be_visible()
+            bounds = action.bounding_box()
+            assert 0 <= bounds["x"] <= width - bounds["width"] + 1
+            assert action.evaluate(
+                "e => {const r=e.getBoundingClientRect();"
+                "return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}"
+            )
+        page.keyboard.press("Escape")
+        expect(menu).to_be_hidden()
+        expect(more).to_be_focused()
 
 
 @pytest.mark.parametrize("width", [1440, 320])
@@ -1309,12 +1324,16 @@ def test_gallery_delete_still_requires_confirmation_and_cancel_does_not_write(
     gallery_page,
 ):
     page, images, requests = gallery_page
-    page.get_by_role(
-        "button", name="删除 " + images[0]["title"], exact=True
-    ).first.click()
+    more = page.locator(".image-card").first.get_by_role(
+        "button", name=images[0]["title"] + " 更多操作", exact=True
+    )
+    more.click()
+    page.get_by_role("menuitem", name="删除", exact=True).click()
     dialog = page.get_by_role("dialog", name="删除图片", exact=True)
     dialog.wait_for(state="visible")
     dialog.get_by_role("button", name="取消").click()
+    dialog.wait_for(state="hidden")
+    assert more.evaluate("e => e === document.activeElement")
     assert page.locator(".image-card").count() == 3
     assert all(method == "GET" for method, _ in requests)
 
