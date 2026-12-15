@@ -170,7 +170,7 @@
 
 @media (max-width: 1080px) {
   .dh-video-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -215,10 +215,20 @@
   width: 100%;
 }
 
-.dh-job-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.dh-job-details summary {
+  color: var(--lp-accent);
+  cursor: pointer;
+  padding-block: 4px;
+}
+.dh-current-job .ant-card-head-title,
+.dh-current-job .ant-card-head-title span,
+.dh-slide-script-row strong,
+.dh-job-page-row > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dh-job-page-row > .ant-space {
+  flex-shrink: 0;
 }
 
 .dh-job-pages {

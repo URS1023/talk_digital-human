@@ -1,0 +1,720 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, App, Button, Card, Checkbox, Input, InputNumber, Segmented, Select, Space, Spin, Switch, Tag } from 'antd';
+import { DeleteOutlined, PlayCircleOutlined, PlusOutlined, SoundOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { request, type ApiData } from '../api';
+import { openImageDeck } from '../components/courseware/import-pptx';
+import { PointerEditor, type Waypoint } from '../components/digital-human/PointerEditor';
+import { MediaHeader, MIMO_PROVIDER, type DHAvatarItem, type DHVoiceItem, type DHModelsPayload } from '../components/digital-human/studio';
+import VideoTask, { type SourceMode, type DHJobItem } from '../components/digital-human/VideoTask';
+
+interface PPTSourceProject {
+  source_type: 'landppt' | 'banana';
+  id: string;
+  title: string;
+  slide_count: number;
+  updated_at: number;
+}
+
+interface DraftSlideScript {
+  waypoints?: Waypoint[];
+  key: string;
+  slide_index?: number;
+  slide_id?: string;
+  title: string;
+  script: string;
+  selected: boolean;
+}
+
+const FAST_2D_OPTIONS = [
+  { value: 'girl', label: '小雅（知性女讲师 · 2D 头像）' },
+  { value: 'pro', label: '小林（商务男主播 · 2D 头像）' },
+  { value: 'boy', label: '小明（清爽科普 · 2D 头像）' },
+  { value: 'robot', label: '小智（AI 助教 · 2D 头像）' },
+];
+
+const EDGE_OPTIONS = [
+  { value: 'edge-xiaoxiao', label: '晓晓 · 中文女声（微软在线）' },
+  { value: 'edge-yunxi', label: '云希 · 中文男声（微软在线）' },
+  { value: 'edge-jenny', label: 'Jenny · 英语女声（微软在线）' },
+];
+
+const isOnlineVoice = (voiceId: string) => EDGE_OPTIONS.some(voice => voice.value === voiceId);
+
+const POINTER_SHAPE_OPTIONS = [
+  { value: 'hand', label: '大号指向手势（推荐）' },
+  { value: 'arrow', label: '立体箭头' },
+  { value: 'diamond', label: '菱形指示标' },
+  { value: 'pin', label: '图钉定位' },
+  { value: 'dot', label: '高亮点光斑' },
+  { value: 'crosshair', label: '十字准星' },
+];
+
+const POINTER_COLOR_OPTIONS = [
+  { value: 'auto', label: '智能背景反色' },
+  { value: '#ffffff', label: '高对比纯白' },
+  { value: '#111827', label: '深墨黑' },
+  { value: '#f43f5e', label: '珊瑚高亮红' },
+];
+
+export default function VideoStudio({ data }: { data: ApiData }) {
+  const { message } = App.useApp();
+  const username = data.user?.username;
+  const entry = useMemo(() => new URLSearchParams(window.location.search), []);
+  const restored = useRef(false);
+  const [currentJob, setCurrentJob] = useState<DHJobItem>();
+  const [focusedJobId, setFocusedJobId] = useState(entry.get('job') || '');
+  const [sourceError, setSourceError] = useState('');
+  const [version, setVersion] = useState<number>();
+  const [editingPage, setEditingPage] = useState<DraftSlideScript>();
+  const [sourceLoading, setSourceLoading] = useState(!!(entry.get('job') || entry.get('project')));
+  const sourceRequest = useRef<AbortController | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [modelsInfo, setModelsInfo] = useState<DHModelsPayload | null>(null);
+  const [avatars, setAvatars] = useState<DHAvatarItem[]>([]);
+  const [voices, setVoices] = useState<DHVoiceItem[]>([]);
+  const [sources, setSources] = useState<{ landppt: PPTSourceProject[]; banana: PPTSourceProject[] }>({
+    landppt: [],
+    banana: [],
+  });
+  const [busyAction, setBusyAction] = useState('');
+
+  // Video Generation state
+  const [sourceMode, setSourceMode] = useState<SourceMode>(
+    entry.get('source') === 'banana' ? 'banana' : entry.get('source') === 'custom' ? 'custom' : 'landppt',
+  );
+  const [pickedProjectId, setPickedProjectId] = useState(entry.get('project') || '');
+  const [videoTitle, setVideoTitle] = useState('数字人讲解视频');
+  const [draftPages, setDraftPages] = useState<DraftSlideScript[]>(sourceMode === 'custom'
+    ? [{ key: 'custom-1', title: '开场讲解', script: '', selected: true }] : []);
+  const [chosenAvatarId, setChosenAvatarId] = useState(entry.get('avatar') || '');
+  const [chosenVoiceId, setChosenVoiceId] = useState(entry.get('voice') || '');
+  const [edgeFallback, setEdgeFallback] = useState<string>();
+  const [presenterMode, setPresenterMode] = useState<'realtime_dh' | 'fast_2d'>('realtime_dh');
+  const [fast2dAvatar, setFast2dAvatar] = useState<'girl' | 'pro' | 'boy' | 'robot'>('girl');
+  const [backgroundMode, setBackgroundMode] = useState<'original' | 'green'>('green');
+  const [speechRate, setSpeechRate] = useState(1.0);
+  const [burnSubtitles, setBurnSubtitles] = useState(true);
+  const [pointerEnabled, setPointerEnabled] = useState(true);
+  const [pointerShape, setPointerShape] = useState<'hand' | 'arrow' | 'diamond' | 'pin' | 'dot' | 'crosshair'>('hand');
+  const [pointerColor, setPointerColor] = useState<'auto' | '#ffffff' | '#111827' | '#f43f5e'>('auto');
+  const [voiceTestUrl, setVoiceTestUrl] = useState('');
+  const voiceTestUrlRef = useRef('');
+
+  const sampleRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    sampleRequest.current?.abort();
+    if (voiceTestUrlRef.current) URL.revokeObjectURL(voiceTestUrlRef.current);
+  }, []);
+
+  const refreshId = useRef(0);
+  const refreshAll = useCallback(async () => {
+    const generation = ++refreshId.current;
+    const current = () => generation === refreshId.current;
+    setLoading(true);
+    // A slow or unavailable presenter must not block local scripts, the picker or existing videos.
+    const catalogue = request('/api/digital-human/sources').then(result => {
+      if (current()) setSources({ landppt: result.landppt || [], banana: result.banana || [] });
+    }).catch(() => { if (current()) message.error('课件列表加载失败，请刷新重试。'); });
+    try {
+      const modelsRes = await request('/api/digital-human/models');
+      if (!current()) return;
+      setModelsInfo(modelsRes as DHModelsPayload);
+      if (!modelsRes.online) {
+        setAvatars([]);
+        setVoices([]);
+      } else {
+        const [avRes, voRes] = await Promise.all([
+          request('/api/digital-human/avatars'),
+          request('/api/digital-human/voices'),
+        ]);
+        if (!current()) return;
+        const nextAvatars: DHAvatarItem[] = avRes.items || [];
+        const nextVoices: DHVoiceItem[] = voRes.items || [];
+        setAvatars(nextAvatars);
+        setVoices(nextVoices);
+
+        const preferredAvatar = nextAvatars.find(a => a.green_screen) || nextAvatars[0];
+        const preferredVoice = nextVoices.find(v => v.tts_provider !== MIMO_PROVIDER) || nextVoices[0];
+        // A missing explicit choice must not silently substitute a different person or voice.
+        setChosenAvatarId(prev => prev || preferredAvatar?.id || '');
+        setChosenVoiceId(prev => prev || preferredVoice?.id || '');
+        if (generation === 1 && !entry.get('job') && !restored.current) {
+          const selected = entry.get('avatar') ? nextAvatars.find(item => item.id === entry.get('avatar')) : preferredAvatar;
+          setBackgroundMode(selected?.green_screen ? 'green' : 'original');
+          if (!entry.get('voice') && selected?.default_voice_id &&
+              nextVoices.some(voice => voice.id === selected.default_voice_id)) {
+            setChosenVoiceId(selected.default_voice_id);
+          }
+        }
+      }
+    } catch (err) {
+      if (current()) {
+        setModelsInfo({ online: false, service_url: '', models: [] });
+        setAvatars([]);
+        setVoices([]);
+        message.error((err as Error).message || '加载数字人服务失败');
+      }
+    } finally {
+      await catalogue;
+      if (current()) setLoading(false);
+    }
+  }, [message, entry]);
+
+  useEffect(() => {
+    void refreshAll();
+    return () => { ++refreshId.current; };
+  }, [refreshAll]);
+
+  const loadDraft = useCallback(async (mode: SourceMode, projectId: string, jobId = '') => {
+    setCurrentJob(undefined);
+    sourceRequest.current?.abort();
+    const controller = new AbortController();
+    sourceRequest.current = controller;
+    sampleRequest.current?.abort();
+    if (voiceTestUrlRef.current) URL.revokeObjectURL(voiceTestUrlRef.current);
+    voiceTestUrlRef.current = '';
+    setVoiceTestUrl('');
+    setSourceLoading(true);
+    setEditingPage(undefined);
+    setVersion(undefined);
+    setSourceError('');
+    setDraftPages([]);
+    setVideoTitle('数字人讲解视频');
+    setFocusedJobId(jobId);
+    setPickedProjectId(projectId);
+    setSourceMode(mode);
+    try {
+      if (jobId) {
+        const result = await request(`/api/digital-human/jobs/${encodeURIComponent(jobId)}`, 'GET', undefined, controller.signal);
+        if (controller.signal.aborted) return;
+        const job: DHJobItem = result.job;
+        setCurrentJob(job);
+        setSourceMode(job.source_type);
+        setPickedProjectId(job.source_project_id || '');
+        setVideoTitle(job.title);
+        setDraftPages(job.pages.map(page => ({
+          key: `${job.id}-${page.position}`, slide_id: page.slide_id, slide_index: page.slide_index,
+          title: page.title, script: page.script || '', waypoints: page.waypoints, selected: true,
+        })));
+        const options = job.options || {};
+        setVersion(options.source_version);
+        setPresenterMode(!entry.get('avatar') && options.presenter_mode === 'fast_2d' ? 'fast_2d' : 'realtime_dh');
+        if (options.fast_2d_avatar) setFast2dAvatar(options.fast_2d_avatar as typeof fast2dAvatar);
+        if (entry.get('avatar') || (job.avatar_id && options.presenter_mode !== 'fast_2d')) {
+          setChosenAvatarId(entry.get('avatar') || job.avatar_id);
+        }
+        setChosenVoiceId(entry.get('voice') || job.voice_id);
+        setEdgeFallback(options.edge_fallback);
+        setSpeechRate(options.speech_rate || 1);
+        setBackgroundMode(options.background || 'original');
+        setBurnSubtitles(options.subtitles ?? true);
+        setPointerEnabled(Boolean(options.pointer_enabled));
+        setPointerShape((options.pointer_shape || 'hand') as typeof pointerShape);
+        setPointerColor((options.pointer_color || 'auto') as typeof pointerColor);
+      } else if (mode === 'custom') {
+        setDraftPages([{ key: 'custom-1', title: '片段 1', script: '', selected: true }]);
+      } else if (projectId) {
+        const result = await request(`/api/digital-human/sources/${mode}/${encodeURIComponent(projectId)}/slides`,
+          'GET', undefined, controller.signal);
+        if (controller.signal.aborted) return;
+        setVersion(result.version);
+        setVideoTitle(result.title || '数字人讲解视频');
+        setDraftPages((result.slides || []).map((slide: DraftSlideScript) => ({
+          ...slide, key: `${mode}-${projectId}-${slide.slide_id}`, selected: true,
+        })));
+        if (!result.slides?.length) setSourceError('这份课件还没有可用页面，请先回到编辑器完成制作。');
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) setSourceError((err as Error).message || '无法读取作品，请检查访问权限。');
+    } finally {
+      if (!controller.signal.aborted) setSourceLoading(false);
+    }
+  }, [entry]);
+
+  useEffect(() => {
+    const mode = entry.get('source');
+    const projectId = entry.get('project') || '';
+    const jobId = entry.get('job') || '';
+    if (projectId || jobId) void loadDraft(mode === 'banana' ? 'banana' : mode === 'custom' ? 'custom' : 'landppt',
+      mode === 'custom' ? '' : projectId, jobId);
+    return () => sourceRequest.current?.abort();
+  }, [entry, loadDraft]);
+
+  // Keep the draft on this browser history entry only. Recheck access and the source
+  // version on reload before reapplying it, so a shared URL never imports another draft.
+  const previousDraft = useRef(window.history.state?.videoDraft);
+  useEffect(() => {
+    if (sourceLoading) return;
+    const saved = previousDraft.current;
+    previousDraft.current = undefined;
+    if (!sourceError && saved?.username && saved.username === username && saved.sourceMode === sourceMode &&
+        saved.pickedProjectId === pickedProjectId && saved.focusedJobId === focusedJobId &&
+        saved.version === version && Array.isArray(saved.draftPages) &&
+        (sourceMode === 'custom' || (saved.draftPages.length === draftPages.length &&
+          draftPages.every((page, i) => page.slide_id && page.slide_id === saved.draftPages[i].slide_id)))) {
+      restored.current = true;
+      setDraftPages(saved.draftPages);
+      setVideoTitle(saved.videoTitle);
+      setChosenAvatarId(saved.chosenAvatarId);
+      setChosenVoiceId(saved.chosenVoiceId);
+      setPresenterMode(saved.presenterMode);
+      setFast2dAvatar(saved.fast2dAvatar);
+      setEdgeFallback(saved.edgeFallback);
+      setBackgroundMode(saved.backgroundMode);
+      setSpeechRate(saved.speechRate);
+      setBurnSubtitles(saved.burnSubtitles);
+      setPointerEnabled(saved.pointerEnabled);
+      setPointerShape(saved.pointerShape);
+      setPointerColor(saved.pointerColor);
+      return;
+    }
+    const url = new URL(window.location.href);
+    for (const [key, value] of [['source', sourceMode], ['project', pickedProjectId], ['job', focusedJobId]]) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    const videoDraft = sourceError ? undefined : {
+      username, version, pickedProjectId, focusedJobId, sourceMode, draftPages, videoTitle, chosenAvatarId,
+      chosenVoiceId, presenterMode, fast2dAvatar, edgeFallback, backgroundMode, speechRate, burnSubtitles,
+      pointerEnabled, pointerShape, pointerColor,
+    };
+    try {
+      window.history.replaceState({ ...window.history.state, videoDraft }, '', url);
+    } catch {
+      // Browsers may limit the size or frequency of history writes. The live form stays intact.
+    }
+  }, [sourceLoading, sourceError, username, version, pickedProjectId, focusedJobId, sourceMode, draftPages,
+    videoTitle, chosenAvatarId, chosenVoiceId, presenterMode, fast2dAvatar, edgeFallback, backgroundMode,
+    speechRate, burnSubtitles, pointerEnabled, pointerShape, pointerColor]);
+
+  const unavailableAvatar = !loading && presenterMode === 'realtime_dh' && !!chosenAvatarId &&
+    !avatars.some(avatar => avatar.id === chosenAvatarId);
+  const unavailableVoice = !loading && !!chosenVoiceId && !voices.some(voice => voice.id === chosenVoiceId) &&
+    !(presenterMode === 'fast_2d' && isOnlineVoice(chosenVoiceId));
+  const handleVoiceTestInGenerator = async () => {
+    if (!chosenVoiceId) return;
+    const sample =
+      draftPages.find(p => p.selected && p.script.trim())?.script.trim().slice(0, 160) ||
+      '你好，欢迎试听这段数字人课件讲解。';
+    setBusyAction('voice-test');
+    sampleRequest.current?.abort();
+    const controller = new AbortController();
+    sampleRequest.current = controller;
+    try {
+      const resp = await fetch('/api/digital-human/voice-preview', {
+        method: 'POST', signal: controller.signal,
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voice_id: chosenVoiceId, text: sample, speech_rate: speechRate }),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.detail || '试听生成失败');
+      }
+      const blob = await resp.blob();
+      if (controller.signal.aborted) return;
+      if (voiceTestUrlRef.current) URL.revokeObjectURL(voiceTestUrlRef.current);
+      const url = URL.createObjectURL(blob);
+      voiceTestUrlRef.current = url;
+      setVoiceTestUrl(url);
+    } catch (err) {
+      if (!controller.signal.aborted) message.error((err as Error).message || '配音试听失败');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const handleSubmitVideoJob = async () => {
+    if (unavailableAvatar || unavailableVoice || !chosenVoiceId || (presenterMode === 'realtime_dh' && !chosenAvatarId)) {
+      message.warning(presenterMode === 'fast_2d' ? '请先选择配音音色' : '请先选择数字人形象和音色');
+      return;
+    }
+    const picked = draftPages.filter(p => p.selected);
+    if (!picked.length) {
+      message.warning('请至少勾选 1 页用于生成视频');
+      return;
+    }
+    const missing = picked.filter(p => !p.script.trim());
+    if (missing.length) {
+      message.warning(`请先补全以下页面的讲解文案：${missing.map(m => m.title).join('、')}`);
+      return;
+    }
+    setBusyAction('submit-job');
+    try {
+      const res = await request('/api/digital-human/jobs', 'POST', {
+        version,
+        source_type: sourceMode,
+        source_project_id: sourceMode === 'custom' ? null : pickedProjectId || null,
+        title: videoTitle.trim() || '数字人讲解视频',
+        presenter_mode: presenterMode,
+        fast_2d_avatar: fast2dAvatar,
+        edge_fallback: presenterMode === 'fast_2d' && !isOnlineVoice(chosenVoiceId) ? edgeFallback : undefined,
+        avatar_id: presenterMode === 'realtime_dh' ? chosenAvatarId : '',
+        voice_id: chosenVoiceId,
+        background: backgroundMode,
+        speech_rate: speechRate,
+        subtitles: burnSubtitles,
+        pointer_enabled: sourceMode !== 'custom' && pointerEnabled,
+        pointer_shape: pointerShape,
+        pointer_color: pointerColor,
+        pages: picked.map(p => ({
+          slide_index: p.slide_index,
+          slide_id: p.slide_id,
+          title: p.title,
+          script: p.script.trim(),
+          waypoints: p.waypoints,
+        })),
+      });
+      setCurrentJob(res.job);
+      setFocusedJobId(res.job.id);
+      message.success(presenterMode === 'fast_2d' ? '轻量 2D 讲解视频任务已提交' : '数字人讲解视频任务已提交');
+    } catch (err) {
+      message.error((err as Error).message || '提交任务失败');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const sourceChoices = useMemo(() => [...sources.landppt, ...sources.banana]
+    .sort((a, b) => b.updated_at - a.updated_at)
+    .map(item => ({
+      value: `${item.source_type}/${item.id}`, label: `${item.title}（${item.slide_count} 页）`,
+      mode: item.source_type, id: item.id,
+    })), [sources]);
+  const selectedSource = pickedProjectId ? `${sourceMode}/${pickedProjectId}` : undefined;
+
+  const hasSource = !!pickedProjectId && sourceMode !== 'custom';
+
+  return (
+    <div className="dh-studio">
+      <MediaHeader title="视频制作" description="选择讲解内容，校对讲稿与指针，再设置讲师和配音。"
+        icon={<VideoCameraOutlined />} loading={loading} refresh={refreshAll}>
+        <Button href="/library/videos">我的视频</Button>
+      </MediaHeader>
+      {currentJob && <VideoTask key={currentJob.id} job={currentJob} onUpdate={setCurrentJob}
+        onDelete={() => { setCurrentJob(undefined); setFocusedJobId(''); }} />}
+      {modelsInfo && !modelsInfo.online && (
+        <Alert type="warning" showIcon title="真人讲解服务暂时不可用"
+          description="可继续校对讲稿，或选择轻量 2D 讲师和微软在线音色。"
+          action={presenterMode !== 'fast_2d' ?
+            <Button onClick={() => { setPresenterMode('fast_2d'); setChosenVoiceId(''); }}>切换到 2D</Button> : undefined} />
+      )}
+      {(unavailableAvatar || unavailableVoice) && modelsInfo?.online &&
+        <Alert type="warning" showIcon title="之前选择的形象或音色已不可用，请重新选择。" />}
+      <div className="dh-video-layout">
+        {editingPage?.slide_id && sourceMode !== 'custom' && (
+          <PointerEditor key={editingPage.key} title={editingPage.title} source={sourceMode}
+            projectId={pickedProjectId} slideId={editingPage.slide_id} script={editingPage.script}
+            points={editingPage.waypoints} version={version}
+            onClose={() => setEditingPage(undefined)}
+            onApply={(script, waypoints, savedVersion) => {
+              if (savedVersion != null) setVersion(savedVersion);
+              setDraftPages(pages => pages.map(page => page.key === editingPage.key ? { ...page, script, waypoints } : page));
+              setEditingPage(undefined);
+            }} />
+        )}
+        <Card
+          title="讲解内容"
+          extra={
+            <Segmented
+              size="small"
+              value={sourceMode === 'custom' ? 'custom' : 'landppt'}
+              onChange={v => void loadDraft(v as SourceMode, '')}
+              options={[
+                { label: '我的课件', value: 'landppt' },
+                { label: '自由口播', value: 'custom' },
+              ]}
+            />
+          }
+        >
+          <Space orientation="vertical" size={14} style={{ width: '100%' }}>
+            {sourceMode !== 'custom' && (
+              <Space wrap style={{ width: '100%' }}>
+                <Select
+                  style={{ width: 'min(300px, 66vw)' }}
+                  placeholder="搜索或选择已有课件…"
+                  value={selectedSource}
+                  labelRender={({ label }) => label || (sourceLoading ? '正在读取课件…' : videoTitle)}
+                  showSearch={{ optionFilterProp: 'label' }}
+                  loading={sourceLoading}
+                  onChange={key => {
+                    const item = sourceChoices.find(source => source.value === key);
+                    if (item) void loadDraft(item.mode, item.id);
+                  }}
+                  options={sourceChoices}
+                />
+                {hasSource && (sourceMode === 'banana'
+                  ? <Button onClick={() => void openImageDeck(pickedProjectId, 'edit_url').catch(err => message.error(err.message))}>
+                      返回课件编辑
+                    </Button>
+                  : <Button href={`/projects/${encodeURIComponent(pickedProjectId)}/edit`}>返回课件编辑</Button>)}
+                {draftPages.length > 1 && (
+                  <Space size={6}>
+                    <Button
+                      size="small"
+                      onClick={() => setDraftPages(prev => prev.map((p, i) => ({ ...p, selected: i === 0 })))}
+                    >
+                      仅选第一页
+                    </Button>
+                    <Button
+                      size="small"
+                      onClick={() => setDraftPages(prev => prev.map(p => ({ ...p, selected: true })))}
+                    >
+                      全选
+                    </Button>
+                  </Space>
+                )}
+              </Space>
+            )}
+
+            {sourceLoading && <Spin tip="正在读取作品…"><div style={{ height: 60 }} /></Spin>}
+            {sourceError && <Alert type="warning" showIcon title={sourceError} action={
+              <Button size="small" onClick={() => void loadDraft(sourceMode, pickedProjectId, focusedJobId)}>重试</Button>
+            } />}
+            {focusedJobId && !sourceLoading && !sourceError && <Alert type="info" showIcon
+              title="正在使用这条任务的选页与讲稿，再次生成会保留原视频。"
+              action={hasSource ? <Button size="small" onClick={() => void loadDraft(sourceMode, pickedProjectId)}>载入当前课件</Button> : undefined} />}
+            <Input aria-label="视频标题" maxLength={200} addonBefore="视频标题" value={videoTitle} onChange={e => setVideoTitle(e.target.value)} />
+
+            {sourceMode !== 'custom' && !pickedProjectId && !focusedJobId &&
+              <Alert showIcon type="info" title="先选择课件，或切换至自由口播来填写讲稿。" />}
+            <div>
+              <Space wrap style={{ justifyContent: 'space-between', width: '100%', marginBottom: 8 }}>
+                <strong style={{ fontSize: 13 }}>
+                  逐页讲解文案（已选 {draftPages.filter(p => p.selected).length}/{draftPages.length} 页）
+                </strong>
+                {sourceMode === 'custom' && (
+                  <Button
+                    size="small"
+                    icon={<PlusOutlined />}
+                    onClick={() =>
+                      setDraftPages(prev => [
+                        ...prev,
+                        { key: `custom-${Date.now()}`, title: `片段 ${prev.length + 1}`, script: '', selected: true },
+                      ])
+                    }
+                  >
+                    新增片段
+                  </Button>
+                )}
+              </Space>
+              <div className="dh-slide-script-list">
+                {draftPages.map((pg, idx) => (
+                  <div key={pg.key} className="dh-slide-script-row">
+                    <Space wrap style={{ justifyContent: 'space-between', width: '100%' }}>
+                      <Checkbox
+                        checked={pg.selected}
+                        onChange={e =>
+                          setDraftPages(prev =>
+                            prev.map((item, i) => (i === idx ? { ...item, selected: e.target.checked } : item)),
+                          )
+                        }
+                      >
+                        <strong>
+                          第 {(pg.slide_index ?? idx) + 1} 页 · {pg.title}
+                        </strong>
+                      </Checkbox>
+                      {sourceMode !== 'custom' && pg.slide_id && (
+                        <Button size="small" onClick={() => setEditingPage(pg)}>
+                          查看画面 · {pg.waypoints == null ? '标注指针' : pg.waypoints.length ? `${pg.waypoints.length} 个标点` : '无指针'}
+                        </Button>
+                      )}
+                      {sourceMode === 'custom' && draftPages.length > 1 && (
+                        <Button
+                          size="small"
+                          type="text"
+                          danger
+                          icon={<DeleteOutlined />}
+                          aria-label={`删除片段 ${idx + 1}`}
+                          onClick={() => setDraftPages(prev => prev.filter((_, i) => i !== idx))}
+                        />
+                      )}
+                    </Space>
+                    <Input.TextArea
+                      rows={2}
+                      maxLength={4000}
+                      value={pg.script}
+                      onChange={e =>
+                        setDraftPages(prev =>
+                          prev.map((item, i) => (i === idx ? { ...item, script: e.target.value } : item)),
+                        )
+                      }
+                      aria-label={`第 ${(pg.slide_index ?? idx) + 1} 页讲稿`}
+                      placeholder="填写该页数字人要朗读的口播演讲稿…"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </Space>
+        </Card>
+        <Card title="讲师与讲解设置">
+          <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+            <Space wrap align="center" style={{ justifyContent: 'space-between', width: '100%' }}>
+              <Segmented
+                value={presenterMode}
+                onChange={val => {
+                  setPresenterMode(val as 'realtime_dh' | 'fast_2d');
+                  if (val === 'realtime_dh' && isOnlineVoice(chosenVoiceId)) setChosenVoiceId(voices[0]?.id || '');
+                }}
+                options={[
+                  { label: '真人讲师', value: 'realtime_dh' },
+                  { label: '轻量 2D 讲师', value: 'fast_2d' },
+                ]}
+              />
+              <Tag color={presenterMode === 'fast_2d' ? 'cyan' : 'purple'}>
+                {presenterMode === 'fast_2d' ? '跟随语音自动匹配口型' : '1080p 真人口播合成'}
+              </Tag>
+            </Space>
+
+            <Space wrap size={12} style={{ width: '100%' }}>
+              {presenterMode === 'realtime_dh' ? (
+                <div style={{ minWidth: 210, flex: 1 }}>
+                  <div style={{ fontSize: 12, marginBottom: 4 }}>数字人形象</div>
+                  <Select
+                    style={{ width: '100%' }}
+                    aria-label="数字人形象"
+                    value={chosenAvatarId || undefined}
+                    onChange={id => {
+                      setChosenAvatarId(id);
+                      const av = avatars.find(a => a.id === id);
+                      if (av) {
+                        setBackgroundMode(av.green_screen ? 'green' : 'original');
+                        if (av.default_voice_id && voices.some(v => v.id === av.default_voice_id)) {
+                          setChosenVoiceId(av.default_voice_id);
+                        }
+                      }
+                    }}
+                    options={avatars.map(a => ({
+                      value: a.id,
+                      label: `${a.name}${a.green_screen ? '（绿幕）' : ''}`,
+                    }))}
+                  />
+                </div>
+              ) : (
+                <div style={{ minWidth: 210, flex: 1 }}>
+                  <div style={{ fontSize: 12, marginBottom: 4 }}>轻量 2D 讲师形象</div>
+                  <Select
+                    style={{ width: '100%' }}
+                    value={fast2dAvatar}
+                    onChange={val => setFast2dAvatar(val as 'girl' | 'pro' | 'boy' | 'robot')}
+                    options={FAST_2D_OPTIONS}
+                  />
+                </div>
+              )}
+              <div style={{ minWidth: 230, flex: 1 }}>
+                <div style={{ fontSize: 12, marginBottom: 4 }}>音色</div>
+                <Select
+                  style={{ width: '100%' }}
+                  aria-label="音色"
+                  value={chosenVoiceId || undefined}
+                  onChange={setChosenVoiceId}
+                  placeholder="选择配音"
+                  options={[
+                    ...voices.map(v => ({ value: v.id, label: v.name })),
+                    ...(presenterMode === 'fast_2d' ? EDGE_OPTIONS : []),
+                  ]}
+                />
+              </div>
+            </Space>
+
+            {presenterMode === 'fast_2d' && <Space orientation="vertical" size={6}>
+              {!isOnlineVoice(chosenVoiceId) && <Space wrap>
+                <Checkbox checked={!!edgeFallback} onChange={event =>
+                  setEdgeFallback(event.target.checked ? 'edge-xiaoxiao' : undefined)}>
+                  工作区配音不可用时，改用微软在线音色
+                </Checkbox>
+                {edgeFallback && <Select options={EDGE_OPTIONS} value={edgeFallback}
+                  style={{ minWidth: 220 }} onChange={setEdgeFallback} />}
+              </Space>}
+              {(isOnlineVoice(chosenVoiceId) || edgeFallback) && <Alert type="info" showIcon
+                title="使用在线配音时，会将需要朗读的讲稿发送给微软语音服务。不会上传你的形象和录音。" />}
+            </Space>}
+
+            <Space wrap size={16}>
+              {presenterMode === 'realtime_dh' && (
+                <span>
+                  人物背景：
+                  <Select
+                    size="small"
+                    value={backgroundMode}
+                    onChange={v => setBackgroundMode(v as 'original' | 'green')}
+                    style={{ width: 120 }}
+                    options={[
+                      { label: '绿幕抠像', value: 'green' },
+                      { label: '保留素材背景', value: 'original' },
+                    ]}
+                  />
+                </span>
+              )}
+              <span>
+                语速：
+                <InputNumber
+                  size="small"
+                  min={0.7}
+                  max={1.3}
+                  step={0.05}
+                  value={speechRate}
+                  onChange={v => setSpeechRate(Number(v || 1.0))}
+                  style={{ width: 74 }}
+                />
+              </span>
+              <Space size={6}>
+                <Switch size="small" checked={burnSubtitles} onChange={setBurnSubtitles} />
+                <span style={{ fontSize: 13 }}>烧录中文字幕</span>
+              </Space>
+            </Space>
+
+            {sourceMode !== 'custom' && <Space wrap size={12} align="center">
+              <Space size={6}>
+                <Switch size="small" checked={pointerEnabled} onChange={setPointerEnabled} />
+                <span style={{ fontSize: 13, fontWeight: 500 }}>智能手势讲解指针</span>
+              </Space>
+              {pointerEnabled && (
+                <>
+                  <Select
+                    size="small"
+                    style={{ width: 158 }}
+                    value={pointerShape}
+                    onChange={v => setPointerShape(v as typeof pointerShape)}
+                    options={POINTER_SHAPE_OPTIONS}
+                  />
+                  <Select
+                    size="small"
+                    style={{ width: 132 }}
+                    value={pointerColor}
+                    onChange={v => setPointerColor(v as typeof pointerColor)}
+                    options={POINTER_COLOR_OPTIONS}
+                  />
+                </>
+              )}
+            </Space>}
+
+            <Space wrap>
+              <Button
+                icon={<SoundOutlined />}
+                loading={busyAction === 'voice-test'}
+                disabled={!chosenVoiceId || unavailableVoice}
+                onClick={() => void handleVoiceTestInGenerator()}
+              >
+                试听配音
+              </Button>
+              <Button
+                type="primary"
+                icon={<PlayCircleOutlined />}
+                loading={busyAction === 'submit-job'}
+                disabled={unavailableAvatar || unavailableVoice || (loading && !isOnlineVoice(chosenVoiceId)) || sourceLoading || !!sourceError || !draftPages.some(page => page.selected) || !chosenVoiceId || (presenterMode === 'realtime_dh' && !chosenAvatarId)}
+                onClick={() => void handleSubmitVideoJob()}
+              >
+                {presenterMode === 'fast_2d' ? '生成 2D 讲解视频' : '生成数字人讲解视频'}
+              </Button>
+            </Space>
+
+            {voiceTestUrl && <audio src={voiceTestUrl} controls style={{ width: '100%' }} />}
+          </Space>
+        </Card>
+
+      </div>
+    </div>
+  );
+}

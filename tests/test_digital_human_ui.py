@@ -54,11 +54,11 @@ def test_review_write_back_and_submit_one_slide(workspace, width):
 
     page.route("**/api/digital-human/**", studio)
     page.route("**/api/courseware/projects/one/slides/stage", revise)
-    load("pages/digital_human/index.html", path="/digital-human?tab=video&source=landppt&project=one",
+    load("pages/digital_human/index.html", path="/video-studio?source=landppt&project=one",
          user=dict(username="creator", is_admin=False))
     expect(page.get_by_role("tab", name="模型中心")).to_have_count(0)
     expect(page.get_by_role("link", name="返回课件编辑")).to_have_attribute(
-        "href", "/projects/one/edit?workspace=studio")
+        "href", "/projects/one/edit")
     rows = page.locator(".dh-slide-script-row")
     expect(rows).to_have_count(2)
     expect(rows.nth(1).locator("textarea")).to_have_value("实验原稿")
@@ -86,6 +86,7 @@ def test_review_write_back_and_submit_one_slide(workspace, width):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     assert not errors
 
+
 def test_older_job_deep_link_loads_selected_pages_and_rejects_missing_sources(workspace):
     page, load = workspace
     job = dict(id="old", source_type="landppt", source_project_id="one", title="历史任务", status="partial",
@@ -106,7 +107,7 @@ def test_older_job_deep_link_loads_selected_pages_and_rejects_missing_sources(wo
             route.fulfill(json={"online": False, "models": [], "jobs": []})
 
     page.route("**/api/digital-human/**", api)
-    load("pages/digital_human/index.html", path="/digital-human?tab=video&job=old",
+    load("pages/digital_human/index.html", path="/video-studio?job=old",
          user=dict(username="creator", is_admin=False))
     expect(page.locator(".dh-current-job")).to_contain_text("历史任务")
     expect(page.locator(".dh-slide-script-row")).to_have_count(1)
@@ -163,3 +164,91 @@ def test_distinct_presenter_pages_only_load_their_own_data(workspace, module, ro
         assert params["voice"] == ["v1"]
         if module != "voices":
             assert params["avatar"] == ["a1"]
+
+
+@pytest.mark.parametrize("width", [1440, 390, 320])
+def test_video_draft_survives_reload_without_loading_unrelated_jobs(workspace, width):
+    page, load = workspace
+    page.set_viewport_size({"width": width, "height": 900})
+    requested = []
+
+    def offline(route):
+        requested.append(urlsplit(route.request.url).path)
+        route.fulfill(json={"online": False, "models": []})
+
+    page.route("**/api/digital-human/**", offline)
+    load("pages/digital_human/index.html", path="/video-studio?source=custom",
+         user=dict(username="creator", is_admin=False))
+    expect(page.locator(".app-sidebar, .ant-tabs-nav")).to_have_count(0)
+    expect(page.get_by_role("link", name="我的视频")).to_have_attribute("href", "/library/videos")
+    title = page.get_by_role("textbox", name="视频标题")
+    title.fill("制片过程中的标题")
+    first = page.locator(".dh-slide-script-row textarea").first
+    first.fill("尚未提交的文案")
+    page.get_by_role("button", name="新增片段").click()
+    page.reload(wait_until="networkidle")
+    expect(title).to_have_value("制片过程中的标题")
+    expect(first).to_have_value("尚未提交的文案")
+    expect(page.locator(".dh-slide-script-row")).to_have_count(2)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    assert "/api/digital-human/jobs" not in requested
+    assert parse_qs(urlsplit(page.url).query) == {"source": ["custom"]}
+
+
+def test_video_selection_deep_link_does_not_replace_a_missing_presenter(workspace):
+    page, load = workspace
+
+    def media(route):
+        resource = urlsplit(route.request.url).path.rsplit("/", 1)[-1]
+        if resource == "models":
+            route.fulfill(json={"online": True, "models": []})
+        elif resource == "voices":
+            route.fulfill(json={"items": [dict(id="v", name="讲解音色")]})
+        elif resource == "avatars":
+            route.fulfill(json={"items": [dict(id="a", name="其他形象")]})
+        else:
+            route.fulfill(json={})
+
+    page.route("**/api/digital-human/**", media)
+    load("pages/digital_human/index.html", path="/video-studio?source=custom&avatar=deleted&voice=v")
+    expect(page.get_by_text("之前选择的形象或音色已不可用，请重新选择。")).to_be_visible()
+    expect(page.get_by_role("button", name="生成数字人讲解视频")).to_be_disabled()
+
+
+def test_task_actions_keep_the_same_video_and_draft(workspace):
+    page, load = workspace
+    job = dict(id="history", source_type="custom", title="上一期配音", status="running",
+               avatar_id="", voice_id="edge-xiaoxiao", options={"presenter_mode": "fast_2d"},
+               finished=0, total=1, created_at=8, pages=[dict(position=1, script="初稿", title="开场", status="running")])
+    actions = []
+
+    def api(route):
+        req = route.request
+        path = urlsplit(req.url).path.removeprefix("/api/digital-human/")
+        if path == "jobs/history":
+            route.fulfill(json={"job": job})
+        elif path == "jobs/history/cancel":
+            assert req.method == "POST"
+            actions.append(path)
+            job.update(status="cancelled")
+            route.fulfill(json={"job": job})
+        elif path == "jobs/history/retry":
+            assert req.method == "POST"
+            actions.append(path)
+            job.update(status="completed", finished=1, video_url="/api/digital-human/jobs/history/video")
+            route.fulfill(json={"job": job})
+        else:
+            route.fulfill(json={"online": False, "models": []})
+
+    page.route("**/api/digital-human/**", api)
+    load("pages/digital_human/index.html", path="/video-studio?job=history")
+    script = page.locator(".dh-slide-script-row textarea")
+    script.fill("仍在编辑的讲稿")
+    page.get_by_role("button", name="取消任务").click()
+    page.get_by_role("button", name="继续未完成页").click()
+    expect(page.get_by_role("link", name="下载 MP4")).to_have_attribute(
+        "href", "/api/digital-human/jobs/history/video?download=true")
+    expect(page.get_by_role("link", name="分享与水印")).to_have_attribute("href", "/distribution?kind=video&id=history")
+    expect(script).to_have_value("仍在编辑的讲稿")
+    assert actions == ["jobs/history/cancel", "jobs/history/retry"]
+    assert parse_qs(urlsplit(page.url).query)["job"] == ["history"]
