@@ -7,7 +7,7 @@ import { modalFocus } from '../components/modal-focus';
 import { PackageDialogs } from '../components/package-dialogs';
 import { downloadTemplate, families, packageAPI, packageStatuses, packageWorkspace, postStream, TemplateFrame, TemplateMore, TemplatePreview, templateAPI, useTemplateModalFocus } from '../components/templates';
 
-export default function TemplatePackages({ preferred = 0, selecting = false, pickOnly = false, busy = false, onSelect }: { preferred?: number; selecting?: boolean; pickOnly?: boolean; busy?: boolean; onSelect?: (pkg: ApiData, options: ApiData) => Promise<void> }) {
+export default function TemplatePackages({ admin = false, preferred = 0, selecting = false, pickOnly = false, busy = false, onSelect }: { admin?: boolean; preferred?: number; selecting?: boolean; pickOnly?: boolean; busy?: boolean; onSelect?: (pkg: ApiData, options: ApiData) => Promise<void> }) {
   const [packages, setPackages] = useState<ApiData[]>([]); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
   const [filter, setFilter] = useState('all'); const [page, setPage] = useState(1); const [size, setSize] = useState(6);
   const [allowImages, setAllowImages] = useState(true); const [budget, setBudget] = useState(6);
@@ -94,7 +94,7 @@ export default function TemplatePackages({ preferred = 0, selecting = false, pic
       </Card>;
     })}</div>
     <div className="projects-pagination"><span className="subtle">共 {visible.length} 个版本</span><Pagination current={current} total={visible.length} pageSize={size} pageSizeOptions={[6, 12, 24]} showSizeChanger showLessItems onChange={(next, pageSize) => { setPage(pageSize === size ? next : 1); setSize(pageSize); }} /></div>
-    <p className="template-settings-link subtle">快速模式自动匹配每页版式。<a href="/ai-config#jev-config">配置匹配模型</a></p>
+    <p className="template-settings-link subtle">快速模式自动匹配每页版式。{admin && <a href="/ai-config#jev-config">配置匹配模型</a>}</p>
     {preview && <TemplatePreview key={preview.id} template={preview} onClose={() => setPreview(undefined)} onSelect={selecting ? () => { onSelect?.(preview, { allow_images: allowImages, image_budget: budget }); setPreview(undefined); } : undefined} selectDisabled={disabled || preview.status !== 'published'} selectLabel={pickOnly ? '使用此模板包' : '使用此包生成'} />}
     <Modal open={!!editing} centered title={editing?.field === 'name' ? '重命名模板包' : '编辑模板包描述'} okText="保存" cancelText="取消" confirmLoading={actions.pending} cancelButtonProps={{ disabled: actions.pending }} closable={!actions.pending} keyboard={!actions.pending} mask={{ closable: !actions.pending }} onCancel={() => setEditing(undefined)} onOk={() => form.submit()} modalRender={modalFocus}>
       <Form form={form} layout="vertical" disabled={actions.pending} onFinish={async values => { if (!editing) return; try { await actions.run(`${templateAPI}/package-templates/${editing.pkg.template_id}`, 'PATCH', { [editing.field]: values.value?.trim() || '' }); setEditing(undefined); await load(); message.success('已保存'); } catch { /* Keep the entered value for retry. */ } }}>

@@ -121,7 +121,7 @@ export default function Todo({ data, active = true }: { data: ApiData; active?: 
   const select = (name: string, label: string, choices: { value: string; label: string }[], required = false) => <Form.Item name={name} label={label} rules={required ? [{ required: true, message: `请选择${label}` }] : []}><Select aria-label={label} options={choices} virtual={false} /></Form.Item>;
   return <div className="todo-ant-page">
     <ProjectWorkspaceHeader back={{ href: base, label: '返回项目详情' }} title={data.title}
-      meta={<><Tag>{data.generationMode === 'package' ? '快速模式 · 模板包' : '自由设计'}</Tag><a href="/ai-config#jev-config">决策模型配置</a></>}
+      meta={<><Tag>{data.generationMode === 'package' ? '快速模式 · 模板包' : '自由设计'}</Tag>{data.user?.is_admin && <a href="/ai-config#jev-config">决策模型配置</a>}</>}
       actions={<Space wrap>
         {data.hasOutline && !readOnly && !data.unattendedActive && !data.hasOutput && <>
           <Button href={`${base}/template-selection`}>选择模板</Button>

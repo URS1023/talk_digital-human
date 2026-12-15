@@ -33,7 +33,7 @@ function readHistory(): HistoryItem[] {
   } catch { return []; }
 }
 
-export default function ImageGeneration() {
+export default function ImageGeneration({ data }: { data: ApiData }) {
   const { message } = App.useApp(); const actions = useAdminActions(); const [form] = Form.useForm();
   const [status, setStatus] = useState<ApiData>(); const [statusError, setStatusError] = useState(''); const [refresh, setRefresh] = useState(0); const [statusLoading, setStatusLoading] = useState(true);
   const [result, setResult] = useState<Result>(); const [history, setHistory] = useState(readHistory); const [historyWarning, setHistoryWarning] = useState('');
@@ -74,7 +74,7 @@ export default function ImageGeneration() {
     <Card size="small" title="提供者状态" extra={<Button aria-label="刷新提供者状态" icon={<ReloadOutlined />} loading={statusLoading} onClick={() => setRefresh(value => value + 1)} />}>
       {statusError && <Alert type="error" title="状态加载失败" description={statusError} action={<Button onClick={() => setRefresh(value => value + 1)}>重试</Button>} />}
       {statusLoading && <p role="status"><Spin size="small" /> 正在加载状态…</p>}
-      {status && <><div className="image-provider-grid">{providers.map(item => <div className="image-provider" key={item.value}><span>{item.label}</span><Tag color={status.available_providers?.includes(item.value) ? 'success' : undefined}>{status.available_providers?.includes(item.value) ? '可用' : '未配置'}</Tag></div>)}</div>{status.status === 'disabled' && <Alert className="image-service-notice" type="warning" title="图片服务未启用，请在系统配置中检查设置。" action={<Button href="/ai-config#image-service">配置</Button>} />}</>}
+      {status && <><div className="image-provider-grid">{providers.map(item => <div className="image-provider" key={item.value}><span>{item.label}</span><Tag color={status.available_providers?.includes(item.value) ? 'success' : undefined}>{status.available_providers?.includes(item.value) ? '可用' : '未配置'}</Tag></div>)}</div>{status.status === 'disabled' && <Alert className="image-service-notice" type="warning" title={data.user?.is_admin ? '图片服务未启用，请在系统配置中检查设置。' : '图片服务未启用，请联系管理员。'} action={data.user?.is_admin && <Button href="/ai-config#image-service">配置</Button>} />}</>}
     </Card>
     <div className="image-generation-grid"><Card size="small" title="生成参数"><Form form={form} layout="vertical" initialValues={{ provider: '', size: '1792x1024', quality: 'standard', prompt: '' }} disabled={pending} onFinish={generate}>
       <Form.Item name="prompt" label="提示词" rules={[{ required: true, whitespace: true, message: '请输入提示词' }]}><Input.TextArea aria-label="提示词" rows={4} placeholder="描述画面内容、风格和构图" /></Form.Item>

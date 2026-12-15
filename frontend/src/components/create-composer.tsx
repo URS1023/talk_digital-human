@@ -224,7 +224,7 @@ export default function CreateComposer({ data }: { data: ApiData }) {
       requestAnimationFrame(() => { if (mounted.current) form.scrollToField(first.name, { focus: true }); });
     } };
   const picker = pickingTemplate && <CreationTemplatePicker onClose={() => setPickingTemplate(false)}>
-    <Suspense fallback={<div role="status"><Spin />正在加载模板包…</div>}><TemplatePackages preferred={Number(values.package_version_id) || 0} selecting pickOnly onSelect={selectPackage} /></Suspense>
+    <Suspense fallback={<div role="status"><Spin />正在加载模板包…</div>}><TemplatePackages admin={!!data.user?.is_admin} preferred={Number(values.package_version_id) || 0} selecting pickOnly onSelect={selectPackage} /></Suspense>
   </CreationTemplatePicker>;
   return <div className="creation-composer">
     <Form {...formProps}>

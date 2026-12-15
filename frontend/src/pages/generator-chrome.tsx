@@ -120,7 +120,7 @@ export default function GeneratorChrome({ data, active = true }: { data: ApiData
         { key: 'template', label: <a href={`${base}/template-selection?mode=${packageMode ? 'package' : 'freeform'}`}>{packageMode ? '快速模式设置' : '选择模板'}</a> },
         { key: 'mode', label: <a href={`${base}/template-selection?mode=${packageMode ? 'freeform' : 'package'}`}>{packageMode ? '切换到自由设计' : '切换到快速模式'}</a> },
         ] : []),
-        { key: 'model', label: <a href="/ai-config#jev-config">决策模型配置</a> },
+        ...(data.user?.is_admin ? [{ key: 'model', label: <a href="/ai-config#jev-config">决策模型配置</a> }] : []),
       ] }}><Button ref={settingsButton} icon={<SettingOutlined aria-hidden />}>生成设置</Button></Dropdown></Space>}
     />
     </header>

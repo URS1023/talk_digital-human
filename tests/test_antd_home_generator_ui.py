@@ -23,7 +23,7 @@ def slide(number=1):
 
 
 def setup_workspace(
-    page, load, mode="package", active=False, completed=False, auto=False, outline_titles=None, unattended_run=None
+    page, load, mode="package", active=False, completed=False, auto=False, outline_titles=None, unattended_run=None, admin=True
 ):
     page.add_init_script(
         """window.testStreams = []; window.testOpened = [];
@@ -72,6 +72,7 @@ def setup_workspace(
         project=project,
         todo_board=dict(task_id="ui-generator", title=TITLE),
         unattended_active=active,
+        user=dict(username='owner', is_admin=admin),
     )
     page.get_by_role("heading", name=TITLE, exact=True).wait_for()
     return state
@@ -270,9 +271,10 @@ def test_auto_start_uses_one_existing_stream(ui_page):
 
 
 @pytest.mark.parametrize("mode", ["package", "global"])
-def test_settings_menu_links_and_escape_restore_focus(ui_page, mode):
+@pytest.mark.parametrize("admin", [True, False])
+def test_settings_menu_links_and_escape_restore_focus(ui_page, mode, admin):
     page, load = ui_page
-    setup_workspace(page, load, mode=mode)
+    setup_workspace(page, load, mode=mode, admin=admin)
     trigger = page.get_by_role("button", name="生成设置", exact=True)
     trigger.click()
     menu = page.get_by_role("menu")
@@ -286,9 +288,11 @@ def test_settings_menu_links_and_escape_restore_focus(ui_page, mode):
         "/projects/ui-generator/template-selection?mode="
         + ("freeform" if mode == "package" else "package"),
     )
-    expect(menu.get_by_role("link", name="决策模型配置")).to_have_attribute(
-        "href", "/ai-config#jev-config"
-    )
+    model_link = menu.get_by_role("link", name="决策模型配置")
+    if admin:
+        expect(model_link).to_have_attribute("href", "/ai-config#jev-config")
+    else:
+        expect(model_link).to_have_count(0)
     menu.get_by_role("menuitem").first.focus()
     page.keyboard.press("Escape")
     expect(menu).not_to_be_visible()

@@ -34,7 +34,7 @@ function researchProviderLabel(data: ApiData) {
   }
 }
 
-export default function Research() {
+export default function Research({ data }: { data: ApiData }) {
   const status = useResearchRead('/api/research/status'); const reports = useResearchRead('/api/research/reports'); const actions = useAdminActions();
   const [pending, setPending] = useState(false); const locked = useRef(false); const [error, setError] = useState(''); const [result, setResult] = useState<ApiData>(); const [elapsed, setElapsed] = useState(0);
   const [page, setPage] = useState(1); const [pageSize, setPageSize] = useState(10);
@@ -77,7 +77,7 @@ export default function Research() {
             { key: 'results', label: '最大搜索结果', children: status.data.status?.max_results ?? '—' },
             { key: 'depth', label: '搜索深度', children: text(status.data.status?.search_depth) || '—' },
           ]} />
-          {!status.data.available && <Alert type="warning" title="研究服务尚未就绪" description={<span>{text(status.data.message) || '请检查研究服务配置。'} <a href="/ai-config">前往系统配置</a></span>} />}
+          {!status.data.available && <Alert type="warning" title="研究服务尚未就绪" description={<span>{data.user?.is_admin ? <>{text(status.data.message) || '请检查研究服务配置。'} <a href="/ai-config">前往系统配置</a></> : '请稍后重试或联系管理员启用研究服务。'}</span>} />}
         </>}
         <p className="subtle research-method">DEEP：定义目标 → 深入探索 → 评估信息 → 生成报告</p>
       </Card>
