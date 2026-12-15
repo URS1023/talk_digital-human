@@ -38,7 +38,7 @@ def respond(route, number):
         {"type": "tool_finished", "tool": "set_text", "callId": "test", "ok": True},
         {"type": "draft_updated", "html": html},
         {"type": "run_finished", "status": "completed", "proposal": proposal,
-         "summary": '已调整标题 {"params": "raw-json"}'},
+         "summary": '已调整标题：{"params": "raw-json"}'},
     ]
     route.fulfill(content_type="text/event-stream",
                   body="".join("data: " + json.dumps(event, ensure_ascii=False) + "\n\n" for event in events))
@@ -120,11 +120,15 @@ def test_session_history_switches_by_scope_and_slide(ui_page):
         active = params.get("session_id", [key])[0]
         route.fulfill(json=dict(sessions=[dict(id=key, title="上次会话"), dict(id="older", title="第一轮")],
                               active=active, messages=[dict(role="user", content="历史提问 " + active),
-                                                     dict(role="assistant", content="已读取参考图")]))
+                                                     dict(role="assistant", content='已读取参考图{"toolInput":"旧技术明细"}')]))
     page.route("**/slide-edit-agent/*/sessions**", sessions)
     page.route("**/slide-edit-agent/*/deck**", lambda r: r.fulfill(json=dict(pages=[], revision="r")))
     page.locator(".slide-thumbnail").nth(1).click()
     expect(page.get_by_text("历史提问 slide1", exact=True)).to_be_visible()
+    expect(page.get_by_text("已读取参考图", exact=True)).to_be_visible()
+    expect(page.get_by_text("旧技术明细")).to_have_count(0)
+    assert page.evaluate("cleanAgentSummary('保留 x<y 的情况，且 z>0')") == "保留 x<y 的情况，且 z>0"
+    assert page.evaluate("cleanAgentSummary('已改写&lt;section&gt;源码')") == "已改写"
     page.get_by_role("combobox", name="历史会话").click()
     page.get_by_text("第一轮", exact=True).click()
     expect(page.get_by_text("历史提问 older", exact=True)).to_be_visible()

@@ -245,8 +245,9 @@ async function loadChat(bucket, { create = false, id, replace = false } = {}) {
     bucket.sessions = result.sessions;
     if (bucket.scope === 'slide' && bucket.active) aiChatSessionIds[bucket.index] = bucket.active;
     for (const item of result.messages || []) {
-        const line = chatLine(bucket, item.role, item.content, item.attachments);
-        bucket.history.push({role: item.role, content: item.content, messageId: line.id});
+        const content = item.role === 'assistant' ? cleanAgentSummary(item.content) : item.content;
+        const line = chatLine(bucket, item.role, content, item.attachments);
+        bucket.history.push({role: item.role, content, messageId: line.id});
     }
     notifyChatControls();
     if (bucket.scope !== 'slide' && result.active && !create) {
@@ -891,8 +892,9 @@ function compactAgentText(value, maxLength = 420) {
 
 function cleanAgentSummary(value, fallback = '本轮处理已完成') {
     return String(value || '').replace(/\x60{3}[\s\S]*?(?:\x60{3}|$)/g, '')
-        .replace(/<[a-z][^>]*>[\s\S]*/ig, '')
-        .replace(/(?:^|\s)[{\[]\s*(?:[{\[]|["']|\w+\s*:)[\s\S]*/g, '').trim() || fallback;
+        .replace(/(?:<|&lt;)(?:\/?[a-z][\w-]*\s*\/?(?:>|&gt;)|\/?[a-z][\w-]*\s+[a-z_:][\w:.-]*\s*=|\/?(?:html|head|body|style|script|main|article|section|div|span|svg|img|table|iframe)\b|!doctype|!--)[\s\S]*/i, '')
+        .replace(/[{\[]\s*(?:[{\[]|["']|\w+\s*:)[\s\S]*/, '')
+        .replace(/(?:https?:\/\/)?(?:localhost|127\.0\.0\.1)(?::\d+)?\/\S+/gi, '').trim() || fallback;
 }
 
 function chatElement(tag, className, text) {

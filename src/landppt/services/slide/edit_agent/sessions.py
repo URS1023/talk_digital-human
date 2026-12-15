@@ -48,7 +48,8 @@ class ChatMessage(Base):
     created_at: Mapped[float] = mapped_column(Float, default=time.time)
 
     def public(self):
-        return {"id": self.id, "role": self.role, "content": self.content,
+        content = readable_summary(self.content) if self.role == "assistant" else self.content
+        return {"id": self.id, "role": self.role, "content": content,
                 "attachments": self.attachments, "created_at": self.created_at}
 
 
@@ -59,8 +60,9 @@ class ChatScope(BaseModel):
 
 def readable_summary(value, fallback="本轮处理已完成"):
     text = re.sub(r"\x60{3}[\s\S]*?(?:\x60{3}|$)", "", str(value or ""))
-    text = re.sub(r"<[a-z][^>]*>[\s\S]*", "", text, flags=re.I)
-    text = re.sub(r"(?:^|\s)[{\[]\s*(?:[{\[]|[\"']|\w+\s*:)[\s\S]*", "", text)
+    # Providers often concatenate tool JSON to Chinese prose without a space.
+    text = re.sub(r"(?:<|&lt;)(?:/?[a-z][\w-]*\s*/?(?:>|&gt;)|/?[a-z][\w-]*\s+[a-z_:][\w:.-]*\s*=|/?(?:html|head|body|style|script|main|article|section|div|span|svg|img|table|iframe)\b|!doctype|!--)[\s\S]*", "", text, flags=re.I)
+    text = re.sub(r"[{\[]\s*(?:[{\[]|[\"']|\w+\s*:)[\s\S]*", "", text)
     text = re.sub(r"(?i)(?:https?://)?(?:localhost|127\.0\.0\.1)(?::\d+)?/\S+", "", text).strip()
     return text[:8000] or fallback
 

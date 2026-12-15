@@ -358,3 +358,26 @@ async def test_reference_images_are_resolved_only_for_the_requesting_owner(edito
     assert good.status_code == 200 and good.json()["status"] == "done"
     assert len(editor.calls) == 3 and editor.calls[-1].images[0]["url"] == screenshot()
     assert opened == [7, 7]
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ('已修改标题。{"toolInput":{"color":"blue"}}', "已修改标题。"),
+    ('已修正重叠[{"element":"#card"}]', "已修正重叠"),
+    ("排版已更新<!DOCTYPE html><html><body>源文件</body></html>", "排版已更新"),
+    ("已改写&lt;section&gt;源码&lt;/section&gt;", "已改写"),
+    ("已检查第 [1, 2] 页，字号为 18", "已检查第 [1, 2] 页，字号为 18"),
+    ("保留 x < 2 的条件", "保留 x < 2 的条件"),
+    ("保留 x<y", "保留 x<y"),
+    ("保留 x<y 的情况，且 z>0", "保留 x<y 的情况，且 z>0"),
+    ("已移动图标<custom-icon class='logo'>源码", "已移动图标"),
+    ("已修正标题<div class=", "已修正标题"),
+    ('{"raw":"provider output"}', "本轮处理已完成"),
+])
+def test_editor_technical_output_never_leaks_into_stream_or_restored_history(raw, expected):
+    from landppt.services.slide.edit_agent.sessions import readable_summary
+
+    assert readable_summary(raw) == expected
+    event = routes._public_editor_event({"type": "run_finished", "summary": raw})
+    assert event["summary"] == expected
+    assert ChatMessage(role="assistant", content=raw).public()["content"] == expected
+    assert ChatMessage(role="user", content=raw).public()["content"] == raw
