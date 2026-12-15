@@ -232,7 +232,7 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
     if (!response.ok) throw new Error(errorText((await response.json()).detail));
     setAudio(URL.createObjectURL(await response.blob()));
   }
-  return <div className={'book-workspace' + (embedded ? ' book-embedded' : '')}>
+  return <div data-unsaved={dirty} className={'book-workspace' + (embedded ? ' book-embedded' : '')}>
     <div className="book-line">
       <div>{embedded ? <h2>教材拆章</h2> : <h1>教材拆章</h1>}<span className="subtle">按章节或页码编排课程，每节课单独保存到作品库。</span></div>
       <Space wrap>{book && book.jobs.length > 0 && <Button href={'/eduslide/jobs?project=' + encodeURIComponent(book.id)}>生成记录 · {book.jobs.length}</Button>}

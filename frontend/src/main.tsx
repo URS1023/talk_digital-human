@@ -40,6 +40,7 @@ const sectionLoaders: SectionLoaders = {
   'create-project': () => import('./pages/create-project'), home: () => import('./pages/home'),
   'project-detail': () => import('./pages/project-detail'), profile: () => import('./pages/profile'), credits: () => import('./pages/credits'),
   research: () => import('./pages/research'), 'image-generation': () => import('./pages/image-generation'), 'sponsor-thanks': () => import('./pages/sponsor-thanks'),
+  'admin-directory': () => import('./pages/admin-directory'),
   'admin-settings': () => import('./pages/admin-settings'), 'admin-users': () => import('./pages/admin-users'),
   'admin-credits': () => import('./pages/admin-credits'), 'admin-community': () => import('./pages/admin-community'),
   'admin-ai-providers': () => import('./pages/admin-ai-providers'),

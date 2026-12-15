@@ -69,40 +69,27 @@ def test_native_textbook_keeps_book_and_generated_deck(workspace, width):
     assert not page.locator(".book-workspace iframe").count()
     page.get_by_role("button", name="划分课次", exact=True).click()
     page.get_by_role("button", name="生成选中的 1 节课").click()
-    expect(page.get_by_role("link", name="精修课件")).to_have_attribute("href", "/projects/deck1/edit?workspace=studio")
-    expect(page.get_by_role("link", name="转视频", exact=True)).to_have_attribute("href", "/digital-human?tab=video&source=landppt&project=deck1")
+    page.wait_for_url("**/eduslide/jobs?project=abc&job=job1")
+    load("pages/eduslide/index.html", path="/eduslide/jobs?project=abc&job=job1", jobs_page=True)
+    expect(page.get_by_role("heading", name="生成记录")).to_be_visible()
+    expect(page.get_by_text("生成设置", exact=True)).to_have_count(0)
+    expect(page.get_by_role("link", name="编辑课件")).to_have_attribute("href", "/projects/deck1/edit")
+    expect(page.get_by_role("link", name="转视频", exact=True)).to_have_attribute("href", "/video-studio?source=landppt&project=deck1")
     assert parse_qs(urlsplit(page.url).query) == {"project": ["abc"], "job": ["job1"]}
     page.reload(wait_until="networkidle")
-    expect(page.get_by_role("link", name="精修课件")).to_be_visible()
+    expect(page.get_by_role("link", name="编辑课件")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     assert not errors
-
-
-@pytest.mark.parametrize("width", [1440, 390])
-def test_video_tab_does_not_remount_the_current_draft(workspace, width):
-    page, load = workspace
-    page.set_viewport_size(dict(width=width, height=900))
-    page.route("**/api/digital-human/**", lambda r: r.fulfill(json={"online": False, "models": [], "jobs": []}))
-    load("pages/digital_human/index.html", path="/digital-human?tab=video&source=custom")
-    expect(page.locator(".app-sidebar")).to_have_count(0)
-    expect(page.locator('.cw-back a[href="/projects"]')).to_be_visible()
-    title = page.locator(".ant-input-group-wrapper").filter(has_text="视频标题").locator("input")
-    title.fill("沉浸制片中正在修改的标题")
-    page.get_by_role("tab", name="我的定制", exact=True).click()
-    expect(page.locator(".app-sidebar")).to_have_count(1)
-    page.get_by_role("tab", name="视频制片", exact=True).click()
-    expect(title).to_have_value("沉浸制片中正在修改的标题")
-    expect(page.locator(".app-sidebar")).to_have_count(0)
-    assert parse_qs(urlsplit(page.url).query)["tab"] == ["video"]
 
 
 def test_portal_access_and_status_retry(workspace):
     page, load = workspace
     page.route("**/api/workspace/availability", lambda r: r.fulfill(status=503, json={}))
-    load("pages/project/projects_list.html", path="/projects", user={"username": "creator", "is_admin": False})
+    load("pages/project/project_dashboard.html", path="/dashboard", user={"username": "creator", "is_admin": False})
     assert not page.locator('aside a[href="/ai-config"]').count()
-    expect(page.locator('aside a[href="/projects?tab=textbooks"]')).to_be_visible()
-    expect(page.locator('aside a[href="/digital-human?tab=custom"]')).to_be_visible()
+    expect(page.locator('.app-sidebar, .app-nav, .ac-service-dock')).to_have_count(0)
+    expect(page.locator('a[href="/presenters"]')).to_be_visible()
+    expect(page.locator('a[href="/resources"]')).to_be_visible()
     page.get_by_role("button", name="查看创作工具状态").click()
     expect(page.get_by_text("暂时无法读取状态。")).to_be_visible()
     page.route("**/api/workspace/availability", lambda r: r.fulfill(json={"tools": {
@@ -123,9 +110,9 @@ def test_all_work_types_on_home_and_library(workspace, width):
     page.on("pageerror", lambda err: errors.append(str(err)))
     rows = [
         dict(kind="landppt", id="deck", href="/projects/deck", title="课件名称"),
-        dict(kind="video", id="clip", href="/digital-human?tab=video&job=clip", title="讲解录像"),
+        dict(kind="video", id="clip", href="/video-studio?job=clip", title="讲解录像"),
         dict(kind="textbook", id="book", href="/eduslide?project=book", title="已有课本"),
-        dict(kind="banana", id="image", href="/banana-slides?project=image", title="图像原稿", ready_pages=1, page_count=2),
+        dict(kind="banana", id="image", href="/courseware/artwork/image", title="图像原稿", ready_pages=1, page_count=2),
     ]
     for r in rows:
         r.update(status="completed", updated_at=1760000000)
@@ -147,11 +134,14 @@ def test_all_work_types_on_home_and_library(workspace, width):
     load("pages/project/project_dashboard.html", path="/dashboard")
     expect(page.locator(".dashboard-stat").first).to_contain_text("4")
     expect(page.locator('.dashboard-project-item a[href="/eduslide?project=book"]').first).to_be_visible()
-    expect(page.locator('.dashboard-project-item a[href="/digital-human?tab=video&job=clip"]').first).to_be_visible()
+    expect(page.locator('.dashboard-project-item a[href="/video-studio?job=clip"]').first).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
-    load("pages/project/projects_list.html", path="/projects")
+    load("pages/project/projects_list.html", path="/library/all", collection="all")
     expect(page.locator(".cw-asset")).to_have_count(4)
-    expect(page.locator('.cw-asset a[href="/digital-human?tab=video&source=landppt&project=deck"]')).to_be_visible()
+    expect(page.locator('.cw-asset .cw-actions a[href="/projects/deck/edit"]')).to_be_visible()
+    page.get_by_role("button", name="课件名称 更多操作").click()
+    expect(page.locator('a[href="/video-studio?source=landppt&project=deck"]')).to_be_visible()
+    page.keyboard.press("Escape")
     page.get_by_role("checkbox", name="本页全选").check()
     page.get_by_role("button", name="批量收藏").click()
     expect(page.get_by_text("作品整理已保存")).to_be_visible()

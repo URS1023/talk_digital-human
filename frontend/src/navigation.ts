@@ -27,7 +27,7 @@ export const sectionPaths: Record<string, string> = {
   '/create/pptx': 'create-project',
   '/auth/profile': 'profile', '/credits': 'credits', '/research': 'research',
   '/image-generation-test': 'image-generation', '/sponsors': 'sponsor-thanks',
-  '/admin': 'admin-users', '/admin/users': 'admin-users', '/admin/smtp': 'admin-settings',
+  '/admin': 'admin-directory', '/admin/users': 'admin-users', '/admin/smtp': 'admin-settings',
   '/admin/oauth': 'admin-settings', '/admin/credits': 'admin-credits', '/admin/community': 'admin-community',
   '/admin/ai-providers': 'admin-ai-providers',
 };
@@ -46,7 +46,14 @@ export type SectionLoaders = Record<string, () => Promise<LoadedPage>>;
 type View = { data: ApiData; key: number; Page?: LoadedPage['default']; scroll?: { x: number; y: number } };
 
 function sectionURL(href: string) {
-  try { const url = new URL(href, location.href); return url.origin === location.origin && pageForPath(url.pathname) ? url : null; }
+  try {
+    const url = new URL(href, location.href);
+    if (url.origin !== location.origin || !pageForPath(url.pathname)) return null;
+    // These forms use beforeunload to protect local work on Back as well as normal links.
+    if (url.pathname === '/eduslide' || (url.pathname === '/distribution' &&
+      (url.searchParams.has('kind') || url.searchParams.has('id')))) return null;
+    return url;
+  }
   catch { return null; }
 }
 
@@ -55,7 +62,8 @@ export function useSectionNavigation(initial: ApiData, loaders: SectionLoaders) 
   const [pending, setPending] = useState('');
   const active = useRef<AbortController | null>(null);
   const current = useRef(view); current.current = view;
-  const enabled = Object.hasOwn(loaders, initial.page);
+  // Full document navigation lets the browser protect unsaved editor and publishing work.
+  const enabled = Object.hasOwn(loaders, initial.page) && !!sectionURL(location.href);
 
   useEffect(() => {
     if (!enabled) return;
@@ -111,6 +119,7 @@ export function useSectionNavigation(initial: ApiData, loaders: SectionLoaders) 
       const link = anchor(event);
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !link || !link.closest('.app-shell, nav.app-nav, .app-account-menu') || link.target || link.hasAttribute('download')) return;
       const url = sectionURL(link.href);
+      if (document.querySelector('[data-unsaved="true"]')) return;
       if (!url || document.querySelector('.ant-modal-wrap:not([style*="display: none"])')) return;
       event.preventDefault();
       if (url.href === location.href) { active.current?.abort(); active.current = null; setPending(''); return; }
@@ -121,6 +130,7 @@ export function useSectionNavigation(initial: ApiData, loaders: SectionLoaders) 
       if (url) void navigate(url, true); else location.reload();
     };
     const requested = (event: Event) => {
+      if (document.querySelector('[data-unsaved="true"]')) return;
       const url = sectionURL((event as CustomEvent<string>).detail);
       if (url) { event.preventDefault(); void navigate(url); }
     };
