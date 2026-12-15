@@ -10,13 +10,21 @@ SIZES = [(1920, 1080), (1440, 900), (1024, 768), (390, 844), (320, 568), (844, 3
 
 
 @pytest.mark.parametrize("width,height", SIZES)
-def test_settings_width_matches_dashboard(ui_page, width, height):
+def test_settings_width_matches_admin_overview(ui_page, width, height):
     page, load = ui_page
     page.set_viewport_size(dict(width=width, height=height))
-    load("pages/project/project_dashboard.html", path="/dashboard")
-    page.get_by_role("heading", name="首页", exact=True).wait_for()
-    dashboard = page.locator(".page-heading").bounding_box()
+    page.route("**/admin/api/operations/health", lambda route: route.fulfill(json={
+        "nodes": {"app": "online", "renderer": "unverified", "mineru": "offline", "avatar": "offline"},
+        "queue": {"pending": 1, "running": 0, "completed": 4, "unhandled": 0},
+    }))
+    load("pages/admin/directory.html", path="/admin")
+    expect(page.get_by_role("heading", name="系统总览", exact=True)).to_be_visible()
+    dashboard = page.locator(".lp-admin .page-heading").first.bounding_box()
     settings(page, load)
+    expect(page.locator(".app-header, .app-sidebar")).to_have_count(0)
+    expect(page.locator(".lp-admin-header")).to_be_visible()
+    expect(page.get_by_role("link", name="返回创作空间")).to_have_attribute("href", "/dashboard")
+    expect(page.locator('.lp-admin-links a[aria-current="page"]')).to_have_attribute("href", "/ai-config")
     bounds = page.locator(".settings-page > .page-heading").bounding_box()
     assert abs(bounds["x"] - dashboard["x"]) <= 1
     assert abs(bounds["width"] - dashboard["width"]) <= 1

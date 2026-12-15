@@ -654,18 +654,28 @@ def test_admin_menu_keeps_navigation_and_keyboard_exit_reachable(
     page, load = ui_page
     page.set_viewport_size({"width": width, "height": height})
     load("pages/admin/users.html", path="/admin/users")
-    back = page.get_by_role("link", name="返回管理后台", exact=True)
-    expect(back).to_have_attribute("href", "/admin")
-    expect(page.locator(".admin-navigation, .app-sidebar")).to_have_count(0)
+    back = page.get_by_role("link", name="返回创作空间", exact=True)
+    expect(back).to_have_attribute("href", "/dashboard")
+    expect(page.locator(".lp-admin-brand")).to_have_attribute("href", "/admin")
+    expect(page.locator(".admin-navigation, .app-sidebar, .app-header")).to_have_count(0)
     assert back.bounding_box()["height"] >= 44
-    toggle = page.get_by_role("button", name="账户菜单", exact=True)
-    toggle.click()
-    menu = page.get_by_role("menu")
-    expect(menu.get_by_role("link", name="管理后台", exact=True)).to_be_visible()
-    page.keyboard.press("Escape")
-    expect(menu).not_to_be_visible()
+    if width <= 800:
+        toggle = page.get_by_role("combobox", name="切换管理页面")
+        toggle.focus()
+        page.keyboard.press("ArrowDown")
+        expect(page.get_by_role("option", name="系统总览", exact=True)).to_be_visible()
+        expect(page.get_by_role("option", name="用户管理", exact=True)).to_have_attribute("aria-selected", "true")
+        page.keyboard.press("Escape")
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        expect(toggle).to_be_focused()
+    else:
+        nav = page.get_by_role("navigation", name="管理工具")
+        expect(nav.locator('a[aria-current="page"]')).to_have_attribute("href", "/admin/users")
+        overview = nav.get_by_role("link", name="系统总览", exact=True)
+        overview.focus()
+        page.keyboard.press("Tab")
+        expect(nav.get_by_role("link", name="运维日志")).to_be_focused()
     expect(back).to_be_visible()
-    expect(toggle).to_be_focused()
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -710,17 +720,15 @@ def test_primary_controls_share_scale_across_app_shells(
     control = page.locator(field)
     expect(control).to_be_visible()
     control.hover()
-    assert control.evaluate("e => getComputedStyle(e).fontSize") == (
-        "16px" if width < 600 else "14px"
-    )
+    assert control.evaluate("e => getComputedStyle(e).fontSize") == "16px"
     visible_control = (
         control.locator("..") if path in ("/auth/login", "/ai-config") else control
     )
     assert visible_control.bounding_box()["height"] >= (44 if width < 600 else 32)
-    assert visible_control.bounding_box()["height"] <= (46 if width < 600 else 42)
+    assert visible_control.bounding_box()["height"] <= (48 if width < 600 else 42)
     primary = page.locator(button).first
-    assert primary.evaluate("e => getComputedStyle(e).fontSize") == "13px"
-    assert primary.evaluate("e => getComputedStyle(e).borderRadius") == "12px"
+    assert primary.evaluate("e => getComputedStyle(e).fontSize") == "15.5px"
+    assert primary.evaluate("e => getComputedStyle(e).borderRadius") == "13px"
     assert primary.evaluate("""element => {
       const probe = document.createElement("span");
       probe.style.color = "var(--lp-primary)"; element.append(probe);

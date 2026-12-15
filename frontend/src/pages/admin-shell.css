@@ -2,6 +2,7 @@
 .lp-admin-header { min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 10px clamp(14px, 3vw, 42px); background: var(--lp-surface); border-bottom: 1px solid var(--lp-border); }
 .lp-admin-header .lp-admin-brand { margin-right: auto; display: inline-flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700; color: var(--lp-text); white-space: nowrap; }
 .lp-admin-brand .anticon { color: var(--lp-primary); font-size: 24px; }
+.lp-admin-header :is(.ant-btn, .lp-admin-brand) { min-height: 44px; }
 .lp-admin-user { max-width: 26vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lp-secondary); }
 .lp-admin-body { display: grid; grid-template-columns: 212px minmax(0, 1fr); max-width: 1700px; margin: 0 auto; }
 .lp-admin-body main { min-width: 0; padding: clamp(16px, 2.5vw, 40px); }

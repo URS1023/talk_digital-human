@@ -4,6 +4,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from playwright.sync_api import expect
 
 from test_app_ui import browser, ui_page  # noqa: F401
 
@@ -51,7 +52,7 @@ def test_antd_dashboard_serializes_only_public_user_fields(ui_page):
             username="production-user", is_admin=True, secret="must-not-render"
         ),
     )
-    page.get_by_role("heading", name="首页").wait_for()
+    page.get_by_role("heading", name="创作空间", exact=True).wait_for()
     data = json.loads(page.locator("#antdData").text_content())
     assert data["user"] == {"username": "production-user", "is_admin": True}
     assert "must-not-render" not in page.content()
@@ -227,12 +228,14 @@ def test_antd_workspace_has_no_errors_or_horizontal_page_overflow(
 def test_antd_mobile_navigation_preserves_role_links_and_focus(ui_page, width, admin):
     page, load = ui_page
     page.set_viewport_size({"width": width, "height": 844})
-    settings(page, load, user={"username": "reader", "is_admin": admin})
+    user = {"username": "reader", "is_admin": admin}
+    load("pages/project/projects_list.html", path="/projects", user=user)
     trigger = page.get_by_role("button", name="菜单", exact=True)
     trigger.click()
-    dialog = page.get_by_role("dialog", name="导航", exact=True)
+    dialog = page.get_by_role("dialog", name="云智课件 · 导航", exact=True)
     dialog.wait_for()
-    assert dialog.get_by_role("link", name="管理后台", exact=True).count() == int(admin)
+    for path in ("/admin", "/ai-config"):
+        expect(dialog.locator(f'a[href="{path}"]')).to_have_count(int(admin))
     for link in dialog.get_by_role("link").all():
         box = link.bounding_box()
         assert box["x"] >= 0 and box["x"] + box["width"] <= width
@@ -240,3 +243,10 @@ def test_antd_mobile_navigation_preserves_role_links_and_focus(ui_page, width, a
     page.keyboard.press("Escape")
     dialog.wait_for(state="hidden")
     assert trigger.evaluate("e => e === document.activeElement")
+    load("pages/settings/ai_config.html", path="/ai-config", user=user)
+    if admin:
+        expect(page.get_by_role("heading", name="系统配置管理")).to_be_visible()
+        expect(page.get_by_role("combobox", name="切换管理页面")).to_be_visible()
+    else:
+        expect(page.get_by_text("需要管理员权限", exact=True)).to_be_visible()
+        expect(page.locator(".lp-admin, .configuration-page, #field-openai_api_key")).to_have_count(0)
