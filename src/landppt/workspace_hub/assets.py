@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import Boolean, ForeignKey, String, func, select
+from sqlalchemy import Boolean, ForeignKey, String, case, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..auth.middleware import get_current_user_required
@@ -108,12 +108,31 @@ def _summaries(db, user_id: int) -> list[dict]:
                          status=p.status, updated_at=p.updated_at, progress=p.overall_progress,
                          href=path + target, cover_url=f"/api{path}/cover" if p.status != "draft" else None,
                          is_favorite=bool(p.is_favorite), is_pinned=bool(p.is_pinned)))
-    for p in db.execute(select(BananaProject.id, BananaProject.title, BananaProject.updated_at,
-                               BananaProject.status).where(BananaProject.user_id == user_id)):
+    # A generation batch may finish after successfully drawing only some of its
+    # pages. Derive the work status before pagination/filtering (including home
+    # counts), without loading slide text or checking individual files here.
+    images = select(
+        BananaProject.id, BananaProject.title, BananaProject.updated_at, BananaProject.status,
+        func.count(BananaPage.id).label("pages"),
+        func.count(case((BananaPage.current_image_path != "", 1))).label("ready"),
+        func.count(case((BananaPage.status == "GENERATING", 1))).label("drawing"),
+        func.count(case((BananaPage.status == "FAILED", 1))).label("failed"),
+    ).outerjoin(BananaPage, BananaPage.project_id == BananaProject.id).where(
+        BananaProject.user_id == user_id
+    ).group_by(BananaProject.id, BananaProject.title, BananaProject.updated_at, BananaProject.status)
+    for p in db.execute(images):
         if p.id in image_sources:
             continue
-        status = {"COMPLETED": "completed", "FAILED": "failed", "DRAFT": "draft"}.get(p.status, "in_progress")
+        if p.drawing:
+            status = "in_progress"
+        elif p.pages and p.ready == p.pages:
+            status = "completed"
+        elif p.failed or p.status == "FAILED":
+            status = "failed"
+        else:
+            status = "draft"
         rows.append(dict(kind="banana", id=p.id, title=p.title, updated_at=p.updated_at,
+                         ready_pages=p.ready, page_count=p.pages, cover_url=None,
                          status=status, href=f"/courseware/artwork/{quote(p.id, safe='')}"))
     for book in scan_books(user_id):
         rows.append(dict(kind="textbook", **book))
@@ -147,16 +166,12 @@ def _add_covers(db, page: list[dict]) -> None:
     images = {r["id"]: r for r in page if r["kind"] == "banana"}
     if not images:
         return
-    for item in images.values():
-        item.update(ready_pages=0, page_count=0, cover_url=None)
     for project_id, image in db.execute(select(BananaPage.project_id, BananaPage.current_image_path)
-                                       .where(BananaPage.project_id.in_(images)).order_by(BananaPage.order_index)):
+                                       .where(BananaPage.project_id.in_(images), BananaPage.current_image_path != "")
+                                       .order_by(BananaPage.order_index)):
         row = images[project_id]
-        row["page_count"] += 1
-        if image:
-            row["ready_pages"] += 1
-            if not row["cover_url"]:
-                row["cover_url"] = f"/api/banana-slides/files/{project_id}/{image}"
+        if not row["cover_url"]:
+            row["cover_url"] = f"/api/banana-slides/files/{project_id}/{image}"
 
 
 def _collection_counts(rows: list[dict]) -> dict[str, int]:

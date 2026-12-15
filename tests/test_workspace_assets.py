@@ -102,4 +102,15 @@ def test_full_library_and_atomic_organization(tmp_path, monkeypatch):
         user.id = 2
         counts = c.get("/api/workspace/collections").json()["counts"]
         assert counts["all"] == counts["banana"] == 1 and counts["imports"] == 0
+        user.id = 1
+        with sessions.begin() as db:
+            for page_status in ("FAILED", "GENERATING", "DRAFT"):
+                db.add(BananaProject(user_id=1, id=f"partial-{page_status}", status="COMPLETED", title="部分出图",
+                                     pages=[BananaPage(current_image_path="first.png"), BananaPage(status=page_status)]))
+        for page_status, work_status in [("FAILED", "failed"), ("GENERATING", "in_progress"), ("DRAFT", "draft")]:
+            query = {"tab": "banana", "status": work_status, "search": "部分出图"}
+            result = c.get(api, params=query).json()
+            assert result["total"] == 1 and result["items"][0]["id"] == f"partial-{page_status}"
+            assert result["items"][0]["ready_pages"] == 1 and result["items"][0]["page_count"] == 2
+        assert c.get(api, params={"tab": "banana", "status": "completed", "search": "部分出图"}).json()["total"] == 0
     engine.dispose()

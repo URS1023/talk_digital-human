@@ -38,7 +38,7 @@ export function AssetCard({ item, cards, checked, saving, opening, toggle, organ
   const project = { ...item, project_id: item.id };
   const encoded = encodeURIComponent(item.id);
   const deck = item.kind === 'landppt' && item.status === 'completed';
-  const completeImage = item.kind === 'banana' && !!item.ready_pages && item.ready_pages === item.page_count;
+  const completeImage = item.kind === 'banana' && item.status === 'completed' && !!item.ready_pages && item.ready_pages === item.page_count;
   const href = item.kind === 'landppt' ? projectDestination(project) : item.href;
   const primary = deck || completeImage ? '编辑课件' : item.kind === 'banana' ? '继续制作' : item.kind === 'video' ?
     '查看任务' : item.kind === 'textbook' ? '编排课次' : item.status === 'in_progress' ? '查看进度' : '打开课件';
