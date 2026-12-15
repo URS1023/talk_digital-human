@@ -382,10 +382,17 @@ class DigitalHumanService:
                 .group_by(Project.project_id, Project.title, Project.topic, Project.updated_at)
                 .order_by(Project.updated_at.desc())
             )
+            # Once materialized, the editable project is the canonical source. Keep
+            # the original accessible by ID for saved jobs and older studio links.
+            converted = select(Project.project_id).where(
+                Project.user_id == user_id,
+                Project.project_metadata["source_kind"].as_string() == "banana",
+                Project.project_metadata["source_id"].as_string() == BananaProject.id,
+            ).exists()
             images = db.execute(
                 select(BananaProject.id, BananaProject.title, BananaProject.updated_at, func.count(BananaPage.id))
                 .join(BananaPage, BananaPage.project_id == BananaProject.id)
-                .where(BananaProject.user_id == user_id, BananaPage.current_image_path != "")
+                .where(BananaProject.user_id == user_id, BananaPage.current_image_path != "", ~converted)
                 .group_by(BananaProject.id, BananaProject.title, BananaProject.updated_at)
                 .order_by(BananaProject.updated_at.desc())
             )
@@ -611,6 +618,7 @@ class DigitalHumanService:
 
         options = {
             "presenter_mode": presenter_mode,
+            "source_version": source.get("version") if source_type == "landppt" else None,
             "edge_fallback": edge_fallback,
             "fast_2d_avatar": fast_2d_avatar,
             "background": "green" if payload.get("background") == "green" else "original",
@@ -642,6 +650,12 @@ class DigitalHumanService:
         try:
             if source_type != "custom":
                 capture_sources(user_id, source_type, source_project_id, pages_spec, folder)
+                if source_type == "landppt":
+                    with SessionLocal() as db:
+                        current = db.scalar(select(Project.version).where(
+                            Project.user_id == user_id, Project.project_id == source_project_id))
+                    if current != options["source_version"]:
+                        raise DigitalHumanError(409, "stale_version", "截取页面时课件已更新，请载入当前课件后重试。")
             with self._lock, SessionLocal() as db:
                 db.add(job)
                 db.flush()

@@ -122,6 +122,7 @@ interface DHJobItem {
   avatar_id: string;
   voice_id: string;
   options?: {
+    source_version?: number;
     speech_rate?: number;
     background?: 'green' | 'original';
     subtitles?: boolean;
@@ -408,6 +409,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
           title: page.title, script: page.script || '', waypoints: page.waypoints, selected: true,
         })));
         const options = job.options || {};
+        setVersion(options.source_version);
         setPresenterMode(options.presenter_mode === 'fast_2d' ? 'fast_2d' : 'realtime_dh');
         if (options.fast_2d_avatar) setFast2dAvatar(options.fast_2d_avatar as typeof fast2dAvatar);
         if (job.avatar_id && options.presenter_mode !== 'fast_2d') setChosenAvatarId(job.avatar_id);
@@ -767,6 +769,13 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
   // Derived data & renders
   // ------------------------------------------------------------------
 
+  const sourceChoices = useMemo(() => [...sources.landppt, ...sources.banana]
+    .sort((a, b) => b.updated_at - a.updated_at)
+    .map(item => ({
+      value: `${item.source_type}/${item.id}`, label: `${item.title}（${item.slide_count} 页）`,
+      mode: item.source_type, id: item.id,
+    })), [sources]);
+  const selectedSource = pickedProjectId ? `${sourceMode}/${pickedProjectId}` : undefined;
   const customAvatars = avatars.filter(avatar => avatar.owned);
   const customVoices = voices.filter(voice => voice.owned);
   const editorUrl = pickedProjectId && sourceMode !== 'custom'
@@ -1071,11 +1080,10 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                   extra={
                     <Segmented
                       size="small"
-                      value={sourceMode}
+                      value={sourceMode === 'custom' ? 'custom' : 'landppt'}
                       onChange={v => void loadDraft(v as SourceMode, '')}
                       options={[
-                        { label: '可编辑课件', value: 'landppt' },
-                        { label: '图像 PPT', value: 'banana' },
+                        { label: '我的课件', value: 'landppt' },
                         { label: '自由口播', value: 'custom' },
                       ]}
                     />
@@ -1086,15 +1094,16 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                       <Space wrap style={{ width: '100%' }}>
                         <Select
                           style={{ width: 'min(300px, 66vw)' }}
-                          placeholder={sourceMode === 'landppt' ? '选择一份可编辑课件…' : '选择一个图像课件…'}
-                          value={pickedProjectId || undefined}
+                          placeholder="搜索或选择已有课件…"
+                          value={selectedSource}
+                          labelRender={({ label }) => label || (sourceLoading ? '正在读取课件…' : videoTitle)}
                           showSearch={{ optionFilterProp: 'label' }}
                           loading={sourceLoading}
-                          onChange={id => void loadDraft(sourceMode, id)}
-                          options={(sourceMode === 'landppt' ? sources.landppt : sources.banana).map(p => ({
-                            value: p.id,
-                            label: `${p.title}（${p.slide_count} 页）`,
-                          }))}
+                          onChange={key => {
+                            const item = sourceChoices.find(source => source.value === key);
+                            if (item) void loadDraft(item.mode, item.id);
+                          }}
+                          options={sourceChoices}
                         />
                         {editorUrl && <Button href={editorUrl}>返回课件编辑</Button>}
                         {draftPages.length > 1 && (

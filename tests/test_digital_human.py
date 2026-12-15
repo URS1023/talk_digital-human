@@ -462,6 +462,8 @@ def test_smart_pointer_and_fast_2d_composition(tmp_path: Path):
 
 def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
     from landppt.auth.auth_service import get_auth_service
+    from landppt.banana_slides.models import BananaPage, BananaProject
+    from landppt.courseware.models import PageRevision
     from landppt.database.database import SessionLocal, init_db
     from landppt.database.models import Project, SlideData, SpeechScript, User, UserMetrics, UserSession
     from landppt.digital_human.models import DigitalHumanAsset, DigitalHumanAvatarSetting, DigitalHumanJob
@@ -482,11 +484,17 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
 
     # Seed a temporary LandPPT project with 2 slides + 1 speech script
     seed_project_id = f"dh-test-proj-{uuid.uuid4().hex[:8]}"
+    converted_id, native_id = str(uuid.uuid4()), str(uuid.uuid4())
     with SessionLocal() as db:
+        for key in (converted_id, native_id):
+            source = BananaProject(id=key, user_id=user_id, title="同名的图像课件")
+            source.pages.append(BananaPage(title="原图页", current_image_path="pages/page.png"))
+            db.add(source)
         proj = Project(
             project_id=seed_project_id,
             user_id=user_id,
             title="数字人联调测试课件",
+            project_metadata={"source_kind": "banana", "source_id": converted_id},
             scenario="general",
             topic="测试主题",
             status="completed",
@@ -656,6 +664,10 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
             assert sources_resp.status_code == 200
             lp_sources = sources_resp.json()["landppt"]
             assert any(p["id"] == seed_project_id for p in lp_sources)
+            images = {item["id"] for item in sources_resp.json()["banana"]}
+            assert converted_id not in images and native_id in images
+            original = client.get(f"/api/digital-human/sources/banana/{converted_id}/slides")
+            assert original.status_code == 200 and original.json()["slides"][0]["title"] == "原图页"
 
             slides_resp = client.get(f"/api/digital-human/sources/landppt/{seed_project_id}/slides")
             assert slides_resp.status_code == 200
@@ -762,6 +774,28 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
             assert del_job.status_code == 200
             created_job_ids.remove(job_id)
 
+            # Write back only page two via the common editor, then re-enter the studio.
+            edit_url = f"/api/courseware/projects/{seed_project_id}"
+            original_version = slides_resp.json()["version"]
+            points = [{"x": .42, "y": .81, "at": 0}, {"x": .64, "y": .12, "at": .5}]
+            revision = {"version": original_version, "script": "这是修改后的第二页讲稿。", "pointer_waypoints": points}
+            saved = client.patch(f"{edit_url}/slides/sl-2", json=revision)
+            assert saved.status_code == 200, saved.text
+            assert client.patch(f"{edit_url}/slides/sl-2", json=revision).status_code == 409
+            deck = client.get(edit_url).json()
+            assert deck["version"] == original_version + 1 == saved.json()["version"]
+            assert deck["slides"][1]["pointer_waypoints"] == points
+            revised = client.get(f"{base}/slides").json()
+            assert revised["version"] == deck["version"]
+            assert revised["slides"][0]["script"] == slides_data[0]["script"]
+            assert revised["slides"][1]["script"] == revision["script"]
+            assert revised["slides"][1]["waypoints"] == points
+            stale_render = client.post("/api/digital-human/jobs", json={
+                "source_type": "landppt", "source_project_id": seed_project_id, "version": original_version,
+                "presenter_mode": "fast_2d", "voice_id": "voice-qwen-1", "pages": [revised["slides"][1]],
+            })
+            assert stale_render.status_code == 409
+
             # 9. End-to-end Fast 2D + Smart Hand Pointer job (no avatar_id required!)
             fast_resp = client.post(
                 "/api/digital-human/jobs",
@@ -769,6 +803,7 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
                     "source_type": "landppt",
                     "source_project_id": seed_project_id,
                     "title": "极速 2D 智能指针联调",
+                    "version": revised["version"],
                     "presenter_mode": "fast_2d",
                     "fast_2d_avatar": "robot",
                     "voice_id": "voice-qwen-1",
@@ -779,6 +814,7 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
                     "pointer_color": "auto",
                     "pages": [
                         {"slide_index": 0, "slide_id": "sl-1", "title": "封面页", "script": "极速 2D 模式下自动合成口型与手势指针。"},
+                        revised["slides"][1],
                     ],
                 },
             )
@@ -797,6 +833,10 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
                 time.sleep(0.2)
             assert fast_state["status"] == "completed", f"fast_2d job failed: {fast_state}"
             assert fast_state["pages"][0]["waypoints"][0]["x"] == pytest.approx(0.3)
+            assert fast_state["options"]["source_version"] == saved.json()["version"]
+            assert fast_state["pages"][1]["waypoints"] == points
+            assert fast_state["pages"][1]["script"] == revision["script"]
+            assert fast_state["pages"][1]["slide_id"] == "sl-2"
             fast_dl = client.get(f"/api/digital-human/jobs/{fast_job_id}/video")
             assert fast_dl.status_code == 200
             assert len(fast_dl.content) > 12_000
@@ -817,6 +857,9 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
                 DigitalHumanAsset.user_id == user_id,
                 DigitalHumanAsset.asset_id.like("avatar-up-%"),
             ).delete(synchronize_session=False)
+            db.query(BananaPage).filter(BananaPage.project_id.in_([converted_id, native_id])).delete()
+            db.query(BananaProject).filter(BananaProject.id.in_([converted_id, native_id])).delete()
+            db.query(PageRevision).filter(PageRevision.project_id == seed_project_id).delete()
             db.query(SpeechScript).filter(SpeechScript.project_id == seed_project_id).delete()
             db.query(SlideData).filter(SlideData.project_id == seed_project_id).delete()
             db.query(Project).filter(Project.project_id == seed_project_id).delete()
