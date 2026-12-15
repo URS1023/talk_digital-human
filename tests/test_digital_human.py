@@ -559,10 +559,22 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
 
             client.cookies.set("session_id", session_id)
 
-            # 2. Shell HTML entry
-            shell = client.get("/digital-human")
-            assert shell.status_code == 200
-            assert '"page": "digital-human"' in shell.text
+            # Each authenticated tool has its own reloadable URL. Old bookmarks keep context.
+            for tab, path in (
+                ("avatars", "/avatars"),
+                ("voices", "/voices"),
+                ("custom", "/my-customizations"),
+                ("video", "/video-studio"),
+                ("models", "/admin/model-center"),
+            ):
+                shell = client.get(f"/digital-human?tab={tab}&project=course%2B1&job=task&source=landppt")
+                assert shell.status_code == 200
+                assert shell.url.path == path
+                assert dict(shell.url.params) == {"project": "course+1", "job": "task", "source": "landppt"}
+                assert f'"page": "{path.split("/")[-1]}"' in shell.text
+                assert "no-store" in shell.headers["cache-control"]
+            assert client.get("/digital-human").url.path == "/avatars"
+            assert client.get("/digital-human?job=video-1").url.path == "/video-studio"
 
             # Only administrators can discover infrastructure or edit shared engines.
             with SessionLocal() as db:
@@ -576,6 +588,8 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
                 assert client.get("/api/digital-human/models").json() == {
                     "success": True, "online": True, "models": []
                 }
+                assert client.get("/admin/model-center").status_code == 403
+                assert client.get("/digital-human?tab=models").status_code == 403
                 assert client.patch("/api/digital-human/models/mimo", json={"enabled": False}).status_code == 403
                 assert client.get(f"/api/digital-human/sources/landppt/{seed_project_id}/slides").status_code == 404
                 assert client.get(f"/api/digital-human/sources/landppt/{seed_project_id}/frame?slide_id=sl-1").status_code == 404

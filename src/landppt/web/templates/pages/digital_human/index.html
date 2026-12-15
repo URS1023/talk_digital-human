@@ -1,5 +1,5 @@
 {% extends "antd_base.html" %}
-{% block title %}数字人专区 - 云智课件{% endblock %}
+{% block title %}{{ module_title|default("视频制作") }} - 云智课件{% endblock %}
 {% block page_data %}
-"page": "digital-human"
+"page": {{ module_page|default("video-studio")|tojson }}
 {% endblock %}

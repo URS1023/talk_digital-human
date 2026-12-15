@@ -1,13 +1,13 @@
-"""FastAPI routes for the standalone Digital Human module in LandPPT."""
+"""Authenticated pages for presenter assets and video production in LandPPT."""
 
 from __future__ import annotations
 
 import asyncio
 from typing import Any, Dict, List, Literal, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from ..auth.middleware import get_current_admin_user, get_current_user_required
@@ -87,21 +87,60 @@ def _raise_http(exc: Exception) -> HTTPException:
 
 
 # ------------------------------------------------------------------
-# Shell Entry Page
+# Creator pages and compatibility with bookmarks saved before the page split
 # ------------------------------------------------------------------
 
 
-@router.get("/digital-human", response_class=HTMLResponse)
+@router.get("/digital-human", include_in_schema=False)
 async def digital_human_page(
     request: Request,
     user: User = Depends(get_current_user_required),
 ):
+    params = request.query_params
+    fallback = "/video-studio" if any(key in params for key in ("job", "source", "project")) else "/avatars"
+    destination = {
+        "video": "/video-studio",
+        "avatars": "/avatars",
+        "voices": "/voices",
+        "custom": "/my-customizations",
+        "models": "/admin/model-center",
+    }.get(params.get("tab"), fallback)
+    query = urlencode([(key, value) for key, value in params.multi_items() if key != "tab"])
+    return _apply_no_store_headers(RedirectResponse(destination + ("?" + query if query else ""), status_code=307))
+
+
+def _render_page(request: Request, user: User, page: str, title: str):
     response = templates.TemplateResponse(
         request,
         "pages/digital_human/index.html",
-        {"user": user},
+        {"user": user, "module_page": page, "module_title": title},
     )
     return _apply_no_store_headers(response)
+
+
+@router.get("/video-studio", response_class=HTMLResponse)
+async def video_studio(request: Request, user: User = Depends(get_current_user_required)):
+    return _render_page(request, user, "video-studio", "视频制作")
+
+
+@router.get("/avatars", response_class=HTMLResponse)
+async def avatar_library(request: Request, user: User = Depends(get_current_user_required)):
+    return _render_page(request, user, "avatars", "数字人形象库")
+
+
+@router.get("/voices", response_class=HTMLResponse)
+async def voice_library(request: Request, user: User = Depends(get_current_user_required)):
+    return _render_page(request, user, "voices", "音色工坊")
+
+
+@router.get("/my-customizations", response_class=HTMLResponse)
+async def custom_assets(request: Request, user: User = Depends(get_current_user_required)):
+    return _render_page(request, user, "my-customizations", "我的定制")
+
+
+@router.get("/admin/model-center", response_class=HTMLResponse)
+async def model_center(request: Request, user: User = Depends(get_current_admin_user)):
+    return _render_page(request, user, "model-center", "数字人模型中心")
 
 
 # ------------------------------------------------------------------
