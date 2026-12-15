@@ -3,6 +3,8 @@ body.landppt-generator { margin: 0; padding: 12px; height: 100dvh; background: v
 .generator-ant-workspace.main-container { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; border: 1px solid var(--lp-border); }
 .generator-ant-workspace .content-area, .generator-ant-workspace .editor-section { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .generator-ant-workspace #generatorStatusUI, .generator-ant-workspace #unattendedMonitor { flex-shrink: 0; }
+.generator-ant-workspace #unattendedMonitor .unattended-ant-topic { margin-bottom: 0; }
+.generator-ant-workspace #unattendedMonitor .ant-collapse { margin-top: 4px; }
 .generator-ant-workspace #slidesContainer { display: grid; flex: 1; min-height: 0; grid-auto-rows: max-content; align-items: start; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 @media (max-width: 600px) { body.landppt-generator { padding: 6px; } }
 /* One document scroll keeps details and every preview reachable in short windows. */
