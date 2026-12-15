@@ -154,6 +154,13 @@ def template_api(page):
 
 
 def management(page, load, tab="regular", **kwargs):
+    if tab == "packages":
+        # The server redirects the old tab URL to a standalone tools page.
+        load("pages/project/tools.html", path="/template-packages",
+             tool_page="template-packages", tool_title="模板包", **kwargs)
+        page.get_by_role("heading", name="模板包", exact=True).wait_for()
+        expect(page.get_by_role("region", name="模板包列表")).to_be_visible()
+        return
     load(
         "pages/template/global_master_templates.html",
         path="/global-master-templates?tab=" + tab,
@@ -191,6 +198,11 @@ def test_catalogue_responsive_geometry_and_original_canvas(
     else:
         management(page, load, "packages" if scene == "packages" else "regular")
     page.locator(".template-card").first.wait_for()
+    if scene in {"packages", "management"} and width >= 1024:
+        right_actions = page.locator(".template-card-action-row").last
+        dock = page.locator(".ac-service-dock")
+        expect(dock).to_be_visible()
+        assert right_actions.bounding_box()["x"] + right_actions.bounding_box()["width"] <= dock.bounding_box()["x"]
     if width >= 1100 and scene in {"management", "selection"}:
         search = page.get_by_role("searchbox", name="搜索模板").bounding_box()
         tag = page.get_by_role("combobox", name="模板标签").bounding_box()
@@ -353,7 +365,7 @@ def test_selection_contract_redirect_and_failure_preserves_choice(ui_page, mode)
     expect(button).to_be_enabled()
     page.unroute("**/api/projects/*/select-template", failure)
     button.click()
-    page.wait_for_url("**/todo-editor?auto_start=true")
+    expect(page).to_have_url("http://ui.test/projects/ui-test/edit?auto_start=true")
     assert state["writes"][0][:3] == (
         "/api/projects/ui-test/select-template",
         "POST",
@@ -403,7 +415,7 @@ def test_package_selection_only_published_and_exact_options(ui_page):
     page.locator('[data-package-id="12"]').get_by_role(
         "button", name="使用此包生成"
     ).click()
-    page.wait_for_url("**/todo-editor?auto_start=true")
+    expect(page).to_have_url("http://ui.test/projects/ui-test/edit?auto_start=true")
     assert state["writes"][0][:3] == (
         "/api/projects/ui-test/template-package",
         "POST",

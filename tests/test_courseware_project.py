@@ -84,6 +84,10 @@ def test_import_edit_and_reopen(owner, monkeypatch):
         assert str(client.get(f"/image-gallery?tab={old}&project={pid}").url) == str(redirected.url)
     for page in ("presenters", "resources", "template-packages"):
         assert f'"page": "{page}"' in client.get("/" + page).text
+    packages = client.get("/global-master-templates?tab=packages&project=" + pid)
+    assert [hop.status_code for hop in packages.history] == [307]
+    assert packages.url.path == "/template-packages" and dict(packages.url.params) == {"project": pid}
+    assert '"page": "template-packages"' in packages.text
     with SessionLocal() as db:
         p = db.scalar(select(Project).filter_by(project_id=pid, user_id=uid))
         assert p.title == "讲义" and len(p.outline["slides"]) == 2
