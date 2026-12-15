@@ -209,9 +209,16 @@ function renumberProjectOutlinePages() {
     });
 }
 
+function createSlideId() {
+    return `slide-${window.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+}
+
 function cloneSlideForInsert(sourceSlide, insertIndex) {
     const newSlide = cloneJsonValue(sourceSlide, {});
-    newSlide.slide_id = `slide-${window.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+    newSlide.slide_id = createSlideId();
+    // The clone is a new page, so the source page's optimistic-write token
+    // must not accompany it.
+    delete newSlide.canvas_digest;
     newSlide.page_number = insertIndex + 1;
     newSlide.title = normalizeInsertedTitle(newSlide.title);
     if (typeof newSlide.html_content !== 'string') {
@@ -298,11 +305,13 @@ async function pasteSlide() {
         renumberSlidesDataPages();
 
         // 同步更新大纲
-        await updateOutlineForSlideOperation('insert', insertIndex, newOutline);
+        await updateOutlineForSlideOperation('insert', insertIndex, newOutline, newSlide.slide_id);
 
         // 刷新界面
         refreshSidebar();
-        await saveToServer();
+        if (!await saveToServer()) {
+            throw new Error('页面未能完整保存，请重新载入课件后重试');
+        }
         showNotification('幻灯片已粘贴', 'success');
     } catch (error) {
         showNotification('粘贴幻灯片失败：' + error.message, 'error');
@@ -341,6 +350,7 @@ async function insertNewSlide() {
 
         // 创建新的空白幻灯片
         const newSlide = {
+            slide_id: createSlideId(),
             page_number: contextMenuSlideIndex + 2,
             title: slideTitle,
             html_content: htmlContent
@@ -361,11 +371,13 @@ async function insertNewSlide() {
             type: 'content',
             description: '新建幻灯片，请编辑内容',
             content_points: []
-        });
+        }, newSlide.slide_id);
 
         // 刷新界面
         refreshSidebar();
-        await saveToServer();
+        if (!await saveToServer()) {
+            throw new Error('页面未能完整保存，请重新载入课件后重试');
+        }
         showNotification('新幻灯片已插入', 'success');
     } catch (error) {
         showNotification('插入新幻灯片失败：' + error.message, 'error');
@@ -398,11 +410,13 @@ async function duplicateSlide() {
             renumberSlidesDataPages();
 
             // 同步更新大纲
-            await updateOutlineForSlideOperation('insert', insertIndex, duplicatedOutline);
+            await updateOutlineForSlideOperation('insert', insertIndex, duplicatedOutline, duplicatedSlide.slide_id);
 
             // 刷新界面
             refreshSidebar();
-            await saveToServer();
+            if (!await saveToServer()) {
+                throw new Error('页面未能完整保存，请重新载入课件后重试');
+            }
             showNotification('幻灯片已复制', 'success');
         } catch (error) {
             showNotification('复制幻灯片失败：' + error.message, 'error');
@@ -517,4 +531,3 @@ function refreshSidebar() {
     initializeThumbnailEvents();
     updateSelectedSlidesUI();
 }
-

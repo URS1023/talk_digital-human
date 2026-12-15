@@ -1,5 +1,6 @@
 """Round-trip through the same authenticated project, editor and downstream APIs."""
 import asyncio
+import hashlib
 import io
 import uuid
 
@@ -307,3 +308,77 @@ def test_deleting_and_reimporting_never_reactivates_a_published_deck(owner):
     assert client.get(link).status_code == 404
     with SessionLocal() as db:
         assert db.get(WorkspacePlacement, (uid, "landppt", pid)) is None
+
+
+def test_old_editor_insert_keeps_rows_ids_and_scripts_aligned(owner):
+    """Insert must create the row before saveToServer writes every page by index."""
+    import json
+
+    client, uid = owner
+    pid = service.create_deck(uid, "插入幻灯片", [
+        {"title": f"原页 {i}", "html": f"<h2>原页 {i}</h2>", "script": f"讲稿 {i}"}
+        for i in range(3)
+    ], source_kind="test", source_id=uuid.uuid4().hex)
+    with SessionLocal() as db:
+        project = db.scalar(select(Project).filter_by(project_id=pid))
+        # Real generated projects also keep this legacy JSON copy.
+        project.slides_data = [
+            {"slide_id": row.slide_id, "title": row.title, "html_content": row.html_content}
+            for row in db.scalars(select(SlideData).filter_by(project_id=pid).order_by(SlideData.slide_index))
+        ]
+        db.commit()
+    slides = client.get("/api/courseware/projects/" + pid).json()["slides"]
+    assert len(slides) == 3 and all(slide["id"] and slide["digest"] for slide in slides)
+
+    with SessionLocal() as db:
+        project = db.scalar(select(Project).filter_by(project_id=pid))
+        outline = json.loads(json.dumps(project.outline))
+    new_id = "slide-insert-1"
+    new_outline = {"page_number": 2, "title": "新幻灯片", "slide_id": new_id,
+                   "slide_type": "content", "type": "content", "content_points": []}
+    outline["slides"].insert(1, new_outline)
+    for index, item in enumerate(outline["slides"]):
+        item["page_number"] = index + 1
+    response = client.post(f"/projects/{pid}/update-outline", json={
+        "outline_content": json.dumps(outline, ensure_ascii=False),
+        "operation": {"type": "insert", "slide_index": 1, "slide_id": new_id,
+                      "slide_data": {"title": "新幻灯片", "slide_type": "content", "type": "content"}},
+    })
+    assert response.status_code == 200, response.text
+
+    pages = [
+        (slides[0]["id"], slides[0]["digest"], slides[0]["title"], "<h2>原页 0</h2>"),
+        (new_id, None, "新幻灯片", "<h2>新页</h2>"),
+        (slides[1]["id"], slides[1]["digest"], slides[1]["title"], "<h2>原页 1</h2>"),
+        (slides[2]["id"], slides[2]["digest"], slides[2]["title"], "<h2>原页 2</h2>"),
+    ]
+    for index, (slide_id, digest, _, html) in enumerate(pages):
+        body = {"html_content": html, "is_user_edited": True,
+                "slide_data": {"slide_id": slide_id, "title": pages[index][2],
+                               **({"canvas_digest": digest} if digest else {})}}
+        saved = client.post(f"/api/projects/{pid}/slides/{index}/save", json=body)
+        assert saved.status_code == 200, (index, saved.text)
+        assert saved.json()["canvas_digest"] == hashlib.sha256(html.encode()).hexdigest()
+
+    with SessionLocal() as db:
+        rows = db.scalars(select(SlideData).filter_by(project_id=pid).order_by(SlideData.slide_index)).all()
+        assert [(row.slide_index, row.slide_id, row.html_content) for row in rows] == [
+            (0, slides[0]["id"], "<h2>原页 0</h2>"),
+            (1, new_id, "<h2>新页</h2>"),
+            (2, slides[1]["id"], "<h2>原页 1</h2>"),
+            (3, slides[2]["id"], "<h2>原页 2</h2>"),
+        ]
+        scripts = db.scalars(select(SpeechScript).filter_by(project_id=pid).order_by(SpeechScript.slide_index)).all()
+        assert [(script.slide_index, script.script_content) for script in scripts] == [
+            (0, "讲稿 0"), (2, "讲稿 1"), (3, "讲稿 2")]
+        project = db.scalar(select(Project).filter_by(project_id=pid))
+        assert [item["title"] for item in project.outline["slides"]] == [page[2] for page in pages]
+        assert [item["slide_id"] for item in project.slides_data] == [page[0] for page in pages]
+        assert project.version > 1
+
+    # A stale editor still holding the old page 2 must not overwrite the new page.
+    stale = client.post(f"/api/projects/{pid}/slides/1/save", json={
+        "html_content": "<h2>过期旧页</h2>", "is_user_edited": True,
+        "slide_data": {"slide_id": slides[1]["id"], "canvas_digest": slides[1]["digest"]},
+    })
+    assert stale.status_code == 409

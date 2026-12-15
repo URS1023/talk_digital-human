@@ -533,7 +533,7 @@ async function regenerateFromOutline() {
 }
 
 // 同步更新大纲（插入、删除、排序时调用）
-async function updateOutlineForSlideOperation(operation, slideIndex, slideData = null) {
+async function updateOutlineForSlideOperation(operation, slideIndex, slideData = null, slideId = null) {
     try {
         if (!projectOutline) {
             projectOutline = { slides: [] };
@@ -587,6 +587,10 @@ async function updateOutlineForSlideOperation(operation, slideIndex, slideData =
         }
         if (operation === 'insert' && slideData) {
             operationPayload.slide_data = slideData;
+            const pendingSlideId = slideId || slideData.slide_id;
+            if (pendingSlideId) {
+                operationPayload.slide_id = pendingSlideId;
+            }
         }
 
         const response = await fetch(`/projects/${window.landpptEditorConfig.projectId}/update-outline`, {

@@ -955,7 +955,59 @@ class DatabaseService:
             return False
 
         if op_type == "insert":
+            # The old editor inserts a client-side page first and then saves its
+            # HTML through the per-slide endpoint. Create the row (and shift the
+            # following rows) here so that endpoint still finds the page under
+            # the index/slide id the editor is about to save. Creating only the
+            # speech/audio placeholders used to leave the rows in place, which
+            # let the new page overwrite the next old page.
+            outline_data = operation.get("slide_data")
+            if not isinstance(outline_data, dict):
+                outline_data = {}
+            slide_id = str(
+                operation.get("slide_id")
+                or outline_data.get("slide_id")
+                or f"slide-{uuid.uuid4()}"
+            )[:100]
+            existing_ids = {row.slide_id for row in slide_rows}
+            if slide_id in existing_ids:
+                slide_id = f"slide-{uuid.uuid4()}"
+            title = str(outline_data.get("title") or "新建幻灯片")[:255]
+            content_type = str(
+                outline_data.get("slide_type")
+                or outline_data.get("type")
+                or "content"
+            )[:50]
+            for row in slide_rows:
+                if row.slide_index >= from_index:
+                    row.slide_index += 1
+                    row.updated_at = time.time()
+            now = time.time()
+            self.session.add(DBSlideData(
+                project_id=project_id,
+                slide_index=from_index,
+                slide_id=slide_id,
+                title=title,
+                content_type=content_type,
+                html_content="",
+                slide_metadata={},
+                is_user_edited=True,
+                created_at=now,
+                updated_at=now,
+            ))
+            if isinstance(project.slides_data, list):
+                slides_json.insert(min(from_index, len(slides_json)), {
+                    "slide_id": slide_id,
+                    "title": title,
+                    "content_type": content_type,
+                    "html_content": "",
+                    "page_number": from_index + 1,
+                    "is_user_edited": True,
+                })
             await self._remap_page_documents(project_id, op_type, from_index)
+            project.slides_data = slides_json
+            project.slides_html = None
+            project.version = (project.version or 1) + 1
             project.updated_at = time.time()
             await self.session.commit()
             return True

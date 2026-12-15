@@ -368,6 +368,22 @@ def test_editor_sidebar_thumbnail_refresh_recalculates_scale_without_overriding_
     assert "scale(0.1875)" in css
 
 
+def test_old_editor_insert_sends_new_page_identity_and_reports_partial_save():
+    slide_crud = _read("src/landppt/web/static/js/pages/project/slides_editor/projectSlidesEditor.slideCrud.js")
+    ai_chat = _read("src/landppt/web/static/js/pages/project/slides_editor/projectSlidesEditor.aiChat.js")
+    slide_generation = _read("src/landppt/web/static/js/pages/project/slides_editor/projectSlidesEditor.slideGeneration.js")
+
+    # The clone is a new page: it must not inherit the source page's digest.
+    assert "delete newSlide.canvas_digest;" in slide_crud
+    assert "createSlideId()" in slide_crud
+    # The insert operation carries the new stable page id to the server.
+    assert "operationPayload.slide_id = pendingSlideId;" in ai_chat
+    assert "slideId || slideData.slide_id" in ai_chat
+    # Any failed page write makes saveToServer false, so insert/paste/duplicate
+    # do not announce success after a partial save.
+    assert "return saveSuccessCount > 0 && saveFailureCount === 0;" in slide_generation
+
+
 def test_ai_optimize_modals_settle_safely_and_use_scoped_dom():
     sources = [
         _read(

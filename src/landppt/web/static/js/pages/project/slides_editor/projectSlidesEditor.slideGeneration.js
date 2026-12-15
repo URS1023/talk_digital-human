@@ -424,7 +424,9 @@ async function saveToServer() {
             }
         }
 
-        return saveSuccessCount > 0;
+        // A partial save is not a success: callers such as insert/duplicate
+        // must not report completion when another page rejected the write.
+        return saveSuccessCount > 0 && saveFailureCount === 0;
     } catch (error) {
         console.error('保存失败:', error);
         return false;
