@@ -353,6 +353,7 @@ function saveQuickEditChanges() {
     }
 
     saveQuickEditTimeout = setTimeout(() => {
+        saveQuickEditTimeout = null;
         doSaveQuickEditChanges();
     }, SAVE_DEBOUNCE_DELAY);
 }
@@ -388,7 +389,7 @@ function doSaveQuickEditChanges() {
 
         // 只保存当前编辑的幻灯片，避免覆盖生成器正在生成的其他页面
         if (typeof saveSingleSlideToServer === 'function') {
-            saveSingleSlideToServer(currentSlideIndex, updatedHtml);
+            persistQuickEdit(slidesData[currentSlideIndex], updatedHtml);
         }
     }
 }

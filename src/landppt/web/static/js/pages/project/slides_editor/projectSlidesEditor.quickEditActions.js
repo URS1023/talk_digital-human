@@ -200,6 +200,23 @@ function initQuickEditElementSelection() {
     // 标记已初始化（允许重复调用：仅为新增元素补绑定事件）
     if (!iframeDoc._quickEditInitialized) {
         iframeDoc._quickEditInitialized = true;
+        // Capture before the browser dispatches blur. A normal click in the
+        // current text keeps its native caret, while a new text gets focus now.
+        if (!iframeDoc._quickEditTransfer) {
+            iframeDoc._quickEditTransfer = event => {
+                if (!quickEditMode || !currentInlineEditor || event.button !== 0 ||
+                    currentInlineEditor.element.contains(event.target) || event.target.closest?.('[data-resize-handle]')) return;
+                let target = event.target;
+                while (target && target !== iframeDoc.body && !canDirectEditElement(target)) target = target.parentElement;
+                if (!target || target === iframeDoc.body) return;
+                event.preventDefault();
+                event.stopPropagation();
+                finishDirectEdit(true);
+                selectQuickEditElement(target);
+                makeElementDirectlyEditable(target, event);
+            };
+            iframeDoc.addEventListener('mousedown', iframeDoc._quickEditTransfer, true);
+        }
     }
 
     // 为所有可选择的元素添加点击事件（包括图片元素）
@@ -220,6 +237,7 @@ function initQuickEditElementSelection() {
         element._quickEditClickHandler = function (e) {
             if (!quickEditMode) return;
             e.stopPropagation();
+            if (currentInlineEditor?.element.contains(e.target)) return;
             selectQuickEditElement(element);
         };
         element.addEventListener('click', element._quickEditClickHandler);
@@ -257,8 +275,8 @@ function initQuickEditElementSelection() {
     // 点击空白区域取消选择
     if (!iframeDoc._quickEditBodyClickHandler) {
         iframeDoc._quickEditBodyClickHandler = function (e) {
-            if (e.target === iframeDoc.body || e.target === iframeDoc.documentElement) {
-                deselectQuickEditElement();
+            if (quickEditMode && (e.target === iframeDoc.body || e.target === iframeDoc.documentElement)) {
+                setMode('preview');
             }
         };
         iframeDoc.addEventListener('click', iframeDoc._quickEditBodyClickHandler);
@@ -266,6 +284,11 @@ function initQuickEditElementSelection() {
 
     if (!iframeDoc._quickEditKeyboardHandler) {
         iframeDoc._quickEditKeyboardHandler = function (e) {
+            if (quickEditMode && e.key === 'Escape' && !isQuickAiPopoverVisible()) {
+                e.preventDefault();
+                setMode('preview');
+                return;
+            }
             handleQuickEditKeyboardShortcuts(e);
         };
         iframeDoc.addEventListener('keydown', iframeDoc._quickEditKeyboardHandler);
@@ -621,6 +644,8 @@ function stopResize(e) {
 
 // 初始化元素拖拽
 function initElementDrag(element) {
+    if (element._quickDragBound) return;
+    element._quickDragBound = true;
     element.addEventListener('mousedown', function (e) {
         // 如果点击的是调整大小手柄，不启动拖拽
         if (e.target.hasAttribute('data-resize-handle')) return;

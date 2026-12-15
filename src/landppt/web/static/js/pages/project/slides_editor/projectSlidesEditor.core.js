@@ -783,6 +783,14 @@ function selectSlide(index) {
         return;
     }
 
+    // The previous frame stays mounted until the next paint. Commit edits
+    // against its own slide before changing the global page index.
+    if (typeof currentInlineEditor !== 'undefined' && currentInlineEditor) finishDirectEdit(true);
+    if (typeof saveQuickEditTimeout !== 'undefined' && saveQuickEditTimeout) {
+        clearTimeout(saveQuickEditTimeout);
+        saveQuickEditTimeout = null;
+        doSaveQuickEditChanges();
+    }
     currentSlideIndex = index;
 
     if (currentSlideIsSvg() && currentMode === 'quickedit') {

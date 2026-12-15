@@ -83,58 +83,21 @@ function getCleanSlideHtmlForQuickEdit(options = {}) {
 
     if (!slideFrame || !slideFrame.contentDocument) return '';
 
-    const iframeDoc = slideFrame.contentDocument;
-    const selectedElements = Array.from(iframeDoc.querySelectorAll('.quick-edit-element-selected'));
-    const draggingElements = Array.from(iframeDoc.querySelectorAll('.quick-edit-dragging'));
-    const highlightedElements = Array.from(iframeDoc.querySelectorAll('.quick-edit-highlight'));
-    const resizeHandles = Array.from(iframeDoc.querySelectorAll('[data-resize-handle]'));
-    const aiIdElements = stripQuickAiIds
-        ? Array.from(iframeDoc.querySelectorAll('[data-quick-ai-id]')).map(el => ({
-            el,
-            value: el.getAttribute('data-quick-ai-id')
-        }))
-        : [];
-
-    selectedElements.forEach(el => el.classList.remove('quick-edit-element-selected'));
-    draggingElements.forEach(el => el.classList.remove('quick-edit-dragging'));
-    highlightedElements.forEach(el => el.classList.remove('quick-edit-highlight'));
-    resizeHandles.forEach(handle => handle.remove());
-    aiIdElements.forEach(item => {
-        try {
-            item.el.removeAttribute('data-quick-ai-id');
-        } catch (error) { }
-    });
-
-    try {
-        return iframeDoc.documentElement?.outerHTML || '';
-    } finally {
-        aiIdElements.forEach(item => {
-            try {
-                if (item.value) {
-                    item.el.setAttribute('data-quick-ai-id', item.value);
-                }
-            } catch (error) { }
+    // Snapshot a copy. Removing handles or changing classes in the live DOM
+    // while switching focus destroys the native text selection in Chromium.
+    const clone = slideFrame.contentDocument.documentElement?.cloneNode(true);
+    if (!clone) return '';
+    clone.querySelectorAll('[data-resize-handle], #quick-edit-styles, #quick-edit-cursor').forEach(node => node.remove());
+    clone.querySelectorAll('.quick-edit-element-selected, .quick-edit-dragging, .quick-edit-highlight, .direct-editing')
+        .forEach(node => {
+            if (node.classList.contains('direct-editing')) node.removeAttribute('contenteditable');
+            node.classList.remove('quick-edit-element-selected', 'quick-edit-dragging', 'quick-edit-highlight', 'direct-editing');
+            if (!node.className) node.removeAttribute('class');
         });
-
-        if (selectedQuickEditElement && selectedQuickEditElement.isConnected) {
-            selectedQuickEditElement.classList.add('quick-edit-element-selected');
-            addResizeHandles(selectedQuickEditElement);
-        }
-
-        draggingElements.forEach(el => {
-            if (el && el.isConnected) {
-                el.classList.add('quick-edit-dragging');
-            }
-        });
-        highlightedElements.forEach(el => {
-            if (el && el.isConnected) {
-                el.classList.add('quick-edit-highlight');
-            }
-        });
-    }
+    if (stripQuickAiIds) clone.querySelectorAll('[data-quick-ai-id]').forEach(node => node.removeAttribute('data-quick-ai-id'));
+    return clone.outerHTML;
 }
 
-// 切换快速编辑模式
 function toggleQuickEditMode() {
     if (currentMode === 'quickedit') {
         // 如果当前正在编辑，先完成编辑
@@ -152,6 +115,8 @@ function toggleQuickEditMode() {
 // 启用快速编辑模式
 function enableQuickEdit() {
     quickEditMode = true;
+    document.getElementById('slideFrameWrapper')?.closest('.slide-frame-container')
+        ?.addEventListener('click', exitQuickEditOnBackground);
     if (typeof setInitialSlideState === 'function' && slidesData[currentSlideIndex]?.html_content) {
         setInitialSlideState(currentSlideIndex, slidesData[currentSlideIndex].html_content, { overwrite: false });
     }
@@ -189,9 +154,18 @@ function enableQuickEdit() {
 
 }
 
+function exitQuickEditOnBackground(event) {
+    if (quickEditMode && (event.target === event.currentTarget || event.target.id === 'slideFrameWrapper')) {
+        setMode('preview');
+    }
+}
+
 // 禁用快速编辑模式
 function disableQuickEdit() {
+    if (currentInlineEditor) finishDirectEdit(true);
     quickEditMode = false;
+    document.getElementById('slideFrameWrapper')?.closest('.slide-frame-container')
+        ?.removeEventListener('click', exitQuickEditOnBackground);
     const previewPane = document.getElementById('previewPane');
     if (previewPane) {
         previewPane.classList.remove('quick-edit-mode');
@@ -215,11 +189,6 @@ function disableQuickEdit() {
     // 清除所有编辑标识
     clearEditableHighlights();
 
-    // 完成当前的直接编辑
-    if (currentInlineEditor) {
-        finishDirectEdit(true);
-    }
-
     // 清除图像选择状态
     clearImageSelection();
 
@@ -229,6 +198,12 @@ function disableQuickEdit() {
         try {
             const iframeDoc = slideFrame.contentDocument || slideFrame.contentWindow.document;
             if (iframeDoc) {
+                if (iframeDoc._quickEditTransfer) {
+                    iframeDoc.removeEventListener('mousedown', iframeDoc._quickEditTransfer, true);
+                    delete iframeDoc._quickEditTransfer;
+                }
+                iframeDoc.getElementById('quick-edit-styles')?.remove();
+                iframeDoc.getElementById('quick-edit-cursor')?.remove();
                 // 清理图像选择相关样式
                 const selectableImages = iframeDoc.querySelectorAll('[data-image-selectable]');
                 selectableImages.forEach(element => {
@@ -282,6 +257,12 @@ function initEditableElements() {
     try {
         const iframeDoc = slideFrame.contentDocument;
         editableElements = [];
+        if (!iframeDoc.getElementById('quick-edit-cursor')) {
+            const style = iframeDoc.createElement('style');
+            style.id = 'quick-edit-cursor';
+            style.textContent = '.quick-edit-highlight {cursor:text}';
+            iframeDoc.head.append(style);
+        }
 
         // 查找可编辑的文本元素
         const textSelectors = [
@@ -313,7 +294,7 @@ function addEditableHighlight(element) {
     if (!canDirectEditElement(element)) return;
 
     element.classList.add('quick-edit-highlight');
-    element.style.cursor = 'text'; // 改为文本光标
+    // Cursor styling is kept out of the persisted slide document.
 
     // 文本元素单击只做元素选择，双击时再进入文字编辑。
     if (element._quickEditInlineClickHandler) {
@@ -333,8 +314,6 @@ function clearEditableHighlights() {
         highlightedElements.forEach(element => {
             element.classList.remove('quick-edit-highlight');
             element.classList.remove('direct-editing');
-            element.style.cursor = 'default';
-            element.contentEditable = false;
             if (element._quickEditInlineClickHandler) {
                 element.removeEventListener('click', element._quickEditInlineClickHandler);
                 delete element._quickEditInlineClickHandler;
@@ -359,7 +338,11 @@ function makeElementDirectlyEditable(element, clickEvent = null) {
         finishDirectEdit();
     }
 
-    // 保存原始内容
+    if (selectedQuickEditElement === element) {
+        removeResizeHandles(element);
+        element.classList.remove('quick-edit-element-selected');
+    }
+    // Snapshot only the author's markup, never the editor handles.
     const originalText = element.textContent;
     const originalHTML = element.innerHTML;
 
@@ -367,13 +350,9 @@ function makeElementDirectlyEditable(element, clickEvent = null) {
     currentInlineEditor = {
         element: element,
         originalText: originalText,
-        originalHTML: originalHTML
+        originalHTML: originalHTML,
+        editable: element.getAttribute('contenteditable')
     };
-
-    if (selectedQuickEditElement === element) {
-        removeResizeHandles(element);
-        element.classList.remove('quick-edit-element-selected');
-    }
 
     // 使元素可编辑
     element.contentEditable = true;
@@ -457,6 +436,9 @@ function makeElementDirectlyEditable(element, clickEvent = null) {
 
 // 处理直接编辑的键盘事件
 function handleDirectEditKeydown(e) {
+    // Text deletion, undo and Chinese IME confirmation belong to the native editor.
+    e.stopPropagation();
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey) {
         // Enter键完成编辑
         e.preventDefault();
@@ -465,17 +447,19 @@ function handleDirectEditKeydown(e) {
         // ESC键取消编辑
         e.preventDefault();
         finishDirectEdit(false);
+        setMode('preview');
     }
 }
 
 // 处理直接编辑失去焦点
 function handleDirectEditBlur(e) {
-    // 延迟处理，避免与其他事件冲突
-    setTimeout(() => {
-        if (currentInlineEditor && currentInlineEditor.element === e.target) {
+    const active = currentInlineEditor;
+    if (!active || active.element !== e.target || active.element.contains(e.relatedTarget)) return;
+    queueMicrotask(() => {
+        if (currentInlineEditor === active && active.element.ownerDocument.activeElement !== active.element) {
             finishDirectEdit(true);
         }
-    }, 100);
+    });
 }
 
 // 处理直接编辑输入事件
@@ -498,18 +482,17 @@ function finishDirectEdit(save = true) {
     element.removeEventListener('input', handleDirectEditInput);
 
     // 恢复元素状态
-    element.contentEditable = false;
+    if (currentInlineEditor.editable == null) element.removeAttribute('contenteditable');
+    else element.setAttribute('contenteditable', currentInlineEditor.editable);
     element.classList.remove('direct-editing');
-    element.style.outline = '';
-    element.style.outlineOffset = '';
-    element.style.backgroundColor = '';
+    currentInlineEditor = null;
 
     if (save && newText !== originalText) {
         // 保存更改
         saveDirectEdit(element, newText);
-    } else {
-        // 取消更改，恢复原始内容
+    } else if (!save && element.innerHTML !== originalHTML) {
         element.innerHTML = originalHTML;
+        initQuickEditElementSelection();
     }
 
     // 结束文字编辑后同步清理当前元素的选择框与手柄，避免布局边框残留
@@ -517,8 +500,22 @@ function finishDirectEdit(save = true) {
         deselectQuickEditElement({ keepAiPopover: typeof isQuickAiPopoverVisible === 'function' && isQuickAiPopoverVisible() });
     }
 
-    // 清除当前编辑状态
-    currentInlineEditor = null;
+}
+
+// Serialize saves for the same logical slide. Each request uses the digest
+// returned by the previous one, even when users switch text very quickly.
+const quickEditWrites = new WeakMap();
+function persistQuickEdit(slide, html) {
+    const previous = quickEditWrites.get(slide) || Promise.resolve();
+    const next = previous.then(async () => {
+        const index = slidesData.indexOf(slide);
+        if (index < 0) return;
+        await saveSingleSlideToServer(index, html, { slideData: slide, isUserEdited: true });
+    }).catch(error => {
+        if (typeof showNotification === 'function') showNotification('保存失败：' + error.message, 'error');
+    });
+    quickEditWrites.set(slide, next);
+    return next;
 }
 
 // 保存直接编辑
@@ -560,15 +557,7 @@ function saveDirectEdit(element, newText) {
             // 只保存当前编辑的幻灯片，而不是保存所有幻灯片
             // 这样可以避免在生成过程中覆盖其他正在生成的幻灯片
             if (typeof saveSingleSlideToServer === 'function') {
-                saveSingleSlideToServer(currentSlideIndex, updatedHtml).then(success => {
-                    if (success && typeof showNotification === 'function') {
-                        showNotification('内容已更新并保存！', 'success');
-                    }
-                }).catch(err => {
-                    if (typeof showNotification === 'function') {
-                        showNotification('保存失败：' + err.message, 'error');
-                    }
-                });
+                persistQuickEdit(slidesData[currentSlideIndex], updatedHtml);
             }
         }
     }
