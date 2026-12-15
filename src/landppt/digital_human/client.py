@@ -48,7 +48,7 @@ class AvatarStudioClient:
     def __init__(self, base_url: Optional[str] = None) -> None:
         url = (base_url if base_url is not None else get_avatar_service_url()).rstrip("/")
         if not url:
-            raise DigitalHumanError(503, "avatar_unconfigured", "请先配置数字人服务地址 LANDPPT_AVATAR_URL。")
+            raise DigitalHumanError(503, "avatar_unconfigured", "数字人服务尚未启用，请联系管理员。")
         self.base_url = url
         self.client = httpx.Client(
             base_url=url,
@@ -70,17 +70,16 @@ class AvatarStudioClient:
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 404:
                 raise DigitalHumanError(404, "avatar_item_missing", "数字人服务中找不到这项资源。") from exc
-            detail = exc.response.text[:240]
             raise DigitalHumanError(
                 502,
                 "avatar_rejected",
-                f"数字人服务拒绝请求（HTTP {exc.response.status_code}）：{detail}",
+                "数字人服务未能处理请求，请检查所选素材或联系管理员。",
             ) from exc
         except httpx.RequestError as exc:
             raise DigitalHumanError(
                 503,
                 "avatar_unavailable",
-                f"无法连接数字人服务（{self.base_url}）：{exc}",
+                "数字人服务暂时不可用，请稍后重试。",
             ) from exc
 
     def get_json(self, path: str) -> Any:
@@ -144,7 +143,7 @@ def resolve_voice_tts_model(studio: AvatarStudioClient, voice: Dict[str, Any]) -
         return TTS_MODEL
     model = find_mimo_model(studio.get_json("models"))
     if not model or not model.get("enabled") or not model.get("has_api_key"):
-        raise DigitalHumanError(409, "mimo_unavailable", "请在模型中心启用已配置 API 密钥的 MiMo TTS。")
+        raise DigitalHumanError(409, "mimo_unavailable", "所选音色暂不可用，请更换音色或联系管理员。")
     return str(model["id"])
 
 

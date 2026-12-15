@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Resp
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
-from ..auth.middleware import get_current_user_required
+from ..auth.middleware import get_current_admin_user, get_current_user_required
 from ..database.models import User
 from ..web.route_modules.support import _apply_no_store_headers, templates
 from .client import DigitalHumanError
@@ -69,7 +69,7 @@ class CreateVideoJobBody(BaseModel):
 def _raise_http(exc: Exception) -> HTTPException:
     if isinstance(exc, DigitalHumanError):
         return HTTPException(status_code=exc.status_code, detail=exc.message)
-    return HTTPException(status_code=500, detail=f"操作失败：{exc}")
+    return HTTPException(status_code=500, detail="操作未完成，请稍后重试或联系管理员。")
 
 
 # ------------------------------------------------------------------
@@ -103,6 +103,8 @@ async def get_dh_models(
     _apply_no_store_headers(response)
     try:
         data = await asyncio.to_thread(digital_human_service.get_models)
+        if not user.is_admin:
+            return {"success": True, "online": bool(data.get("online")), "models": []}
         return {"success": True, **data}
     except Exception as exc:
         raise _raise_http(exc)
@@ -111,7 +113,7 @@ async def get_dh_models(
 @router.patch("/api/digital-human/models/mimo")
 async def patch_dh_mimo(
     body: MiMoConfigBody,
-    user: User = Depends(get_current_user_required),
+    user: User = Depends(get_current_admin_user),
 ):
     try:
         updated = await asyncio.to_thread(digital_human_service.configure_mimo, enabled=body.enabled)

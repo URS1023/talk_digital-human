@@ -444,7 +444,7 @@ def test_smart_pointer_and_fast_2d_composition(tmp_path: Path):
 def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
     from landppt.auth.auth_service import get_auth_service
     from landppt.database.database import SessionLocal, init_db
-    from landppt.database.models import Project, SlideData, SpeechScript, User, UserSession
+    from landppt.database.models import Project, SlideData, SpeechScript, User, UserMetrics, UserSession
     from landppt.digital_human.models import DigitalHumanAsset, DigitalHumanAvatarSetting, DigitalHumanJob
     from landppt.main import app
 
@@ -534,6 +534,28 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
             shell = client.get("/digital-human")
             assert shell.status_code == 200
             assert '"page": "digital-human"' in shell.text
+
+            # Only administrators can discover infrastructure or edit shared engines.
+            with SessionLocal() as db:
+                creator = User(username=f"dh-creator-{uuid.uuid4().hex[:8]}", password_hash="disabled")
+                db.add(creator)
+                db.commit()
+                creator_session = auth_service.create_session(db, creator)
+                creator_id = creator.id
+            try:
+                client.cookies.set("session_id", creator_session)
+                assert client.get("/api/digital-human/models").json() == {
+                    "success": True, "online": True, "models": []
+                }
+                assert client.patch("/api/digital-human/models/mimo", json={"enabled": False}).status_code == 403
+                assert client.get(f"/api/digital-human/sources/landppt/{seed_project_id}/slides").status_code == 404
+            finally:
+                client.cookies.set("session_id", session_id)
+                with SessionLocal() as db:
+                    db.query(UserSession).filter(UserSession.session_id == creator_session).delete()
+                    db.query(UserMetrics).filter(UserMetrics.user_id == creator_id).delete()
+                    db.query(User).filter(User.id == creator_id).delete()
+                    db.commit()
 
             # 3. Model Center (only Qwen 3 TTS, QuickTalk HD, MiMo TTS)
             models_resp = client.get("/api/digital-human/models")

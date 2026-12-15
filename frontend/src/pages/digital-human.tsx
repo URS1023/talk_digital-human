@@ -177,6 +177,7 @@ function jobActive(job: DHJobItem): boolean {
 
 export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
   const { message } = App.useApp();
+  const admin = _data?.user?.is_admin === true;
 
   const [activeTab, setActiveTab] = useState<'models' | 'avatars' | 'voices' | 'video'>('avatars');
   const [loading, setLoading] = useState(true);
@@ -665,14 +666,14 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
             <VideoCameraOutlined />
           </span>
           <div>
-            <h1>数字人工作室 · Digital Human</h1>
+            <h1>数字人专区</h1>
             <p className="dh-sub">
-              对接 Qwen 3 TTS · QuickTalk HD · MiMo TTS，支持形象库管理、音色工坊与 1080p 绿幕 PPT 讲解视频合成
+              选择讲师与声音，用课件制作讲解视频，或定制自己的形象和音色。
             </p>
           </div>
         </div>
         <Space wrap size={8}>
-          {modelsInfo && (
+          {admin && activeTab === 'models' && modelsInfo && (
             <>
               <Tag color={modelsInfo.online ? 'success' : 'error'}>
                 数字人服务：{modelsInfo.online ? `在线 (${modelsInfo.service_url})` : '离线'}
@@ -690,8 +691,8 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
         <Alert
           type="error"
           showIcon
-          title={`无法连接到数字人服务（${modelsInfo.service_url}）`}
-          description={modelsInfo.error || '请确认 192.168.1.229:8600 的 Digital Human Studio 服务已启动。'}
+          title="真人讲解服务暂时不可用"
+          description={admin && activeTab === 'models' ? modelsInfo.error : '可以先编辑讲稿，稍后刷新重试。'}
         />
       )}
 
@@ -699,7 +700,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
         activeKey={activeTab}
         onChange={k => setActiveTab(k as 'models' | 'avatars' | 'voices' | 'video')}
         items={[
-          {
+          ...(admin ? [{
             key: 'models',
             label: '模型中心',
             children: (
@@ -741,7 +742,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                 )}
               </div>
             ),
-          },
+          }] : []),
           {
             key: 'avatars',
             label: `数字人形象库 (${avatars.length})`,
@@ -854,7 +855,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
               <div>
                 <div className="dh-library-toolbar">
                   <span style={{ fontSize: 13, color: 'var(--lp-secondary)' }}>
-                    包含本地 Qwen 3 TTS 音色与已启用的 MiMo 音色；配音在「数字人视频生成」页选择。
+                    试听喜欢的声音，或上传自己的录音定制音色。
                   </span>
                   <Button type="primary" icon={<AudioOutlined />} onClick={() => setUploadVoiceOpen(true)}>
                     添加自定义音色
@@ -875,7 +876,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                           <Space orientation="vertical" size={8} style={{ width: '100%' }}>
                             <strong style={{ fontSize: 14 }}>{voice.name}</strong>
                             <Space size={4} wrap>
-                              <Tag color={isMimo ? 'gold' : 'blue'}>{isMimo ? 'MiMo TTS' : 'Qwen 3 TTS'}</Tag>
+                              <Tag color={isMimo ? 'gold' : 'blue'}>{isMimo ? '优选音色' : '自然音色'}</Tag>
                               {voice.language && <Tag>{LANG_LABEL[voice.language] || voice.language}</Tag>}
                               {voice.gender && <Tag>{voice.gender}</Tag>}
                             </Space>
@@ -913,7 +914,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                         }
                       }}
                       options={[
-                        { label: 'LandPPT 项目', value: 'landppt' },
+                        { label: '可编辑课件', value: 'landppt' },
                         { label: '图像 PPT', value: 'banana' },
                         { label: '自由口播', value: 'custom' },
                       ]}
@@ -925,7 +926,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                       <Space wrap style={{ width: '100%' }}>
                         <Select
                           style={{ minWidth: 300, flex: 1 }}
-                          placeholder={sourceMode === 'landppt' ? '选择一个 LandPPT 项目…' : '选择一个图像 PPT (Banana) 项目…'}
+                          placeholder={sourceMode === 'landppt' ? '选择一个 可编辑课件…' : '选择一个图像课件…'}
                           value={pickedProjectId || undefined}
                           loading={busyAction === 'load-slides'}
                           onChange={id => {
@@ -943,7 +944,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                               size="small"
                               onClick={() => setDraftPages(prev => prev.map((p, i) => ({ ...p, selected: i === 0 })))}
                             >
-                              仅选第 1 页试跑
+                              仅选第一页
                             </Button>
                             <Button
                               size="small"
@@ -1026,12 +1027,12 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                             value={presenterMode}
                             onChange={val => setPresenterMode(val as 'realtime_dh' | 'fast_2d')}
                             options={[
-                              { label: 'QuickTalk HD 真人演播室', value: 'realtime_dh' },
-                              { label: '极速 2D 头像秒出（免 GPU）', value: 'fast_2d' },
+                              { label: '真人讲师', value: 'realtime_dh' },
+                              { label: '轻量 2D 讲师', value: 'fast_2d' },
                             ]}
                           />
                           <Tag color={presenterMode === 'fast_2d' ? 'cyan' : 'purple'}>
-                            {presenterMode === 'fast_2d' ? '12Hz 音频能量口型驱动 · 秒级成片' : '1080p 真人口播合成'}
+                            {presenterMode === 'fast_2d' ? '跟随语音自动匹配口型' : '1080p 真人口播合成'}
                           </Tag>
                         </Space>
 
@@ -1077,7 +1078,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                               onChange={setChosenVoiceId}
                               options={voices.map(v => ({
                                 value: v.id,
-                                label: `[${v.tts_provider === MIMO_PROVIDER ? 'MiMo' : 'Qwen3'}] ${v.name}`,
+                                label: v.name,
                               }))}
                             />
                           </div>
@@ -1158,7 +1159,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                             disabled={!chosenVoiceId || (presenterMode === 'realtime_dh' && !chosenAvatarId)}
                             onClick={() => void handleSubmitVideoJob()}
                           >
-                            {presenterMode === 'fast_2d' ? '秒出 2D 讲解视频' : '生成数字人讲解视频'}
+                            {presenterMode === 'fast_2d' ? '生成 2D 讲解视频' : '生成数字人讲解视频'}
                           </Button>
                         </Space>
 
@@ -1453,7 +1454,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
 
       {/* Configure MiMo TTS Modal */}
       <Modal
-        open={mimoModalOpen}
+        open={admin && mimoModalOpen}
         title="配置 MiMo TTS"
         okText="保存配置"
         cancelText="取消"
@@ -1466,7 +1467,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
             模型：{mimoModel?.model_name || 'mimo-v2.5-tts'} · API 密钥{mimoModel?.has_api_key ? '已配置' : '未配置'}
           </div>
           <Checkbox checked={mimoEnabledDraft} onChange={e => setMimoEnabledDraft(e.target.checked)}>
-            启用 MiMo 音色（在音色工坊与视频生成页显示 9 个 MiMo 预设音色）
+            启用 MiMo 音色
           </Checkbox>
         </Space>
       </Modal>
