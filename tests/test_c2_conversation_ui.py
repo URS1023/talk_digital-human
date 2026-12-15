@@ -14,8 +14,9 @@ def history_routes(page):
     def handle(route):
         req = route.request
         params = parse_qs(urlsplit(req.url).query)
-        scope = (req.post_data_json if req.method == "POST" else {}).get("scope") or params.get("scope", ["slide"])[0]
-        key = scope + "-" + params.get("index", ["0"])[0]
+        body = req.post_data_json if req.method == "POST" else {}
+        scope = body.get("scope") or params.get("scope", ["slide"])[0]
+        key = scope + "-" + str(body.get("index", params.get("index", ["0"])[0]))
         rows = sessions.setdefault(key, [])
         if req.method == "POST":
             rows.insert(0, dict(id=key + "-" + str(len(rows)), title="新会话"))
@@ -80,7 +81,9 @@ def test_visual_queue_reuses_draft_and_original_hash_with_comparison(ui_page):
     assert len(waiting) == 2
     second = waiting[1].request.post_data_json
     assert "第一版" in second["slideContent"] and second["savedBaseHash"] == "base"
-    assert second["sessionId"] == waiting[0].request.post_data_json["sessionId"]
+    first = waiting[0].request.post_data_json
+    assert second["sessionId"] == first["sessionId"] == first["conversation_id"] == second["conversation_id"]
+    assert first["runId"] != second["runId"]
     respond(waiting[1], 2)
     expect(editor.get_by_text("已合并至后续草稿")).to_be_visible()
     expect(editor.get_by_text("✓ 已修改文字")).to_have_count(2)
@@ -212,3 +215,44 @@ def test_structure_requires_confirmation_then_refreshes_thumbnails(ui_page):
     expect(page.locator(".editor-ant-title")).to_contain_text("第 3 / 3 页")
     assert len(operations) == 1 and operations[0]["source"] == 2 and operations[0]["title"] == "课程总结"
     assert not state["errors"], state["errors"]
+
+
+def test_new_and_restored_chats_use_their_own_conversation_for_provider_requests(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    payloads = []
+
+    def stream(route):
+        payloads.append(route.request.post_data_json)
+        result = {"type": "run_finished", "status": "completed", "summary": "第%d轮审查已完成" % len(payloads)}
+        route.fulfill(content_type="text/event-stream", body="data: " + json.dumps(result, ensure_ascii=False) + "\n\n")
+
+    page.route("**/slide-edit-agent/stream", stream)
+    editor = page.get_by_role("region", name="AI 编辑助手", exact=True)
+    field = editor.get_by_role("textbox", name="AI 编辑指令")
+
+    def send(message):
+        field.fill(message)
+        run = len(payloads) + 1
+        with page.expect_response("**/slide-edit-agent/stream"):
+            field.press("Enter")
+        expect(editor.get_by_text("第%d轮审查已完成" % run, exact=True)).to_be_visible()
+        assert len(payloads) == run
+        assert payloads[-1]["conversation_id"] == payloads[-1]["sessionId"]
+
+    send("检查目录间距")
+    with page.expect_response("**/slide-edit-agent/*/sessions"):
+        editor.get_by_role("button", name="新建会话").click()
+    expect(editor.get_by_text("检查目录间距", exact=True)).to_have_count(0)
+    send("检查字体层次")
+    assert payloads[0]["sessionId"] != payloads[1]["sessionId"]
+    assert "检查目录间距" not in json.dumps(payloads[1]["chatHistory"], ensure_ascii=False)
+    editor.get_by_role("combobox", name="历史会话").click()
+    # The session response for a new conversation includes both IDs with the default title.
+    page.locator(".ant-select-dropdown:visible .ant-select-item-option").last.click()
+    expect(editor.get_by_text("检查字体层次", exact=True)).to_have_count(0)
+    send("继续检查目录间距")
+    assert payloads[2]["sessionId"] == payloads[0]["sessionId"]
+    assert len({item["runId"] for item in payloads}) == 3
+    assert not state["errors"]

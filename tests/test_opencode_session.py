@@ -419,7 +419,9 @@ def test_frontend_chat_histories_rotate_and_reuse_session_ids():
 
     assert "let aiChatSessionIds = {};" in core
     assert "let nativeChatSessionIds = {};" in core
-    assert "conversation_id: getAIChatSessionId()" in sidebar
+    assert "conversation_id: turn.bucket?.active || getAIChatSessionId(index)" in sidebar
+    assert "sessionId: turn.bucket?.active || undefined" in sidebar
+    assert "aiChatSessionIds[bucket.index] = bucket.active" in sidebar
     assert "aiChatSessionIds[currentSlideIndex] = newLandPPTConversationId();" in sidebar
     assert "conversation_id: getNativeChatSessionId()" in native
     assert "nativeChatSessionIds[currentSlideIndex] = newLandPPTConversationId();" in native
