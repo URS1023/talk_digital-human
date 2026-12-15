@@ -249,6 +249,23 @@ def test_eduslide_http_end_to_end_draft_pptx_and_auth(tmp_path: Path, monkeypatc
 
             assert job_data["status"] == "completed", job_data
             assert len(job_data["results"]) == 1
+            from landppt.database.models import Project, SlideData, SpeechScript
+            deck_id = job_data["results"][0]["project_id"]
+            with SessionLocal() as db:
+                deck = db.query(Project).filter_by(user_id=user.id, project_id=deck_id).one()
+                assert deck.project_metadata["source_id"] == f"{pid}:{job_id}:1"
+                slides = db.query(SlideData).filter_by(project_id=deck_id).order_by(SlideData.slide_index).all()
+                scripts = db.query(SpeechScript).filter_by(project_id=deck_id).order_by(SpeechScript.slide_index).all()
+                assert len(slides) == len(scripts) == 3
+                assert all(s.slide_metadata["book_id"] == pid and 'class="slide"' in s.html_content for s in slides)
+                assert all(s.script_content for s in scripts)
+                deck.title = "我的改稿"
+                db.commit()
+            registration = f"/api/eduslide/projects/{pid}/jobs/{job_id}/lessons/1/register"
+            assert client.post(registration).json()["project_id"] == deck_id
+            assert client.post(registration.replace("/1/register", "/0/register")).status_code == 404
+            with SessionLocal() as db:
+                assert db.query(Project).filter_by(project_id=deck_id).one().title == "我的改稿"
             pptx_url = job_data["results"][0]["pptx"]
             assert pptx_url.startswith("/api/eduslide/projects/")
 

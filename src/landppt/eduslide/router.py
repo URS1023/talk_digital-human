@@ -43,6 +43,7 @@ from .course_builder.web_models import CourseUnit, Generation, Provider, SplitOp
 from .course_builder.web_sources import inspect_pdf, split_document
 from .mineru_http import check_mineru_health, get_mineru_web_url
 from .library import list_figures, read_figure
+from .courseware import register_lesson
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -696,6 +697,12 @@ def _generate_worker(
             }
             if duration and unit.minutes and abs(duration / 60 - unit.minutes) > unit.minutes * 0.15:
                 result["warning"] = "实际时长偏离目标超过 15%，可调整讲稿要求或 PPT 页数后单课重生成。"
+            try:
+                result["project_id"] = register_lesson(user_id, project["id"], work, i + 1)
+            except Exception as exc:
+                # Preserve all generated deliverables even when the catalogue is temporarily unavailable.
+                logger.warning("Courseware registration failed (%s)", type(exc).__name__)
+                result["registration_error"] = "课件已生成，暂未存入作品库。请稍后重试。"
             results.append(result)
             update(done=i + 1, results=results)
 
@@ -743,6 +750,33 @@ async def eduslide_get_job(
             value.update(status="interrupted", message="服务重启中断了任务，请重新生成；已完成结果仍可下载。")
             _save_json(path, value)
     return value
+
+
+@router.post("/api/eduslide/projects/{project_id}/jobs/{job_id}/lessons/{number}/register")
+def eduslide_register_lesson(
+    project_id: str, job_id: str, number: int, user: User = Depends(get_current_user_required),
+):
+    """Backfill an old lesson or restore a removed deck without overwriting later edits."""
+    work = _job_path(user.id, project_id, job_id)
+    path = work / "job.json"
+    with _LOCK:
+        state = _read_json(path)
+        if state["status"] in ("queued", "running"):
+            raise HTTPException(409, "请等待课次生成任务结束。")
+        if not 1 <= number <= len(state.get("results") or []):
+            raise HTTPException(404, "找不到这节课。")
+    try:
+        pid = register_lesson(user.id, project_id, work, number)
+    except Exception as exc:
+        logger.warning("Courseware registration retry failed (%s)", type(exc).__name__)
+        raise HTTPException(422, "暂时无法保存，请确认这节课的原稿和讲稿完整后重试。") from None
+    with _LOCK:
+        state = _read_json(path)
+        result = state["results"][number - 1]
+        result["project_id"] = pid
+        result.pop("registration_error", None)
+        _save_json(path, state)
+    return {"success": True, "project_id": pid}
 
 
 @router.post("/api/eduslide/projects/{project_id}/jobs/{job_id}/cancel")
