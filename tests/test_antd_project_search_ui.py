@@ -1,38 +1,39 @@
 """Project search submits URL filters, retains pagination and fits narrow screens."""
 
-import json
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from playwright.sync_api import expect
 
 from test_app_ui import browser, ui_page  # noqa: F401
+from test_library_pages_ui import asset, catalogue, response  # noqa: F401
 
 SIZES = [(1920, 1080), (1440, 900), (1024, 768), (390, 844), (320, 568), (844, 390)]
 
 
-def library(browser_page, load, path="/projects", **values):
-    load("pages/project/projects_list.html", path=path, **values)
-    browser_page.get_by_role("heading", name="项目列表", exact=True).wait_for()
+def library(page, visit, query, total=1, rows=None):
+    items = rows if rows is not None else [asset("landppt", "示例项目")]
+
+    def serve(route):
+        params = parse_qs(urlsplit(route.request.url).query)
+        result = response(items)
+        result.update(total=total, page=int(params.get("page", ["1"])[0]))
+        route.fulfill(json=result)
+
+    page.route("**/api/workspace/assets?*", serve)
+    visit("all", query)
+    page.locator(".library-browser h1").wait_for()
 
 
 @pytest.mark.parametrize("width,height", SIZES)
 def test_search_input_button_and_clear_preserve_status_and_fit_page(
-    ui_page, width, height
+    catalogue, width, height
 ):
-    page, load = ui_page
+    page, visit = catalogue
     page.set_viewport_size(dict(width=width, height=height))
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    library(
-        page,
-        load,
-        path="/projects?status=draft&page=3&search=old",
-        search_query="old",
-        status_filter="draft",
-        page=3,
-        total=21,
-    )
+    library(page, visit, "?status=draft&page=3&search=old", total=30)
     field = page.get_by_role("searchbox", name="搜索项目", exact=True)
     expect(field).to_have_value("old")
     field.fill("  数据 & 50%_ / +  ")
@@ -63,19 +64,10 @@ def test_search_input_button_and_clear_preserve_status_and_fit_page(
     assert not errors
 
 
-def test_filter_and_pagination_preserve_committed_search(ui_page):
-    page, load = ui_page
+def test_filter_and_pagination_preserve_committed_search(catalogue):
+    page, visit = catalogue
     query = "Research & 数据"
-    library(
-        page,
-        load,
-        path="/projects?search=Research+%26+%E6%95%B0%E6%8D%AE&status=draft&page=2",
-        search_query=query,
-        status_filter="draft",
-        page=2,
-        page_size=10,
-        total=35,
-    )
+    library(page, visit, "?search=Research+%26+%E6%95%B0%E6%8D%AE&status=draft&page=2", total=35)
     page.locator(".ant-pagination-next button").click()
     page.wait_for_url(lambda url: parse_qs(urlsplit(url).query).get("page") == ["3"])
     assert parse_qs(urlsplit(page.url).query)["search"] == [query]
@@ -91,24 +83,15 @@ def test_filter_and_pagination_preserve_committed_search(ui_page):
 
 
 @pytest.mark.parametrize("width", [1440, 320])
-def test_enter_empty_result_and_refresh_restore_query(ui_page, width):
-    page, load = ui_page
+def test_enter_empty_result_and_refresh_restore_query(catalogue, width):
+    page, visit = catalogue
     page.set_viewport_size(dict(width=width, height=900))
-    library(
-        page,
-        load,
-        path="/projects?search=no-match",
-        search_query="no-match",
-        projects=[],
-        total=0,
-    )
+    library(page, visit, "?search=no-match", rows=[], total=0)
     field = page.get_by_role("searchbox", name="搜索项目", exact=True)
     expect(page.locator(".ant-empty-description:visible")).to_have_text(
-        "没有找到匹配的项目"
+        "没有找到匹配的作品"
     )
-    expect(page.get_by_role("link", name="查看全部", exact=True)).to_have_attribute(
-        "href", "/projects"
-    )
+    expect(page.get_by_role("button", name="清除筛选", exact=True)).to_be_visible()
     page.reload(wait_until="networkidle")
     expect(field).to_have_value("no-match")
     field.fill("  中文 search  ")
@@ -119,36 +102,13 @@ def test_enter_empty_result_and_refresh_restore_query(ui_page, width):
     assert "page" not in parse_qs(urlsplit(page.url).query)
 
 
-def test_background_refresh_preserves_unsubmitted_search_after_blur(ui_page):
-    page, load = ui_page
+def test_background_refresh_preserves_unsubmitted_search_after_blur(catalogue):
+    page, visit = catalogue
     page.clock.install()
-    library(
-        page,
-        load,
-        path="/projects?search=demo",
-        search_query="demo",
-        projects=[
-            dict(
-                project_id="running",
-                title="生成中",
-                topic="demo",
-                scenario="general",
-                status="in_progress",
-                updated_at=1760000000,
-                todo_board=None,
-            )
-        ],
-    )
+    running = asset("landppt", "running", status="in_progress", progress=10, title="生成中", topic="demo")
+    library(page, visit, "?search=demo", rows=[running])
     committed_url = page.url
-    payload = json.loads(page.locator("#antdData").text_content())
-    payload["projects"][0]["progress"] = 50
-    page.route(
-        committed_url,
-        lambda route: route.fulfill(
-            body=f'<script id="antdData" type="application/json">{json.dumps(payload)}</script>',
-            content_type="text/html",
-        ),
-    )
+    running["progress"] = 50
     field = page.get_by_role("searchbox", name="搜索项目", exact=True)
     field.fill("unsaved draft")
     field.blur()
