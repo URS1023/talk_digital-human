@@ -214,13 +214,27 @@ IMAGE_TOOL_SPEC = ToolSpec(
     required=("prompt",),
 )
 
+ICON_SHEET_TOOL_SPEC = ToolSpec(
+    name="generate_icon_sheet",
+    description="一次生成一组风格一致的透明图标，按 key 返回本地图床 URL，供插入页面。",
+    properties={
+        "items": {"type": "array", "minItems": 1, "maxItems": 16,
+                  "items": {"type": "object", "additionalProperties": False,
+                            "properties": {"key": {"type": "string", "maxLength": 80},
+                                           "description": {"type": "string", "maxLength": 1200}},
+                            "required": ["key", "description"]}},
+        "style_hint": {"type": "string", "maxLength": 600},
+    },
+    required=("items",),
+)
+
 TOOL_SPECS_BY_NAME: Dict[str, ToolSpec] = {
-    spec.name: spec for spec in (*TOOL_SPECS, IMAGE_TOOL_SPEC)
+    spec.name: spec for spec in (*TOOL_SPECS, IMAGE_TOOL_SPEC, ICON_SHEET_TOOL_SPEC)
 }
 
 
 def tool_specs(image_generation: bool = False) -> Tuple[ToolSpec, ...]:
-    return (*TOOL_SPECS, IMAGE_TOOL_SPEC) if image_generation else TOOL_SPECS
+    return (*TOOL_SPECS, IMAGE_TOOL_SPEC, ICON_SHEET_TOOL_SPEC) if image_generation else TOOL_SPECS
 
 
 @dataclass
@@ -255,6 +269,7 @@ class SlideEditToolbox:
         self.context = context
         self.draft = draft
         self.image_generator = image_generator
+        self._sheet_calls = 0
         self.transcript: List[Dict[str, Any]] = []
         self._handlers: Dict[str, Callable[[Dict[str, Any]], ToolResult]] = {
             "get_context": self._get_context,
@@ -322,12 +337,13 @@ class SlideEditToolbox:
     async def aexecute(self, tool_name: str, tool_input: Any) -> ToolResult:
         """异步入口：配图这类需要 IO 的工具在这里处理，其余委托给 execute。"""
         name = normalize_tool_name(tool_name)
-        if name != IMAGE_TOOL_SPEC.name or self.image_generator is None:
+        if name not in (IMAGE_TOOL_SPEC.name, ICON_SHEET_TOOL_SPEC.name) or self.image_generator is None:
             return self.execute(tool_name, tool_input)
 
         args = tool_input if isinstance(tool_input, dict) else {}
         try:
-            result = await self._generate_image(args)
+            result = (await self._generate_icon_sheet(args) if name == ICON_SHEET_TOOL_SPEC.name
+                      else await self._generate_image(args))
         except ValueError as exc:
             result = ToolResult(ok=False, summary=str(exc))
         return self._record(name, args, result)
@@ -343,9 +359,33 @@ class SlideEditToolbox:
         )
         return result
 
+    async def _generate_icon_sheet(self, args: Dict[str, Any]) -> ToolResult:
+        from ....banana_slides.gpt_image_client import generate_icon_sheet
+
+        generator = self.image_generator
+        assert generator is not None
+        if generator.remaining <= self._sheet_calls:
+            raise ValueError("本轮已达到生图次数上限")
+        if not isinstance(generator.user_id, int) or generator.user_id <= 0:
+            raise ValueError("无法确认图标所属用户")
+        try:
+            assets = await generate_icon_sheet(generator.user_id, args.get("items"),
+                                               style_hint=args.get("style_hint", ""))
+        except ValueError:
+            raise
+        except Exception as exc:
+            raise ValueError("GPT-Image 暂时不可用，请检查管理员生图配置") from exc
+        # A sheet consumes one provider generation, regardless of the crop count.
+        self._sheet_calls += 1
+        return ToolResult(ok=True, summary=f"已生成 {len(assets)} 个透明图标",
+                          data={"items": assets, "remaining_images": generator.remaining - self._sheet_calls,
+                                "usage": [f'<img src="{item["url"]}" style="object-fit:contain">' for item in assets]})
+
     async def _generate_image(self, args: Dict[str, Any]) -> ToolResult:
         generator = self.image_generator
         assert generator is not None
+        if self._sheet_calls and generator.remaining <= self._sheet_calls:
+            raise ValueError("本轮已达到生图次数上限")
         project = self.context.project_info or {}
         image = await generator.generate(
             str(args.get("prompt") or ""),
@@ -362,7 +402,7 @@ class SlideEditToolbox:
             summary=f"Generated a {image.width}x{image.height} image; place it with an edit tool.",
             data={
                 **image.to_dict(),
-                "remaining_images": generator.remaining,
+                "remaining_images": generator.remaining - self._sheet_calls,
                 "usage": (
                     f'<img src="{image.url}" alt="..." '
                     'style="width:100%;height:100%;object-fit:cover;display:block">'

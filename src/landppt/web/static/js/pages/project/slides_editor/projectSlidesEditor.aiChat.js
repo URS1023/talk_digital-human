@@ -831,6 +831,7 @@ async function updateOutlineForSlideOperation(operation, slideIndex, slideData =
 let activeAgentRun = null;
 
 const AGENT_TOOL_META = {
+    generate_icon_sheet: { label: '生成配套图标', icon: 'fa-image' },
     get_context: { label: '读取上下文', icon: 'fa-circle-info' },
     read_slide: { label: '读取页面结构', icon: 'fa-sitemap' },
     find_elements: { label: '查找元素', icon: 'fa-magnifying-glass' },

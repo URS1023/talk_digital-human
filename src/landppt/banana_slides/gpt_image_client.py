@@ -621,3 +621,161 @@ class GPTImageClient:
                 return out.getvalue(), dims
 
         return await asyncio.to_thread(_normalize_png, raw_bytes)
+
+
+# Icon sheets share the configured image client and existing per-user gallery.
+# The grid is fixed by the requested cell count, never inferred from model text.
+def _white_matte(tile: Image.Image) -> Image.Image:
+    from PIL import ImageChops, ImageFilter, ImageMath, ImageOps
+
+    rgba = tile.convert("RGBA")
+    r, g, b, original_alpha = rgba.split()
+    distance = ImageOps.invert(ImageChops.darker(r, ImageChops.darker(g, b)))
+
+    def coverage(d):
+        t = min(1.0, max(0.0, (d - 5) / 59))
+        return round(255 * t * t * (3 - 2 * t))
+
+    matte = distance.point(coverage).filter(ImageFilter.GaussianBlur(.48))
+    alpha = ImageChops.multiply(original_alpha, matte)
+
+    def unmix(channel):
+        # Undo the white contribution on partially covered pixels. Applying only
+        # an alpha mask would leave a bright fringe when placed on a dark slide.
+        if hasattr(ImageMath, "lambda_eval"):
+            return ImageMath.lambda_eval(
+                lambda p: p["convert"](255 - (255 - p["c"]) * 255 / p["max"](p["a"], 1), "L"),
+                c=channel, a=matte,
+            )
+        return ImageMath.eval('convert(255 - (255 - c) * 255 / max(a, 1), "L")', c=channel, a=matte)
+
+    return Image.merge("RGBA", (unmix(r), unmix(g), unmix(b), alpha))
+
+
+def split_icon_sheet(image_bytes: bytes, grid: int, count: int) -> list[bytes]:
+    """Split row-major cells, preserving identical alignment and transparent margins."""
+    if grid not in (1, 2, 4) or not 1 <= count <= grid * grid:
+        raise ValueError("无效的网格或图标数量")
+    output = []
+    try:
+        with Image.open(BytesIO(image_bytes)) as source:
+            w, h = source.size
+            if min(w, h) < grid * 16 or w * h > 16_777_216:
+                raise ValueError("生成图片尺寸不适合切分")
+            source.load()
+            for index in range(count):
+                y, x = divmod(index, grid)
+                tile = source.crop((x*w//grid, y*h//grid, (x+1)*w//grid, (y+1)*h//grid))
+                icon = _white_matte(tile)
+                if icon.getchannel("A").getextrema()[1] < 24:
+                    raise ValueError(f"第 {index+1} 格没有可用图标，请重新生成")
+                buf = BytesIO()
+                icon.save(buf, format="WEBP", lossless=True, method=4)
+                output.append(buf.getvalue())
+    except (OSError, Image.DecompressionBombError) as exc:
+        raise ValueError("生图服务未返回可解码的图片") from exc
+    return output
+
+
+async def save_gallery_image(user_id: int, data: bytes, *, title: str, category: str,
+                             extension: str = "webp", created_ids: set | None = None) -> dict:
+    """Save through the same cache, ownership and quota rules used by local uploads."""
+    from uuid import uuid4
+    from ..auth.request_context import current_user_id
+    from ..services.image.image_service import get_image_service
+    from ..services.image.models import ImageSourceType, ImageUploadRequest
+
+    if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+        raise ValueError("无法确定素材所属用户")
+    request = ImageUploadRequest(
+        filename=f"{uuid4().hex}.{extension}", content_type=f"image/{extension}",
+        file_size=len(data), title=title[:160], category=category, tags=[category],
+        source_type=ImageSourceType.AI_GENERATED, auto_resize=False, auto_optimize=False,
+    )
+    token = current_user_id.set(user_id)
+    try:
+        service = get_image_service()
+        # WebP bytes are already in the cache's final format. A repeated request
+        # may return the ID of an existing asset; do not overwrite or roll it back.
+        expected_id = None
+        if extension == "webp" and created_ids is not None:
+            cache = service.cache_manager
+            expected_id = cache._scoped_cache_key(user_id, cache._generate_content_hash(data))
+            existing = await service.get_image(expected_id)
+            if existing:
+                return {"image_id": expected_id, "url": f"/api/image/view/{expected_id}"}
+        result = await service.upload_image(request, data)
+    finally:
+        current_user_id.reset(token)
+    if not result.success or not result.image_info:
+        if result.error_code == "storage_quota_exceeded":
+            raise ValueError("素材库空间不足，请清理后重试")
+        raise ValueError("保存到本地图床失败，请稍后重试")
+    image_id = result.image_info.image_id
+    if created_ids is not None and image_id == expected_id:
+        created_ids.add(image_id)
+    return {"image_id": image_id, "url": f"/api/image/view/{image_id}"}
+
+
+async def generate_icon_sheet(user_id: int, items: list[dict], *, style_hint: str = "",
+                              grid: int | None = None) -> list[dict]:
+    """One provider request per sheet. All cells are validated before any gallery write."""
+    if not isinstance(items, list) or not 1 <= len(items) <= 16:
+        raise ValueError("一次可生成 1 至 16 个图标")
+    if not isinstance(style_hint, str) or len(style_hint) > 600:
+        raise ValueError("风格说明不能超过 600 字")
+    cells = []
+    keys = set()
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("图标参数格式错误")
+        key, prompt = item.get("key"), item.get("prompt") or item.get("description")
+        if not isinstance(key, str) or not key.strip() or len(key) > 80 or key.strip() in keys:
+            raise ValueError("请为每个图标指定不重复的名称，最多 80 字")
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 1200:
+            raise ValueError("请填写图标描述，每项最多 1200 字")
+        keys.add(key.strip())
+        cells.append((key.strip(), prompt.strip()))
+    if grid is None:
+        grid = 1 if len(cells) == 1 else 2 if len(cells) <= 4 else 4
+    if grid not in (1, 2, 4) or len(cells) > grid * grid:
+        raise ValueError("图标数量与网格不匹配")
+    config = await resolve_gpt_image_config(user_id)
+    if not config.is_configured or not config.is_gpt_image:
+        raise GPTImageClientError("GPT-Image 尚未配置，请联系管理员")
+    # Layout is the transport contract for grid cutting. User descriptions and
+    # style pass through unchanged. No slide-authoring prompts are involved.
+    layout = {
+        "canvas": "square, pure white #FFFFFF background, no borders or grid lines",
+        "grid": f"{grid}x{grid} equal cells, one centered isolated icon per cell, 12% clear margins",
+        "style": style_hint.strip(),
+        "order": "row-major, no labels, leave unused cells blank",
+        "cells": [{"row": n // grid + 1, "column": n % grid + 1, "subject": prompt}
+                  for n, (_, prompt) in enumerate(cells)],
+    }
+    raw, _ = await GPTImageClient(config).generate_slide_image(
+        prompt=json.dumps(layout, ensure_ascii=False), aspect_ratio="1:1", resolution="2K")
+    parts = await asyncio.to_thread(split_icon_sheet, raw, grid, len(cells))
+    saved = []
+    created_ids = set()
+    try:
+        for (key, _), data in zip(cells, parts):
+            asset = await save_gallery_image(user_id, data, title=key, category="icon-sheet",
+                                             created_ids=created_ids)
+            saved.append({"key": key, **asset})
+    except (Exception, asyncio.CancelledError):
+        # Only remove gallery IDs allocated by this request; never touch source images.
+        from ..auth.request_context import current_user_id
+        from ..services.image.image_service import get_image_service
+
+        token = current_user_id.set(user_id)
+        try:
+            for image_id in created_ids:
+                try:
+                    await get_image_service().delete_image(image_id)
+                except Exception:
+                    logger.warning("Could not remove an incomplete icon sheet entry")
+        finally:
+            current_user_id.reset(token)
+        raise
+    return saved

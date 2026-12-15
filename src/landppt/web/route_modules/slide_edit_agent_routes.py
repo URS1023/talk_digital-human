@@ -38,9 +38,11 @@ from .support import (
     consume_credits_for_operation,
     get_ppt_service_for_user,
 )
+from .image_routes import router as image_tools_router
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+router.include_router(image_tools_router)
 
 _STREAM_HEADERS = {
     "Cache-Control": "no-cache",
