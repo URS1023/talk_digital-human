@@ -66,9 +66,34 @@
             const renderHost = document.createElement('div');
             renderHost.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;pointer-events:none;z-index:-1;';
             document.body.appendChild(renderHost);
+            let brandLayer = null;
+            async function appendBrandLayer(root) {
+                if (!brandLayer) return;
+                const layer = root.ownerDocument.createElement('img');
+                layer.style.cssText = 'position:absolute!important;inset:0!important;width:100%!important;height:100%!important;max-width:none!important;pointer-events:none;z-index:2147483647;';
+                layer.alt = '品牌水印';
+                layer.src = brandLayer;
+                root.appendChild(layer);
+                await layer.decode();
+            }
 
             try {
                 throwIfClientExportCancelled(exportSignal);
+                const projectKey = encodeURIComponent(window.landpptEditorConfig.projectId);
+                const overlay = await fetch(`/api/distribution/overlay/landppt/${projectKey}.png`, {
+                    credentials: 'same-origin', cache: 'no-store', signal: exportSignal
+                });
+                if (!overlay.ok) throw new Error('无法读取作品水印，请稍后重试');
+                if (overlay.status !== 204) {
+                    const blob = await overlay.blob();
+                    if (blob.type !== 'image/png') throw new Error('水印加载失败，请重新登录后再试');
+                    brandLayer = await new Promise((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(reader.result);
+                        reader.onerror = () => reject(reader.error);
+                        reader.readAsDataURL(blob);
+                    });
+                }
                 // Load latest icon rules JSON before export (supports online hot-update).
                 updateExportUI(null, null, null, '加载图标导出规则...', 3, '准备中...');
                 await refreshIconExportRules(true);
@@ -199,6 +224,7 @@
                                 await waitForAnimationFrames(sourceDoc.defaultView || window, 1);
                                 throwIfClientExportCancelled(exportSignal);
                                 tagFormulaNodesForExport(sourceDoc.body || sourceDoc);
+                                await appendBrandLayer(sourceDoc.body);
                                 yield sourceDoc.body;
                                 continue;
                             }
@@ -219,6 +245,7 @@
 
                             // Convert oklch/oklab/lch/lab/color() to hex for dom-to-pptx compatibility
                             convertModernColors(container);
+                            await appendBrandLayer(container);
                             yield container;
                         } finally {
                             if (tempIframe && tempIframe.parentNode) {

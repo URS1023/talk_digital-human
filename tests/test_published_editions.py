@@ -28,6 +28,7 @@ def studio(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
     sessions = sessionmaker(bind=engine, expire_on_commit=False)
     monkeypatch.setattr(routes, "SessionLocal", sessions)
+    monkeypatch.setattr("landppt.distribution.delivery.SessionLocal", sessions)
     monkeypatch.setenv("LANDPPT_BANANA_SLIDES_DIR", str(tmp_path / "images"))
     with sessions.begin() as db:
         db.add(User(id=1, username="test-user", password_hash="disabled"))
@@ -130,3 +131,44 @@ def test_edits_and_new_videos_do_not_silently_change_a_live_link(studio, tmp_pat
     assert client.put(endpoint, json={"republish_ppt": True, "republish_video": True}).status_code == 200
     assert client.get(url).json()["slides"][0]["html"] == "修改后"
     assert client.get(stream).content == b"new"
+
+
+def test_saved_brand_applies_to_editable_downloads_and_video_inheritance(studio, monkeypatch):
+    import fitz
+    from pptx import Presentation
+    from landppt.distribution.delivery import watermark_pptx, watermark_pdf, watermark_video
+
+    client, sessions = studio
+    deck = Presentation()
+    page = deck.slides.add_slide(deck.slide_layouts[6])
+    page.shapes.add_textbox(100, 100, 50000, 50000).text = "可编辑"
+    page.notes_slide.notes_text_frame.text = "讲稿"
+    buf = io.BytesIO()
+    deck.save(buf)
+    plain = buf.getvalue()
+    who = (1, "landppt", "deck")
+    assert watermark_pptx(plain, *who) == plain
+    assert client.get("/api/distribution/overlay/landppt/deck.png").status_code == 204
+    assert client.put("/api/distribution/policy/landppt/deck", json={
+        "watermark_enabled": True, "watermark_text": "课程品牌",
+    }).status_code == 200
+    overlay = client.get("/api/distribution/overlay/landppt/deck.png")
+    assert overlay.status_code == 200 and overlay.content.startswith(b"\x89PNG")
+    marked = Presentation(io.BytesIO(watermark_pptx(plain, *who)))
+    assert marked.slides[0].shapes[0].text == "可编辑"
+    assert len(marked.slides[0].shapes) == 2
+    assert marked.slides[0].notes_slide.notes_text_frame.text == "讲稿"
+    with fitz.open() as doc:
+        doc.new_page().insert_text((50, 50), "Editable")
+        output = watermark_pdf(doc.tobytes(), *who)
+    with fitz.open(stream=output, filetype="pdf") as pdf:
+        assert "Editable" in pdf[0].get_text()
+        assert len(pdf[0].get_images()) == 1
+    monkeypatch.setattr("landppt.distribution.delivery.apply_watermark_to_mp4",
+                        lambda path, style: path.with_name(style.text + ".mp4"))
+    from pathlib import Path
+    path = Path("video.mp4")
+    assert watermark_video(path, 1, "video", "job-deck").name == "课程品牌.mp4"
+    assert watermark_video(path, 2, "video", "job-deck") == path
+    client.put("/api/distribution/policy/video/job-deck", json={"watermark_enabled": False})
+    assert watermark_video(path, 1, "video", "job-deck") == path

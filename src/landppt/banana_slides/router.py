@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
@@ -560,7 +561,10 @@ async def export_pptx(
     user: User = Depends(get_current_user_required),
 ):
     try:
+        from ..distribution.delivery import watermark_pptx
+
         filename, content = await banana_slides_service.export_project_pptx(user.id, project_id)
+        content = await asyncio.to_thread(watermark_pptx, content, user.id, "banana", project_id)
         encoded = quote(filename)
         return Response(
             content=content,
@@ -577,7 +581,10 @@ async def export_pdf(
     user: User = Depends(get_current_user_required),
 ):
     try:
+        from ..distribution.delivery import watermark_pdf
+
         filename, content = await banana_slides_service.export_project_pdf(user.id, project_id)
+        content = await asyncio.to_thread(watermark_pdf, content, user.id, "banana", project_id)
         encoded = quote(filename)
         return Response(
             content=content,

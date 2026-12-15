@@ -75,6 +75,11 @@ async def _stream_artifact_response(artifact, *, inline: bool = False, extra_hea
     }
     if extra_headers:
         headers.update(extra_headers)
+    from ...distribution.delivery import branded_artifact
+
+    marked = await branded_artifact(artifact, artifact_service, headers)
+    if marked is not None:
+        return marked
     return StreamingResponse(
         artifact_service.open_stream(artifact),
         media_type=artifact.content_type or "application/octet-stream",
@@ -242,6 +247,21 @@ async def export_project_pdf(
                 os.unlink(temp_pdf_path)
             except:
                 pass
+
+        from ...distribution.delivery import saved_style, _mark_pdf
+
+        def apply_brand():
+            style = saved_style(user.id, "landppt", project_id)
+            if style and style.enabled:
+                from pathlib import Path
+                path = Path(temp_pdf_path)
+                path.write_bytes(_mark_pdf(path.read_bytes(), style))
+
+        try:
+            await run_blocking_io(apply_brand)
+        except BaseException:
+            cleanup_temp_file()
+            raise
 
         return FileResponse(
             temp_pdf_path,

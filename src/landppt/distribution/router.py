@@ -21,6 +21,7 @@ from ..digital_human.models import DigitalHumanJob
 from ..web.route_modules.support import templates
 from .models import CoursewareSharePolicy, PublishedEdition, PublishedMedia, generate_share_token
 from . import editions
+from .delivery import saved_style, style_from_policy as _style_from_policy
 from .share_pages import (
     render_public_ppt_share_html,
     render_public_video_share_html,
@@ -53,16 +54,6 @@ class PolicyUpdateBody(BaseModel):
     rotate_video_token: bool = False
     pointer_enabled: Optional[bool] = None
     pointer_shape: Optional[Literal["hand", "arrow", "diamond", "pin", "dot", "crosshair"]] = None
-
-
-def _style_from_policy(policy: CoursewareSharePolicy) -> WatermarkStyle:
-    return WatermarkStyle(
-        enabled=bool(policy.watermark_enabled),
-        text=(policy.watermark_text or "云天智慧").strip() or "云天智慧",
-        opacity=max(0.02, min(0.35, float(policy.watermark_opacity or 0.09))),
-        spacing=max(65, min(200, int(policy.watermark_spacing or 100))),
-        size=max(14, min(42, int(policy.watermark_size or 24))),
-    )
 
 
 def _default_policy_dict(target_kind: str, target_id: str) -> Dict[str, Any]:
@@ -463,6 +454,17 @@ async def update_distribution_policy(
 
     data = await asyncio.to_thread(_save)
     return {"success": True, **data}
+
+
+@router.get("/api/distribution/overlay/{target_kind}/{target_id}.png")
+async def download_overlay(
+    target_kind: TargetKind, target_id: str, user: User = Depends(get_current_user_required),
+):
+    style = await asyncio.to_thread(saved_style, user.id, target_kind, target_id)
+    if not style or not style.enabled:
+        return Response(status_code=204, headers=NO_STORE)
+    png = await asyncio.to_thread(render_watermark_preview_png, style, 1920, 1080)
+    return Response(content=png, media_type="image/png", headers=NO_STORE)
 
 
 @router.get("/api/distribution/watermark-preview")

@@ -18,6 +18,7 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from typing import Tuple
+from uuid import uuid4
 
 from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -211,11 +212,13 @@ def apply_watermark_to_mp4(src_mp4: Path, style: WatermarkStyle, *, dst_mp4: Pat
 
     dst_mp4.parent.mkdir(parents=True, exist_ok=True)
     width, height = _probe_video_dimensions(src_mp4)
-    overlay_png = dst_mp4.with_suffix(".overlay.png")
-    render_watermark_layer(width, height, style).save(overlay_png, format="PNG")
-    tmp_mp4 = dst_mp4.with_suffix(".tmp.mp4")
+    # Each request owns its scratch files, including concurrent previews of the same asset.
+    nonce = uuid4().hex
+    overlay_png = dst_mp4.with_suffix(f".{nonce}.overlay.png")
+    tmp_mp4 = dst_mp4.with_suffix(f".{nonce}.tmp.mp4")
 
     try:
+        render_watermark_layer(width, height, style).save(overlay_png, format="PNG")
         subprocess.run(
             [
                 "ffmpeg",
@@ -249,7 +252,8 @@ def apply_watermark_to_mp4(src_mp4: Path, style: WatermarkStyle, *, dst_mp4: Pat
             capture_output=True,
             timeout=180,
         )
-        tmp_mp4.replace(dst_mp4)
+        if not dst_mp4.is_file() or dst_mp4.stat().st_size <= 1024:
+            tmp_mp4.replace(dst_mp4)
     finally:
         overlay_png.unlink(missing_ok=True)
         if tmp_mp4.exists():
