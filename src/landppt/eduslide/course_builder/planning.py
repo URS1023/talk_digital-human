@@ -168,6 +168,9 @@ def normalize_slide(
         layout = "summary"
     elif image:
         layout = "visual"
+    elif layout == "visual":
+        # The model can request an illustration without a matching source figure.
+        layout = "concept"
     elif not layout:
         layout = (
             "compare"
@@ -271,7 +274,7 @@ def fallback_lesson(title: str, source: str) -> Lesson:
 
     slides: list[Slide] = []
     used_images: set[str] = set()
-    layout_cycle = ["cover", "visual", "concept", "example", "steps", "compare", "focus"]
+    layout_cycle = ["cover", "concept", "concept", "example", "steps", "compare", "focus"]
     for index, block in enumerate(selected):
         image_match = re.search(r"\[教材图片:\s*([^\]\s]+)", block)
         caption_match = re.search(r"图注:\s*([^\r\n]+)", block)

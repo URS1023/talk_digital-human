@@ -72,6 +72,8 @@ def build_portable_ppt(lesson,pptx_path,source_root,slides_dir,template='academi
   if index==0:layout='cover'
   elif item.image:layout='visual'
   elif index==len(lesson.slides)-1:layout='summary'
+  # Plans already saved before normalization may still contain a visual without an image.
+  elif layout=='visual':layout='concept'
   c=Canvas(presentation,template,t['cover'] if layout=='cover' else t['bg'])
   ink='FFFFFF' if layout=='cover' and template=='academic' else t['ink']
   muted='BCD0E5' if layout=='cover' and template=='academic' else t['muted']
