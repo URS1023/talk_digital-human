@@ -48,13 +48,17 @@ def test_full_library_and_atomic_organization(tmp_path, monkeypatch):
         api = "/api/workspace/assets"
         first = c.get(api).json()
         assert first["total"] == 82
-        assert first["counts"] == dict(vector=1, banana=27, videos=27, textbooks=27, all=82, favorites=0)
+        assert first["counts"] == dict(vector=1, banana=27, videos=27, textbooks=27, imports=0, lessons=0, all=82, favorites=0)
+        assert c.get("/api/workspace/collections").json() == {"success": True, "counts": first["counts"]}
+        assert overview_data["banana_decks"][0]["href"].startswith("/courseware/artwork/")
+        assert overview_data["video_jobs"][0]["href"].startswith("/video-studio?job=")
         last = c.get(api, params={"tab": "banana", "page": 3}).json()
         assert [item["id"] for item in last["items"]] == ["img2", "img1", "img0"]
+        assert last["items"][-1]["href"] == "/courseware/artwork/img0"
         assert last["items"][-1]["cover_url"].endswith("/img0/cover.png")
         assert c.get(api, params={"search": "#00"}).json()["total"] == 3
         assert c.get(api, params={"search": "图像理论"}).json()["total"] == 1
-        assert c.get(api, params={"status": "in_progress"}).json()["items"][0]["href"].endswith("&job=vid0")
+        assert c.get(api, params={"status": "in_progress"}).json()["items"][0]["href"] == "/video-studio?job=vid0"
         keys = [{"kind": "banana", "id": "img0"}, {"kind": "landppt", "id": "vector"},
                 {"kind": "video", "id": "vid0"}, {"kind": "textbook", "id": "0" * 32}]
         assert c.patch(api, json={"items": keys + [{"kind": "banana", "id": "alien"}], "folder": "未授权"}).status_code == 404
@@ -73,11 +77,29 @@ def test_full_library_and_atomic_organization(tmp_path, monkeypatch):
         assert c.get(api, params={"tab": "favorites", "page": 55}).json()["page"] == 1
         assert c.patch(api, json={"items": [keys[0]], "folder": "资料"}).status_code == 200
         with sessions.begin() as db:
-            db.add(Project(user_id=1, project_id="master", title="精修课件", topic="演示", scenario="教育",
+            db.add(Project(user_id=1, project_id="master", title="图像课件", topic="演示", scenario="教育", status="completed",
                            project_metadata={"source_kind": "banana", "source_id": "img0"}))
             db.flush()
             assets.inherit_image_placement(db, 1, "img0", "master")
         canonical = c.get(api, params={"tab": "banana", "folder": "资料"}).json()["items"]
         assert len(canonical) == 1 and canonical[0]["id"] == "master" and canonical[0]["is_favorite"]
         assert c.get(api).json()["total"] == 82
+        assert canonical[0]["href"] == "/projects/master/edit"
+        summary = c.get("/api/workspace/overview?live=false").json()
+        assert summary["counts"]["image_decks"] == 27
+        assert summary["counts"]["vector_decks"] == 1
+        assert summary["banana_decks"][0]["href"] == "/projects/master/edit"
+        with sessions.begin() as db:
+            for key in ("pptx", "textbook"):
+                db.add(Project(user_id=1, project_id=key, title=f"课件 {key}", topic="课程", scenario="教育",
+                               status="completed", project_metadata={"source_kind": key, "source_id": f"src-{key}"}))
+        for tab, expected in [("vector", "vector"), ("imports", "pptx"), ("lessons", "textbook")]:
+            result = c.get(api, params={"tab": tab}).json()
+            assert result["total"] == 1 and result["items"][0]["id"] == expected
+        counts = c.get("/api/workspace/collections").json()["counts"]
+        assert counts["imports"] == counts["lessons"] == 1
+        assert counts["all"] == sum(counts[k] for k in assets.COLLECTIONS)
+        user.id = 2
+        counts = c.get("/api/workspace/collections").json()["counts"]
+        assert counts["all"] == counts["banana"] == 1 and counts["imports"] == 0
     engine.dispose()

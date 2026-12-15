@@ -7,17 +7,13 @@ import logging
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, Response
-from sqlalchemy import func, select
-from sqlalchemy.orm import selectinload
 
-from .assets import router as assets_router, scan_books
+from .assets import _add_covers, _summaries, router as assets_router
 from .availability import router as availability_router
 from ..auth.middleware import get_current_user_required
-from ..banana_slides.models import BananaProject
 from ..database.database import SessionLocal
-from ..database.models import Project, User
+from ..database.models import User
 from ..digital_human.client import get_avatar_service_url
-from ..digital_human.models import DigitalHumanJob
 from ..digital_human.service import digital_human_service
 from ..eduslide.mineru_http import get_mineru_web_url
 from ..web.route_modules.support import _apply_no_store_headers
@@ -32,74 +28,20 @@ router.include_router(availability_router)
 
 def _collect_overview(user_id: int, include_live_studio: bool = True) -> Dict[str, Any]:
     with SessionLocal() as db:
-        vector_count = (
-            db.execute(select(func.count()).select_from(Project).where(Project.user_id == user_id)).scalar()
-            or 0
-        )
-
-        banana_rows = (
-            db.execute(
-                select(BananaProject)
-                .options(selectinload(BananaProject.pages))
-                .where(BananaProject.user_id == user_id)
-                .order_by(BananaProject.updated_at.desc())
-                .limit(24)
-            )
-            .scalars()
-            .all()
-        )
-        banana_total = (
-            db.execute(
-                select(func.count()).select_from(BananaProject).where(BananaProject.user_id == user_id)
-            ).scalar()
-            or 0
-        )
-        banana_decks = []
-        for bp in banana_rows:
-            pages = bp.pages or []
-            cover = next((pg.image_url(bp.id) for pg in pages if pg.current_image_path), None)
-            ready_pages = sum(1 for pg in pages if pg.current_image_path)
-            banana_decks.append(
-                {
-                    "id": bp.id,
-                    "title": bp.title or "未命名 2K 图像课件",
-                    "status": bp.status,
-                    "page_count": len(pages),
-                    "ready_pages": ready_pages,
-                    "cover_url": cover,
-                    "updated_at": bp.updated_at,
-                    "href": f"/banana-slides?project={bp.id}",
-                }
-            )
-
-        dh_jobs_rows = (
-            db.execute(
-                select(DigitalHumanJob)
-                .where(DigitalHumanJob.user_id == user_id)
-                .order_by(DigitalHumanJob.created_at.desc())
-                .limit(24)
-            )
-            .scalars()
-            .all()
-        )
-        video_total = (
-            db.execute(
-                select(func.count()).select_from(DigitalHumanJob).where(DigitalHumanJob.user_id == user_id)
-            ).scalar()
-            or 0
-        )
-        video_jobs = [
-            {"id": j.id, "title": j.title, "status": j.status, "finished": j.finished_count,
-             "total": j.total_count, "created_at": j.created_at, "updated_at": j.updated_at,
-             "source_type": j.source_type, "source_project_id": j.source_project_id,
-             "href": f"/digital-human?tab=video&job={j.id}",
-             "video_url": f"/api/digital-human/jobs/{j.id}/video" if j.status == "completed" and j.output_path else None}
-            for j in dh_jobs_rows
-        ]
-        active_jobs = db.scalar(select(func.count()).select_from(DigitalHumanJob).where(
-            DigitalHumanJob.user_id == user_id, DigitalHumanJob.status.in_(("queued", "running"))))
-
-    textbook_books = scan_books(user_id)
+        # Keep the legacy summary aligned with the catalogue and avoid fetching
+        # prompts, slide bodies and media options just to render recent items.
+        rows = _summaries(db, user_id)
+        images = [r for r in rows if r["category"] == "banana"]
+        vector_count = sum(r["kind"] == "landppt" and r["category"] != "banana" for r in rows)
+        banana_total = len(images)
+        banana_decks = sorted(images, key=lambda r: r["updated_at"], reverse=True)[:24]
+        _add_covers(db, banana_decks)
+        jobs = [r for r in rows if r["kind"] == "video"]
+        video_total = len(jobs)
+        active_jobs = sum(r["status"] == "in_progress" for r in jobs)
+        video_jobs = [dict(r, status=r["job_status"])
+                      for r in sorted(jobs, key=lambda r: r["created_at"], reverse=True)[:24]]
+        textbook_books = [r for r in rows if r["kind"] == "textbook"]
 
     dh_online = False
     dh_models_count = 0

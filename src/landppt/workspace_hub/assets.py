@@ -10,19 +10,21 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import Boolean, ForeignKey, String, select
+from sqlalchemy import Boolean, ForeignKey, String, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..auth.middleware import get_current_user_required
 from ..banana_slides.models import BananaPage, BananaProject
 from ..database.database import SessionLocal
-from ..database.models import Base, Project, ProjectLibraryPreference, TodoBoard, User
+from ..database.models import Base, Project, ProjectLibraryPreference, SlideData, TodoBoard, User
 from ..digital_human.models import DigitalHumanJob
 from ..web.route_modules.support import _apply_no_store_headers
 
 router = APIRouter()
 Kind = Literal["landppt", "banana", "textbook", "video"]
-TABS = {"vector": "landppt", "banana": "banana", "textbooks": "textbook", "videos": "video"}
+COLLECTIONS = {"vector": "landppt", "banana": "banana", "imports": "pptx",
+               "lessons": "lesson", "textbooks": "textbook", "videos": "video"}
+DECK_SOURCES = {"banana": "banana", "pptx": "pptx", "textbook": "lesson"}
 
 
 class WorkspacePlacement(Base):
@@ -100,10 +102,11 @@ def _summaries(db, user_id: int) -> list[dict]:
         path = f"/projects/{quote(p.project_id, safe='')}"
         if p.source_kind == "banana":
             image_sources.add(p.source_id)
+        target = {"completed": "/edit", "in_progress": "/todo"}.get(p.status, "")
         rows.append(dict(kind="landppt", id=p.project_id, title=p.title, topic=p.topic, scenario=p.scenario,
                          source_kind=p.source_kind, source_id=p.source_id,
                          status=p.status, updated_at=p.updated_at, progress=p.overall_progress,
-                         href=path, cover_url=f"/api{path}/cover" if p.status != "draft" else None,
+                         href=path + target, cover_url=f"/api{path}/cover" if p.status != "draft" else None,
                          is_favorite=bool(p.is_favorite), is_pinned=bool(p.is_pinned)))
     for p in db.execute(select(BananaProject.id, BananaProject.title, BananaProject.updated_at,
                                BananaProject.status).where(BananaProject.user_id == user_id)):
@@ -111,22 +114,22 @@ def _summaries(db, user_id: int) -> list[dict]:
             continue
         status = {"COMPLETED": "completed", "FAILED": "failed", "DRAFT": "draft"}.get(p.status, "in_progress")
         rows.append(dict(kind="banana", id=p.id, title=p.title, updated_at=p.updated_at,
-                         status=status, href=f"/banana-slides?project={p.id}"))
+                         status=status, href=f"/courseware/artwork/{quote(p.id, safe='')}"))
     for book in scan_books(user_id):
         rows.append(dict(kind="textbook", **book))
     job = DigitalHumanJob
-    for j in db.execute(select(job.id, job.title, job.updated_at, job.status, job.total_count, job.finished_count,
+    for j in db.execute(select(job.id, job.title, job.created_at, job.updated_at, job.status, job.total_count, job.finished_count,
                                job.output_path.is_not(None).label("has_video"), job.source_type,
                                job.source_project_id).where(job.user_id == user_id)):
-        rows.append(dict(kind="video", id=j.id, title=j.title, updated_at=j.updated_at,
+        rows.append(dict(kind="video", id=j.id, title=j.title, created_at=j.created_at, updated_at=j.updated_at, job_status=j.status,
                          status="in_progress" if j.status in ("queued", "running") else j.status,
                          source_type=j.source_type, source_project_id=j.source_project_id,
-                         total=j.total_count, finished=j.finished_count, href=f"/digital-human?tab=video&job={j.id}",
+                         total=j.total_count, finished=j.finished_count, href=f"/video-studio?job={quote(j.id, safe='')}",
                          video_url=f"/api/digital-human/jobs/{j.id}/video" if j.status == "completed" and j.has_video else None))
     placements = {(r.kind, r.asset_id): r for r in db.scalars(
         select(WorkspacePlacement).where(WorkspacePlacement.user_id == user_id))}
     for row in rows:
-        row["category"] = "banana" if row.get("source_kind") == "banana" else row["kind"]
+        row["category"] = DECK_SOURCES.get(row.get("source_kind"), row["kind"])
         saved = placements.get((row["kind"], row["id"]))
         row["folder"] = saved.folder if saved else ""
         if row["kind"] != "landppt":
@@ -135,6 +138,12 @@ def _summaries(db, user_id: int) -> list[dict]:
 
 
 def _add_covers(db, page: list[dict]) -> None:
+    masters = {r["id"]: r for r in page if r["kind"] == "landppt" and r.get("source_kind") == "banana"}
+    if masters:
+        counts = dict(db.execute(select(SlideData.project_id, func.count()).where(
+            SlideData.project_id.in_(masters)).group_by(SlideData.project_id)).all())
+        for project_id, row in masters.items():
+            row.update(page_count=counts.get(project_id, 0), ready_pages=counts.get(project_id, 0))
     images = {r["id"]: r for r in page if r["kind"] == "banana"}
     if not images:
         return
@@ -150,10 +159,24 @@ def _add_covers(db, page: list[dict]) -> None:
                 row["cover_url"] = f"/api/banana-slides/files/{project_id}/{image}"
 
 
+def _collection_counts(rows: list[dict]) -> dict[str, int]:
+    counts = {key: sum(r["category"] == kind for r in rows) for key, kind in COLLECTIONS.items()}
+    counts.update(all=len(rows), favorites=sum(r["is_favorite"] for r in rows))
+    return counts
+
+
+@router.get("/api/workspace/collections")
+def collection_counts(response: Response, user: User = Depends(get_current_user_required)):
+    """The library landing page only needs counts. No covers, titles or job payloads."""
+    _apply_no_store_headers(response)
+    with SessionLocal() as db:
+        return {"success": True, "counts": _collection_counts(_summaries(db, user.id))}
+
+
 @router.get("/api/workspace/assets")
 def list_assets(
     response: Response,
-    tab: Literal["all", "favorites", "vector", "banana", "textbooks", "videos"] = "all",
+    tab: Literal["all", "favorites", "vector", "banana", "imports", "lessons", "textbooks", "videos"] = "all",
     search: str = Query("", max_length=255), status: str = Query("", max_length=50),
     folder: str = Query("", max_length=80), sort: Literal["pinned", "updated"] = "pinned",
     page: int = Query(1, ge=1), page_size: int = Query(12, ge=1, le=100),
@@ -166,13 +189,12 @@ def list_assets(
         term = search.strip().casefold()
         rows = [r for r in rows if (not folder or r["folder"] == folder) and (not status or r["status"] == status)
                 and (not term or any(term in str(r.get(k) or "").casefold() for k in ("title", "topic", "id", "source_id")))]
-        counts = {key: sum(r["category"] == kind for r in rows) for key, kind in TABS.items()}
+        counts = _collection_counts(rows)
         statuses = {key: sum(r["status"] == key for r in rows) for key in ("completed", "in_progress", "draft")}
-        counts.update(all=len(rows), favorites=sum(r["is_favorite"] for r in rows))
         if tab == "favorites":
             rows = [r for r in rows if r["is_favorite"]]
         elif tab != "all":
-            rows = [r for r in rows if r["category"] == TABS[tab]]
+            rows = [r for r in rows if r["category"] == COLLECTIONS[tab]]
         rows.sort(key=lambda r: (sort == "pinned" and r["is_pinned"], r["updated_at"], r["kind"], r["id"]), reverse=True)
         page = min(page, max(1, (len(rows) + page_size - 1) // page_size))
         items = rows[(page - 1) * page_size:page * page_size]
