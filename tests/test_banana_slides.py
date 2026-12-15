@@ -325,8 +325,10 @@ def test_banana_slides_http_routes_and_auth(tmp_path: Path, monkeypatch):
             assert status_resp.status_code == 200
             status_json = status_resp.json()
             assert status_json["success"] is True
-            assert len(status_json["presets"]) == 9
-            assert "editorial" in {preset["id"] for preset in status_json["presets"]}
+            assert len(status_json["presets"]) == 13
+            assert {"editorial", "commercial-brochure", "real-photography", "premium-infographic",
+                    "teaching-illustration"} <= {preset["id"] for preset in status_json["presets"]}
+            assert "3:4" in status_json["supported_aspect_ratios"]
 
             create_resp = client.post(
                 "/api/banana-slides/projects",

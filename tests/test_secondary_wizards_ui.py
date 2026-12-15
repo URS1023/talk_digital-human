@@ -92,8 +92,8 @@ def test_secondary_creation_wizards_render_image5_cards_and_3d_icons(ui_page, wi
     }))
     load("pages/project/scenarios.html", path="/create/image2k", creation_mode="image2k")
     expect(page.locator(".ac-config-card")).to_be_visible()
-    concise = page.get_by_role("radio", name="简洁视觉", exact=False)
+    concise = page.get_by_role("radio", name="视觉精简", exact=False)
     concise.click()
-    expect(concise).to_have_attribute("aria-checked", "true")
+    expect(concise).to_be_checked()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     assert not errors

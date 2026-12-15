@@ -16,6 +16,7 @@ type Props = {
 export default function ArtworkSettings({ project, onChange, busy, linked, onOutline, onDelete, onContinue }: Props) {
   const { message } = App.useApp();
   const [presets, setPresets] = useState<BananaStylePreset[]>([]);
+  const [ratios, setRatios] = useState(['16:9', '4:3', '9:16', '3:4', '1:1']);
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -39,7 +40,9 @@ export default function ArtworkSettings({ project, onChange, busy, linked, onOut
     setError('');
     void bananaApi.getStatus().then(result => {
       if (!result.presets?.length) throw new Error('暂时没有可用的视觉风格');
-      if (active) setPresets(result.presets);
+      if (!active) return;
+      setPresets(result.presets);
+      if (result.supported_aspect_ratios?.length) setRatios(result.supported_aspect_ratios);
     }).catch(reason => { if (active) setError(reason.message || '风格加载失败'); });
     return () => { active = false; };
   }, [retry]);
@@ -90,13 +93,13 @@ export default function ArtworkSettings({ project, onChange, busy, linked, onOut
       <Space wrap size={12}>
         <Select aria-label="画面比例" value={draft.aspect_ratio} style={{ width: 106 }}
           onChange={aspect_ratio => setDraft({ ...draft, aspect_ratio })}
-          options={['16:9', '4:3', '9:16', '1:1'].map(value => ({ value }))} />
+          options={ratios.map(value => ({ value }))} />
         <Select aria-label="清晰度" value={draft.resolution} style={{ width: 106 }}
           onChange={resolution => setDraft({ ...draft, resolution })}
           options={['1K', '2K', '4K'].map(value => ({ value }))} />
         <Select aria-label="文字密度" value={draft.detail_level} style={{ width: 120 }}
           onChange={detail_level => setDraft({ ...draft, detail_level })}
-          options={[{ label: '精简', value: 'concise' }, { label: '均衡', value: 'default' }, { label: '详细', value: 'detailed' }]} />
+          options={[{ label: '视觉精简', value: 'concise' }, { label: '适中', value: 'default' }, { label: '内容充实', value: 'detailed' }]} />
       </Space>
       <Input.TextArea aria-label="全局要求" placeholder="对所有页面生效的额外要求" rows={2}
         value={draft.extra_requirements} onChange={e => setDraft({ ...draft, extra_requirements: e.target.value })} />

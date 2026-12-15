@@ -136,6 +136,29 @@ BUILTIN_STYLE_PRESETS.append({
               "赤陶色页码和细线。使用一张切题的高质量主图，配以简短图注，正文克制易读。",
 })
 
+BUILTIN_STYLE_PRESETS.extend([
+    {
+        "id": "commercial-brochure", "name": "商业宣传手册", "tagline": "品牌主视觉与精炼卖点",
+        "color": "#173258", "accent": "#EB6136", "bg_preview": "linear-gradient(125deg,#ECF2FC,#FFA887)",
+        "prompt": "商业画册风格，品牌主视觉和清晰的卖点分栏，深蓝标题、暖橙点缀，统一的编辑网格与留白。",
+    },
+    {
+        "id": "real-photography", "name": "真人写实摄影", "tagline": "自然光与真实场景",
+        "color": "#345B59", "accent": "#BD773A", "bg_preview": "linear-gradient(125deg,#DBE9E1,#EEC5A2)",
+        "prompt": "纪实人像摄影风格，真实环境、自然光影和人物互动，主体清晰，文字安排在干净的负空间。",
+    },
+    {
+        "id": "premium-infographic", "name": "高级信息图", "tagline": "比较数据与梳理流程",
+        "color": "#183A67", "accent": "#008B91", "bg_preview": "linear-gradient(125deg,#DEEBFE,#8FDFDA)",
+        "prompt": "信息图风格，统一线宽的图标与清晰的图表标注，蓝绿分层，突出内容中已有的数字、关系和流程。",
+    },
+    {
+        "id": "teaching-illustration", "name": "教学插画", "tagline": "用插图解释知识点",
+        "color": "#51347B", "accent": "#E38720", "bg_preview": "linear-gradient(125deg,#E9E0FF,#FFE2A0)",
+        "prompt": "教学插画风格，圆润轮廓与柔和明快的配色，用具体的场景、分步图示和简洁标注解释每个知识点。",
+    },
+])
+
 _PRESETS_BY_ID: Dict[str, Dict[str, Any]] = {p["id"]: p for p in BUILTIN_STYLE_PRESETS}
 
 

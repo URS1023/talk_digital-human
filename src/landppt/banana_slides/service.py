@@ -23,7 +23,7 @@ from ..ai.base import AIMessage, MessageRole
 from ..database.database import AsyncSessionLocal
 from ..services.db_config_service import get_db_config_service, get_user_ai_provider
 from ..services.runtime.ai_execution import ai_conversation_context, new_ai_conversation_id
-from .exporter import build_pdf_bytes, build_pptx_bytes
+from .exporter import ASPECT_RATIO_INCHES, build_pdf_bytes, build_pptx_bytes
 from .gpt_image_client import (
     GPTImageClient,
     GPTImageClientError,
@@ -42,6 +42,10 @@ from .prompts import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Register the portrait poster in the exporter's shared format table. The wizard,
+# saved projects and exported slide dimensions must use the same set of ratios.
+ASPECT_RATIO_INCHES.setdefault("3:4", (7.5, 10.0))
 
 
 def _storage_root() -> Path:
@@ -225,7 +229,7 @@ class BananaSlidesService:
                 "model": llm_model,
             },
             "presets": BUILTIN_STYLE_PRESETS,
-            "supported_aspect_ratios": ["16:9", "4:3", "9:16", "1:1"],
+            "supported_aspect_ratios": list(ASPECT_RATIO_INCHES),
             "supported_resolutions": ["1K", "2K", "4K"],
         }
 
@@ -260,7 +264,7 @@ class BananaSlidesService:
             title = first_line[:40]
 
         aspect_ratio = str(payload.get("aspect_ratio") or "16:9").strip()
-        if aspect_ratio not in {"16:9", "4:3", "9:16", "1:1"}:
+        if aspect_ratio not in ASPECT_RATIO_INCHES:
             aspect_ratio = "16:9"
         resolution = str(payload.get("resolution") or "2K").strip().upper()
         if resolution not in {"1K", "2K", "4K"}:
@@ -334,8 +338,8 @@ class BananaSlidesService:
                         if val not in {"1K", "2K", "4K"}:
                             continue
                     elif key == "aspect_ratio":
-                        val = str(val)
-                        if val not in {"16:9", "4:3", "9:16", "1:1"}:
+                        val = str(val).strip()
+                        if val not in ASPECT_RATIO_INCHES:
                             continue
                     setattr(project, key, val)
             project.updated_at = time.time()
