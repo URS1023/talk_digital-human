@@ -36,7 +36,7 @@ export default function PageTools({ pid, slide, tool, onClose }: {
       setFailed(false); setLoaded(false); setAttempt(n => n + 1);
     }}>重试</Button>} />}
     <iframe key={attempt} title={title} ref={frame} src={src}
-      style={{ width: '100%', height: exporting ? 'min(65dvh, 580px)' : '84dvh', border: 0, display: failed ? 'none' : 'block' }}
+      className={exporting ? 'cw-export-frame' : undefined} hidden={failed}
       onLoad={() => {
         const doc = frame.current?.contentDocument;
         if (!doc?.body.classList.contains('landppt-editor')) {

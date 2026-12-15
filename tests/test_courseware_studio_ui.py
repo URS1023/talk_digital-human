@@ -56,7 +56,7 @@ def test_mixed_studio_preserves_page_identity_and_layout(ui_page, width, height)
     assert "slide=first" in page.url
     assert not errors
 
-@pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
+@pytest.mark.parametrize("width,height", [(1440, 900), (1280, 720), (390, 844), (844, 390)])
 def test_embedded_design_and_export_keep_the_selected_page(ui_page, width, height):
     from urllib.parse import parse_qs
     from test_app_ui import ROOT, template_environment
@@ -125,6 +125,9 @@ def test_embedded_design_and_export_keep_the_selected_page(ui_page, width, heigh
             expect(frame.get_by_role("button", name="保存", exact=True)).not_to_be_visible()
         assert tools[-1] == {"slide": ["second"], "tool": [tool]}
         assert frame.locator("html").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+        assert dialog.locator(".ant-modal-body").evaluate("node => node.scrollHeight <= node.clientHeight + 1")
+        frame_box = dialog.locator("iframe").bounding_box()
+        assert frame_box["y"] > 0 and frame_box["y"] + frame_box["height"] <= height + 1
         dialog.locator(".ant-modal-close").click()
         expect(dialog).to_have_count(0)
         expect(script).to_have_value("应用")

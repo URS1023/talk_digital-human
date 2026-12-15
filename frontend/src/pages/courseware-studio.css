@@ -89,3 +89,17 @@
 .cw-source-compare { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
 .cw-source-compare img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; }
 @media (max-width: 630px) { .cw-source-compare { grid-template-columns: 1fr; } }
+
+/* The tools handle their own scroll areas. Keep the frame entirely in view. */
+.cw-native-dialog.ant-modal { padding-bottom:0; top:0; }
+.cw-native-dialog .ant-modal-container { padding:16px; }
+.cw-native-dialog .ant-modal-body { max-height:none; overflow:hidden; position:relative; }
+.cw-native-dialog .ant-modal-body > .ant-spin { position:absolute; inset:35% 0 auto; }
+.cw-native-dialog iframe { display:block; width:100%; height:calc(100dvh - 92px); border:0; }
+.cw-native-dialog iframe[hidden] { display:none; }
+.cw-native-dialog iframe.cw-export-frame { height:min(65dvh, 580px); }
+@media (max-width:600px), (max-height:500px) {
+  .cw-native-dialog .ant-modal-container { padding:12px 8px; }
+  .cw-native-dialog .ant-modal-header { padding-inline-start:8px; }
+  .cw-native-dialog iframe { height:calc(100dvh - 80px); }
+}
