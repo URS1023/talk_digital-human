@@ -4,7 +4,6 @@ import {
   ArrowLeftOutlined,
   BellOutlined,
   DownOutlined,
-  HeartOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuOutlined,
@@ -101,7 +100,6 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
   const [accountOpen, setAccountOpen] = useState(false);
   const { modal, message } = App.useApp();
   const [notice, setNotice] = useState<ApiData>();
-  const [sponsorsEnabled, setSponsorsEnabled] = useState(false);
   const [notifications, setNotifications] = useState<ApiData>({});
   const [notificationOpen, setNotificationOpen] = useState(false);
   const center = useRef<any>(null);
@@ -124,7 +122,6 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
         const settings = await response.json();
         if (!disposed && !controller.signal.aborted) {
           setNotice(settings.site_notice);
-          setSponsorsEnabled(settings.sponsor_page_enabled === true);
         }
       } catch { /* Retain last known settings. */ }
     }
@@ -260,9 +257,8 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
   );
   const account = data.user ? [
     { key: 'profile', label: profileLink('/auth/profile', '个人资料'), icon: <UserOutlined aria-hidden /> },
-    { key: 'preferences', label: profileLink('/ai-config', data.user.is_admin ? '系统配置' : '个人设置'), icon: <SettingOutlined aria-hidden /> },
+    ...(data.user.is_admin ? [{ key: 'preferences', label: profileLink('/ai-config', '系统配置'), icon: <SettingOutlined aria-hidden /> }] : []),
     ...(data.user.is_admin ? [{ key: 'models', label: profileLink('/admin/model-center', '模型中心') }] : []),
-    ...(sponsorsEnabled || data.user.is_admin ? [{ key: 'sponsors', label: profileLink('/sponsors', sponsorsEnabled ? '赞助感谢' : '赞助预览') }] : []),
     ...(data.creditsEnabled ? [{ key: 'credits', label: profileLink('/credits', '我的积分') }] : []),
     ...(data.user.is_admin ? [{ key: 'admin', label: profileLink('/admin', '管理后台'), icon: <SettingOutlined aria-hidden /> }] : []),
     { key: 'logout', label: '退出登录', icon: <LogoutOutlined aria-hidden />, onClick: logout },
@@ -327,12 +323,6 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
               <a href="/ai-config" aria-label="系统配置" aria-current={location.pathname === '/ai-config' ? 'page' : undefined}>
                 <YunzhiIcon src={YUNZHI_ICONS.navSettings} size={20} />
                 <span className="app-nav-label">系统配置</span>
-              </a>
-            )}
-            {(sponsorsEnabled || data.user?.is_admin) && (
-              <a id="navSponsorLink" href="/sponsors">
-                <HeartOutlined aria-hidden />
-                <span className="app-nav-label">{sponsorsEnabled ? '赞助感谢' : '赞助预览'}</span>
               </a>
             )}
           </div>
@@ -453,10 +443,7 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
             {navigation}
             <nav aria-label="辅助导航" className="app-nav account-nav">
               <a href="/home">产品首页</a>
-              {data.user && <a href="/ai-config">{data.user.is_admin ? '系统配置' : '个人设置'}</a>}
-              {(sponsorsEnabled || data.user?.is_admin) && (
-                <a id="mobileSponsorLink" href="/sponsors">{sponsorsEnabled ? '赞助感谢' : '赞助预览'}</a>
-              )}
+              {data.user?.is_admin && <a href="/ai-config">系统配置</a>}
             </nav>
             <nav aria-label="账户导航" className="app-nav account-nav">
               {data.user ? (
@@ -488,12 +475,6 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
             <span>云智课件 · v{version}</span>
             <a href="/home">产品首页</a>
             <a href="/dashboard">进入创作空间</a>
-            {(sponsorsEnabled || data.user?.is_admin) && (
-              <a id="footerSponsorLink" className="app-footer-sponsor" href="/sponsors">
-                <HeartOutlined aria-hidden />
-                {sponsorsEnabled ? '赞助感谢' : '赞助预览'}
-              </a>
-            )}
           </footer>
         )}
       </div>

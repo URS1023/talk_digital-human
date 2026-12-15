@@ -96,28 +96,81 @@ export default function DistributionPage(_props: { data: ApiData }) {
       item ? <Suspense fallback={<Spin />}><PublishPanel key={keyOf(item)} {...{ item, targets, busy, setBusy, setDirty, update, choose }} /></Suspense> :
       <>
         {missing && <Alert type="warning" showIcon title="指定的作品不存在或不可访问，请重新选择。" />}
-        {!targets.length ? <Card><Empty description="还没有课件或讲解视频"><Button href="/dashboard">返回创作空间</Button></Empty></Card> :
-          <Card size="small" title={'作品 · ' + filtered.length} extra={
-            <Select aria-label="作品类型" style={{ width: 142 }} value={filter} onChange={setFilter}
-              options={[{ value: 'all', label: '全部类型' }, { value: 'live', label: '正在分享' },
-                ...Object.entries(targetKinds).map(([value, label]) => ({ value, label }))]} />
-          }>
-            <Input aria-label="搜索作品" placeholder="搜索作品名称" value={search} allowClear onChange={e => setSearch(e.target.value)} />
-            {!filtered.length && <Empty description="没有匹配的作品">
-              <Button onClick={() => { setSearch(''); setFilter('all'); }}>清除筛选</Button>
-            </Empty>}
-            <div className="dist-target-list">
-              {filtered.map(t => <button key={keyOf(t)} type="button" className="dist-target-item" onClick={() => choose(t)}>
-                <span className="dist-target-title" title={t.title}>{t.title}</span>
-                <span className="dist-target-meta">{targetSubtitle(t)} · {dateOf(t.updated_at)}</span>
-                {isLive(t) && <Space size={4} wrap>
-                  {t.policy.share_ppt_enabled && <Tag color="green">互动讲解</Tag>}
-                  {t.policy.share_video_enabled && <Tag color="blue">视频</Tag>}
-                  {t.legacy_share_enabled && <Tag color="orange">旧链接</Tag>}
-                </Space>}
-              </button>)}
+        {!targets.length ? (
+          <Card className="ac-section-card">
+            <Empty className="ac-lib-empty" image={YUNZHI_BG.emptyStudio} description="还没有课件或讲解视频">
+              <Button type="primary" size="large" href="/dashboard">返回创作空间</Button>
+            </Empty>
+          </Card>
+        ) : (
+          <Card
+            className="ac-section-card dist-list-card"
+            title={
+              <span className="dist-card-title">
+                <YunzhiIcon src={YUNZHI_ICONS.navShare} size={22} />
+                <span>可发布作品 · {filtered.length}</span>
+              </span>
+            }
+            extra={
+              <Select
+                aria-label="作品类型"
+                style={{ width: 156 }}
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { value: 'all', label: '全部类型' },
+                  { value: 'live', label: '正在分享' },
+                  ...Object.entries(targetKinds).map(([value, label]) => ({ value, label })),
+                ]}
+              />
+            }
+          >
+            <Input
+              size="large"
+              aria-label="搜索作品"
+              placeholder="搜索作品名称…"
+              value={search}
+              allowClear
+              onChange={e => setSearch(e.target.value)}
+            />
+            {!filtered.length && (
+              <Empty className="ac-lib-empty" image={YUNZHI_BG.emptyStudio} description="没有匹配的作品">
+                <Button onClick={() => { setSearch(''); setFilter('all'); }}>清除筛选</Button>
+              </Empty>
+            )}
+            <div className="dist-target-list ac-stagger">
+              {filtered.map(t => {
+                const kindKey = String(displayKind(t));
+                const iconSrc =
+                  kindKey === 'video'
+                    ? YUNZHI_ICONS.navVideos
+                    : kindKey === 'banana' || kindKey === 'image_ppt'
+                      ? YUNZHI_ICONS.mod2kRedraw
+                      : YUNZHI_ICONS.navDecks;
+                return (
+                  <button key={keyOf(t)} type="button" className="dist-target-item" onClick={() => choose(t)}>
+                    <div className="dist-target-row">
+                      <span className="dist-target-icon" aria-hidden="true">
+                        <YunzhiIcon src={iconSrc} size={28} />
+                      </span>
+                      <div className="dist-target-copy">
+                        <span className="dist-target-title" title={t.title}>{t.title}</span>
+                        <span className="dist-target-meta">{targetSubtitle(t)} · {dateOf(t.updated_at)}</span>
+                      </div>
+                    </div>
+                    {isLive(t) && (
+                      <Space size={6} wrap>
+                        {t.policy.share_ppt_enabled && <Tag color="green">互动讲解</Tag>}
+                        {t.policy.share_video_enabled && <Tag color="blue">视频</Tag>}
+                        {t.legacy_share_enabled && <Tag color="orange">旧链接</Tag>}
+                      </Space>
+                    )}
+                  </button>
+                );
+              })}
             </div>
-          </Card>}
+          </Card>
+        )}
       </>}
   </div>;
 }

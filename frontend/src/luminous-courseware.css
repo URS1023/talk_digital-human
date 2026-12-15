@@ -151,7 +151,7 @@
 @keyframes acQaScanPass { 0% { top: 4%; opacity: 0; } 8%, 90% { opacity: 0.96; } 100% { top: 93%; opacity: 0; } }
 @keyframes acStatusStream { 0% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
 @keyframes acModalEnter { 0% { opacity: 0; transform: scale(0.96) translateY(8px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
-@keyframes acPageEnter { 0% { opacity: 0; transform: translateY(14px) scale(0.992); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes acPageEnter { 0% { opacity: 0; } 100% { opacity: 1; } }
 @keyframes acStaggerRise { 0% { opacity: 0; transform: translateY(16px); } 100% { opacity: 1; transform: translateY(0); } }
 @keyframes acCheckPop { 0% { opacity: 0; transform: scale(0.45); } 70% { opacity: 1; transform: scale(1.12); } 100% { opacity: 1; transform: scale(1); } }
 @keyframes acNavSweep { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
@@ -172,19 +172,19 @@ body {
   background-image: var(--ac-bg-shell);
   background-attachment: fixed;
   color: var(--ac-ink-primary);
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: 16px;
+  line-height: 1.62;
 }
 
 /* Keep the full-screen legacy AI slides editor compact & crisp */
 body.landppt-editor {
-  font-size: 14px;
+  font-size: 14.5px;
   line-height: 1.5;
 }
 
-/* Smooth page transition entrance */
+/* Smooth page transition entrance (opacity-only so position:fixed full-bleed backdrops are never trapped) */
 .ac-route-stage {
-  animation: acPageEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: acPageEnter 260ms ease-out both;
 }
 
 .ac-stagger > * {
