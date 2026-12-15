@@ -578,3 +578,36 @@ def test_gallery_picker_keeps_checks_across_pages_and_retries_on_a_small_phone(u
     expect(page.locator("#aiUploadedImages img")).to_have_count(2)
     assert page.evaluate("getAllUploadedImages().map(i => i.url)") == ["/api/image/view/1", "/api/image/view/25"]
     assert not state["errors"]
+
+
+def test_unsent_instructions_follow_their_slide_scope_and_session(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    page.route("**/slide-edit-agent/*/deck**", lambda route: route.fulfill(json={"pages": [], "revision": "r"}))
+    panel = page.get_by_role("region", name="AI 编辑助手", exact=True)
+    field = panel.get_by_role("textbox", name="AI 编辑指令")
+    new_chat = panel.get_by_role("button", name="新建会话")
+    with page.expect_response("**/slide-edit-agent/*/sessions"):
+        new_chat.click()
+    field.fill("只改封面标题，先不要发送")
+    page.locator(".slide-thumbnail").nth(1).click()
+    expect(field).to_have_value("")
+    field.fill("只改第二页正文")
+    panel.get_by_text("全部页面", exact=True).click()
+    expect(field).to_have_value("")
+    field.fill("全套统一字体")
+    panel.get_by_text("当前页", exact=True).click()
+    expect(field).to_have_value("只改第二页正文")
+    page.locator(".slide-thumbnail").first.click()
+    expect(field).to_have_value("只改封面标题，先不要发送")
+    with page.expect_response("**/slide-edit-agent/*/sessions"):
+        new_chat.click()
+    expect(field).to_have_value("")
+    field.fill("新会话独立指令")
+    panel.get_by_role("combobox", name="历史会话").click()
+    page.locator(".ant-select-dropdown:visible .ant-select-item-option").last.click()
+    expect(field).to_have_value("只改封面标题，先不要发送")
+    panel.get_by_text("全部页面", exact=True).click()
+    expect(field).to_have_value("全套统一字体")
+    assert not state["errors"]

@@ -177,11 +177,22 @@ const editorQueue = [];
 // Keep unsent files in memory with the page and conversation that received them.
 // Async readers retain this object even when the visible page changes.
 function emptyComposer() {
-    return { references: [], images: [], attaching: false, uploading: false };
+    return { text: '', references: [], images: [], attaching: false, uploading: false };
+}
+
+function rememberComposer(bucket) {
+    if (bucket !== visibleChat) return;
+    const box = document.getElementById('aiInputBox');
+    if (box) bucket.composer.text = box.value;
 }
 
 function showComposer(bucket) {
     if (bucket !== visibleChat) return;
+    const box = document.getElementById('aiInputBox');
+    if (box && box.value !== bucket.composer.text) {
+        box.value = bucket.composer.text;
+        box.dispatchEvent(new Event('input', {bubbles: true}));
+    }
     window.uploadedImages = uploadedImages = bucket.composer.images;
     if (typeof renderUploadedImages === 'function') renderUploadedImages();
     if (typeof showUploadProgress === 'function') showUploadProgress(bucket.composer.uploading);
@@ -236,6 +247,7 @@ async function loadChat(bucket, { create = false, id, replace = false } = {}) {
         return;
     }
     if (replace) {
+        rememberComposer(bucket);
         resetBucket(bucket);
         if (bucket.active) bucket.composers.set(bucket.active, bucket.composer);
         bucket.composer = bucket.composers.get(result.active) || emptyComposer();
@@ -273,6 +285,7 @@ function showEditorConversation(scope = editorScope, index = currentSlideIndex, 
         return;
     }
     if (visibleChat) {
+        rememberComposer(visibleChat);
         [...target.children].filter(node => !node.classList.contains('system')).forEach(node => visibleChat.parked.append(node));
     }
     let bucket = editorChats.get(key);
@@ -369,6 +382,7 @@ async function sendAIMessage(options = {}) {
     const indices = options.indices || [...editorSelectedPages];
     if (bucket.scope === 'selected' && !indices.length) return showNotification('请先选择页面', 'warning');
     if (options.messageOverride === undefined) {
+        composer.text = '';
         box.value = '';
         box.dispatchEvent(new Event('input', {bubbles: true}));
     }
