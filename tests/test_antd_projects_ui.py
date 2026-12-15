@@ -8,9 +8,8 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from playwright.sync_api import expect
 
-from test_library_pages_ui import asset, response
-
 from test_app_ui import browser, detail_project, ui_page  # noqa: F401
+from test_library_pages_ui import asset, response
 
 
 @pytest.mark.parametrize(
@@ -31,6 +30,10 @@ def test_project_pages_render_real_unix_timestamps_and_datetime(
     }
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
+    if template == "projects_list":
+        updated = value if numeric else value.timestamp()
+        row = asset("landppt", "ui-detail", title=project["title"], updated_at=updated)
+        page.route("**/api/workspace/assets?*", lambda r: r.fulfill(json=response([row])))
     load(
         f"pages/project/{template}.html",
         project=project,
@@ -43,6 +46,11 @@ def test_project_pages_render_real_unix_timestamps_and_datetime(
     data = json.loads(page.locator("#antdData").text_content())
     if template == "project_detail":
         assert data["project"]["created"] == "2026-10-02 09:30"
+    elif template == "projects_list":
+        timestamp = page.locator(".cw-asset time")
+        expected = page.evaluate("epoch => new Date(epoch * 1000).toLocaleDateString()", date.timestamp())
+        expect(timestamp).to_have_text(expected)
+        assert "Invalid" not in expected and "2026" in expected
     else:
         assert data["projects"][0]["updated"] == "10-02 09:30"
     assert not errors
@@ -190,20 +198,29 @@ def detail(page, load, project, **values):
 
 def test_project_filter_and_pagination_preserve_route_query(ui_page):
     page, load = ui_page
-    load(
-        "pages/project/projects_list.html",
-        path="/projects?status=completed&page=2",
-        status_filter="completed",
-        page=2,
-        page_size=10,
-        total=35,
-    )
+    queries = []
+
+    def serve(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        queries.append(query)
+        number = int(query["page"][0])
+        row = asset("landppt", f"page-{number}", status=query["status"][0])
+        route.fulfill(json=dict(response([row]), page=number, total=35))
+
+    page.route("**/api/workspace/assets?*", serve)
+    load("pages/project/projects_list.html", path="/projects?status=completed&page=2")
+    expect(page.locator(".cw-asset .project-title")).to_have_text("page-2")
     page.locator(".ant-pagination-next button").click()
-    page.wait_for_url("**/projects?status=completed&page=3")
+    expect(page.locator(".cw-asset .project-title")).to_have_text("page-3")
+    query = parse_qs(urlsplit(page.url).query)
+    assert query["page"] == ["3"] and query["status"] == ["completed"]
     page.locator("#statusFilter").click()
     page.locator(".ant-select-dropdown:visible").get_by_text("草稿", exact=True).click()
-    page.wait_for_url("**/projects?status=draft")
-    assert "page=" not in page.url
+    expect(page.locator(".cw-asset .project-title")).to_have_text("page-1")
+    assert parse_qs(urlsplit(page.url).query) == {"status": ["draft"], "collection": ["decks"]}
+    assert [(q["page"][0], q["status"][0]) for q in queries] == [
+        ("2", "completed"), ("3", "completed"), ("1", "draft")
+    ]
 
 
 @pytest.mark.parametrize(
@@ -214,37 +231,42 @@ def test_empty_filtered_library_retains_controls_and_bounds(ui_page, width, heig
     page.set_viewport_size({"width": width, "height": height})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    load(
-        "pages/project/projects_list.html",
-        projects=[],
-        status_filter="archived",
-        total=0,
-    )
-    assert page.locator("#statusFilter").is_visible()
-    assert page.get_by_role("link", name="查看全部", exact=True).is_visible()
+
+    def serve(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        rows = [] if query.get("status") == ["archived"] else [asset("landppt", "restored")]
+        route.fulfill(json=response(rows))
+
+    page.route("**/api/workspace/assets?*", serve)
+    load("pages/project/projects_list.html", path="/projects?status=archived")
+    expect(page.locator("#statusFilter")).to_be_visible()
+    expect(page.get_by_text("没有符合当前筛选的作品", exact=True)).to_be_visible()
+    clear = page.get_by_role("button", name="清除筛选", exact=True)
+    expect(clear).to_have_count(1)
+    assert page.evaluate("document.documentElement.scrollWidth") <= width
+    clear.click()
+    expect(page.locator(".cw-asset .project-title")).to_have_text("restored")
+    assert "status=" not in page.url
     assert page.evaluate("document.documentElement.scrollWidth") <= width
     assert not errors
 
 
 @pytest.mark.parametrize("progress", [None, 0])
-def test_library_does_not_turn_missing_progress_into_zero(
-    ui_page, detail_project, progress
-):
+def test_library_does_not_turn_missing_progress_into_zero(ui_page, progress):
     page, load = ui_page
     page.set_viewport_size({"width": 390, "height": 844})
-    project = {
-        **detail_project,
-        "status": "in_progress",
-        "updated_at": detail_project["created_at"],
-        "todo_board": None if progress is None else {"overall_progress": progress},
-    }
-    load("pages/project/projects_list.html", projects=[project])
-    status = page.locator(".mobile-projects .project-status")
-    page.get_by_role("heading", name="项目列表").wait_for()
-    assert status.get_by_text("进行中", exact=True).is_visible()
-    assert status.locator(".ant-progress").count() == (progress is not None)
+    row = asset("landppt", "active", status="in_progress", progress=progress)
+    page.route("**/api/workspace/assets?*", lambda r: r.fulfill(json=response([row])))
+    load("pages/project/projects_list.html")
+    status = page.locator(".library-browser .cw-asset .project-status")
+    expect(page.get_by_role("heading", name="我的课件", exact=True)).to_be_visible()
+    expect(status.get_by_text("进行中", exact=True)).to_be_visible()
+    expect(status.get_by_role("progressbar")).to_have_count(int(progress is not None))
     if progress == 0:
+        expect(status.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "0")
         assert "0%" in status.inner_text()
+    else:
+        assert "0%" not in status.inner_text()
 
 
 def test_library_updates_progress_in_place_and_polls_only_while_visible(ui_page):
@@ -362,9 +384,15 @@ def test_project_rename_failure_retains_text_and_retry_updates_row(ui_page, temp
             ),
         )
 
-    page.route("**/api/projects/*/rename", respond)
-    load(f"pages/project/{template}.html")
-    page.get_by_role("button", name="重命名", exact=True).first.click()
+    def serve(route):
+        title = writes[-1]["title"] if len(writes) == 2 else "原有项目"
+        route.fulfill(json=response([asset("landppt", "rename-me", title=title)]))
+
+    page.route("**/api/workspace/assets?*", serve)
+    page.route("**/api/projects/rename-me/rename", respond)
+    load(f"pages/project/{template}.html", path="/dashboard" if template == "project_dashboard" else "/projects")
+    page.get_by_role("button", name="原有项目 更多操作", exact=True).click()
+    page.get_by_role("menuitem", name="重命名", exact=True).click()
     dialog = page.get_by_role("dialog", name="重命名项目")
     field = dialog.get_by_role("textbox", name="项目名称")
     field.fill("  <新的项目名称>  ")
@@ -375,7 +403,9 @@ def test_project_rename_failure_retains_text_and_retry_updates_row(ui_page, temp
     page.wait_for_function(
         "!document.querySelector('.ant-modal-wrap:not([style*=\"display: none\"])')"
     )
-    assert page.locator(".project-title:visible").inner_text() == "<新的项目名称>"
+    expect(page.locator(".project-title:visible")).to_have_text("<新的项目名称>")
+    page.reload(wait_until="networkidle")
+    expect(page.locator(".project-title:visible")).to_have_text("<新的项目名称>")
     assert writes == [{"title": "<新的项目名称>"}] * 2
 
 
@@ -462,7 +492,8 @@ def test_outline_drag_and_delete_send_synchronizing_operations(ui_page, detail_p
     assert len(cards.all()) == 3  # The failed deletion leaves the visible state intact.
 
 
-def test_detail_copy_navigates_to_created_project(ui_page, detail_project):
+@pytest.mark.parametrize("has_slides", [True, False])
+def test_detail_copy_navigates_to_created_project(ui_page, detail_project, has_slides):
     page, load = ui_page
     writes = []
 
@@ -471,16 +502,12 @@ def test_detail_copy_navigates_to_created_project(ui_page, detail_project):
         route.fulfill(json={"status": "success", "project_id": "created-project"})
 
     page.route("**/api/projects/*/duplicate", respond)
-    detail(page, load, detail_project)
-    assert (
-        page.get_by_role("navigation", name="主导航")
-        .locator('a[aria-current="page"]')
-        .get_attribute("href")
-        == "/projects"
-    )
+    detail(page, load, detail_project if has_slides else dict(detail_project, status="draft", slides_html=""))
+    expect(page.get_by_role("link", name="返回项目列表", exact=True)).to_have_attribute("href", "/projects")
+    expect(page.get_by_role("link", name="打开编辑器", exact=True)).to_have_count(int(has_slides))
     page.get_by_role("button", name="项目更多操作", exact=True).click()
     page.get_by_role("menuitem", name="复制项目", exact=True).click()
-    page.wait_for_url("**/projects/created-project")
+    page.wait_for_url("**/projects/created-project" + ("/edit" if has_slides else ""))
     assert writes == [("POST", "http://ui.test/api/projects/ui-detail/duplicate")]
 
 
