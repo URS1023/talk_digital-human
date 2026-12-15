@@ -1,52 +1,42 @@
-import { useEffect, useState } from 'react';
-import { Alert, Button, Input } from 'antd';
-import { ArrowRightOutlined, BookOutlined, FilePptOutlined, FolderOpenOutlined, PictureOutlined,
-  ReadOutlined, SearchOutlined, StarOutlined, VideoCameraOutlined, FileTextOutlined } from '@ant-design/icons';
-import { request } from '../api';
-import { navigatePage } from '../navigation';
-import { collections, type Collection } from './library/collections';
-import './projects.css';
+import {
+  BookOutlined,
+  FilePptOutlined,
+  FileTextOutlined,
+  RocketOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons';
+import type { ApiData } from '../api';
+import LibraryBrowser, { type QuickActionCard, type SubFilterOption } from './library/browser';
 
-const groups: { title: string; entries: Collection[] }[] = [
-  { title: '课件', entries: ['courseware', 'images', 'imports', 'lessons'] },
-  { title: '教材与视频', entries: ['textbooks', 'videos'] },
-  { title: '查找与整理', entries: ['favorites', 'all'] },
+const PPT_QUICK_ACTIONS: QuickActionCard[] = [
+  { title: 'AI 生成 PPT', sub: '输入主题生成矢量大纲', href: '/create/topic', bg: 'var(--ac-pastel-indigo)', icon: <RocketOutlined /> },
+  { title: '2K 视觉生图', sub: '高清整页 · 框选重绘', href: '/create/image2k', bg: 'var(--ac-pastel-violet)', badge: { text: '上新', tone: 'new' }, icon: <ThunderboltOutlined /> },
+  { title: '教材 PDF 拆章', sub: '保留原书插图分课', href: '/eduslide', bg: 'var(--ac-pastel-cream)', badge: { text: '热门', tone: 'hot' }, icon: <BookOutlined /> },
+  { title: '导入文档生成', sub: 'Word / PDF / Markdown', href: '/create/document', bg: 'var(--ac-pastel-mint)', icon: <FileTextOutlined /> },
+  { title: '导入已有 PPTX', sub: '保留原页与演讲备注', href: '/create/pptx', bg: 'var(--ac-pastel-sky)', icon: <FilePptOutlined /> },
 ];
-const icons = { courseware: FileTextOutlined, images: PictureOutlined, imports: FilePptOutlined,
-  lessons: ReadOutlined, textbooks: BookOutlined, videos: VideoCameraOutlined, favorites: StarOutlined, all: FolderOpenOutlined };
 
-export default function Projects() {
-  const [counts, setCounts] = useState<Record<string, number>>();
-  const [failed, setFailed] = useState(false);
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    setFailed(false);
-    void request('/api/workspace/collections', 'GET', undefined, controller.signal).then(data => {
-      if (!controller.signal.aborted && data.counts) setCounts(data.counts);
-    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
-    return () => controller.abort();
-  }, [revision]);
+const PPT_SUB_FILTERS: SubFilterOption[] = [
+  { collection: 'decks', label: '全部课件', countKey: 'decks' },
+  { collection: 'courseware', label: '矢量课件', countKey: 'vector' },
+  { collection: 'images', label: '2K 视觉', countKey: 'banana' },
+  { collection: 'lessons', label: '教材课件', countKey: 'lessons' },
+  { collection: 'imports', label: '导入 PPTX', countKey: 'imports' },
+  { collection: 'favorites', label: '我的收藏', countKey: 'favorites' },
+];
 
-  return <div className="library-index">
-    <div className="page-heading"><h1>作品库</h1>
-      <Input.Search allowClear role="searchbox" aria-label="搜索全部作品" maxLength={255} placeholder="按标题、主题或编号搜索全部作品"
-        enterButton={<Button aria-label="搜索" icon={<SearchOutlined aria-hidden />} />}
-        onSearch={value => { if (value.trim()) navigatePage('/library/all?search=' + encodeURIComponent(value.trim())); }} />
-    </div>
-    {failed && <Alert showIcon type="warning" title="暂时无法获取作品数量，仍可打开各分类"
-      action={<Button onClick={() => setRevision(value => value + 1)}>重试</Button>} />}
-    {groups.map(group => <section key={group.title} className="library-group">
-      <h2>{group.title}</h2>
-      <div className="library-links">{group.entries.map(key => {
-        const entry = collections[key], Icon = icons[key], count = counts?.[entry.filter];
-        return <a className={'library-link library-link--' + key} href={'/library/' + key} key={key}>
-          <div className="library-link-top"><span className="library-symbol"><Icon aria-hidden /></span>
-            {typeof count === 'number' && <span className="library-count">{count} 件</span>}
-            <ArrowRightOutlined aria-hidden /></div>
-          <strong>{entry.title}</strong><span className="subtle">{entry.description}</span>
-        </a>;
-      })}</div>
-    </section>)}
-  </div>;
+export default function Projects({ data }: { data: ApiData }) {
+  return (
+    <LibraryBrowser
+      collection="decks"
+      titleOverride="我的课件"
+      pageSize={data.pageSize || 12}
+      action="新建课件"
+      href="/create"
+      empty="还没有创建任何课件，点击上方快捷入口开始吧"
+      statuses={['completed', 'in_progress', 'draft', 'archived', 'failed']}
+      quickActions={PPT_QUICK_ACTIONS}
+      subFilters={PPT_SUB_FILTERS}
+    />
+  );
 }

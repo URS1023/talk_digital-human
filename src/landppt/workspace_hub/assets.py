@@ -244,7 +244,11 @@ def _add_covers(db, page: list[dict]) -> None:
 
 def _collection_counts(rows: list[dict]) -> dict[str, int]:
     counts = {key: sum(r["category"] == kind for r in rows) for key, kind in COLLECTIONS.items()}
-    counts.update(all=len(rows), favorites=sum(r["is_favorite"] for r in rows))
+    counts.update(
+        all=len(rows),
+        decks=sum(r["kind"] in ("landppt", "banana") for r in rows),
+        favorites=sum(r["is_favorite"] for r in rows),
+    )
     return counts
 
 
@@ -259,7 +263,7 @@ def collection_counts(response: Response, user: User = Depends(get_current_user_
 @router.get("/api/workspace/assets")
 def list_assets(
     response: Response,
-    tab: Literal["all", "favorites", "vector", "banana", "imports", "lessons", "textbooks", "videos"] = "all",
+    tab: Literal["all", "decks", "favorites", "vector", "banana", "imports", "lessons", "textbooks", "videos"] = "all",
     search: str = Query("", max_length=255), status: str = Query("", max_length=50),
     folder: str = Query("", max_length=80), sort: Literal["pinned", "updated"] = "pinned",
     page: int = Query(1, ge=1), page_size: int = Query(12, ge=1, le=100),
@@ -276,6 +280,8 @@ def list_assets(
         statuses = {key: sum(r["status"] == key for r in rows) for key in ("completed", "in_progress", "draft")}
         if tab == "favorites":
             rows = [r for r in rows if r["is_favorite"]]
+        elif tab == "decks":
+            rows = [r for r in rows if r["kind"] in ("landppt", "banana")]
         elif tab != "all":
             rows = [r for r in rows if r["category"] == COLLECTIONS[tab]]
         rows.sort(key=lambda r: (sort == "pinned" and r["is_pinned"], r["updated_at"], r["kind"], r["id"]), reverse=True)
