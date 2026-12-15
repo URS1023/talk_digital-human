@@ -11,6 +11,7 @@ import { version } from '../package.json';
 import { modalFocus } from './components/modal-focus';
 import { NotificationDrawer, SiteAnnouncement } from './components/shell-feedback';
 import type { ApiData } from './api';
+import './components/account-menu.css';
 
 export interface ShellData {
   page: string;
@@ -51,6 +52,8 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
   const [notifications, setNotifications] = useState<ApiData>({});
   const [notificationOpen, setNotificationOpen] = useState(false);
   const center = useRef<any>(null);
+  const accountButton = useRef<HTMLButtonElement>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   useEffect(() => {
     let disposed = false;
@@ -106,13 +109,15 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
     onOk: () => { location.href = '/auth/logout'; },
   });
 
+  const profileLink = (href: string, text: string) => <a href={href}
+    aria-current={window.location.pathname === href ? 'page' : undefined}>{text}</a>;
   const account = data.user ? [
-    { key: 'profile', label: <a href="/auth/profile">个人资料</a>, icon: <UserOutlined aria-hidden /> },
-    { key: 'preferences', label: <a href="/ai-config">{data.user.is_admin ? '系统配置' : '个人设置'}</a>, icon: <SettingOutlined aria-hidden /> },
-    ...(data.user.is_admin ? [{ key: 'models', label: <a href="/admin/model-center">模型中心</a> }] : []),
-    ...(sponsorsEnabled || data.user.is_admin ? [{ key: 'sponsors', label: <a href="/sponsors">{sponsorsEnabled ? '赞助感谢' : '赞助预览'}</a> }] : []),
-    ...(data.creditsEnabled ? [{ key: 'credits', label: <a href="/credits">我的积分</a> }] : []),
-    ...(data.user.is_admin ? [{ key: 'admin', label: <a href="/admin">管理后台</a>, icon: <SettingOutlined aria-hidden /> }] : []),
+    { key: 'profile', label: profileLink('/auth/profile', '个人资料'), icon: <UserOutlined aria-hidden /> },
+    { key: 'preferences', label: profileLink('/ai-config', data.user.is_admin ? '系统配置' : '个人设置'), icon: <SettingOutlined aria-hidden /> },
+    ...(data.user.is_admin ? [{ key: 'models', label: profileLink('/admin/model-center', '模型中心') }] : []),
+    ...(sponsorsEnabled || data.user.is_admin ? [{ key: 'sponsors', label: profileLink('/sponsors', sponsorsEnabled ? '赞助感谢' : '赞助预览') }] : []),
+    ...(data.creditsEnabled ? [{ key: 'credits', label: profileLink('/credits', '我的积分') }] : []),
+    ...(data.user.is_admin ? [{ key: 'admin', label: profileLink('/admin', '管理后台'), icon: <SettingOutlined aria-hidden /> }] : []),
     { key: 'logout', label: '退出登录', icon: <LogoutOutlined aria-hidden />, onClick: logout },
   ] : [];
 
@@ -137,14 +142,25 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
                   <Button type="text" id="navNotificationBell" aria-label="通知" icon={<BellOutlined aria-hidden />}>
                     <span id="navNotificationBadge" hidden>0</span>
                   </Button>
-                  <Dropdown classNames={{ root: 'app-account-menu' }} menu={{ items: account }} trigger={['click']}>
-                    <Button type="text" icon={<UserOutlined aria-hidden />} aria-label="账户菜单">
+                  <Dropdown classNames={{ root: 'app-account-menu' }} menu={{ items: account }} trigger={['click']}
+                    open={accountOpen} onOpenChange={setAccountOpen} autoFocus placement="bottomRight"
+                    popupRender={menu => <div onKeyDownCapture={event => {
+                      if (event.key === 'Escape') {
+                        setAccountOpen(false);
+                        queueMicrotask(() => accountButton.current?.focus());
+                      }
+                    }}>{menu}</div>}>
+                    <Button ref={accountButton} type="text" icon={<UserOutlined aria-hidden />}
+                      aria-label="账户菜单" aria-haspopup="menu" aria-expanded={accountOpen}>
                       <span className="account-name">{data.user.username}</span>
                     </Button>
                   </Dropdown>
                 </>
               ) : (
-                <Button href="/auth/login">登录</Button>
+                <div className="cw-guest-actions">
+                  <Button type="text" href="/auth/login">登录</Button>
+                  <Button href="/auth/login?tab=register">注册</Button>
+                </div>
               )}
             </Space>
           )}

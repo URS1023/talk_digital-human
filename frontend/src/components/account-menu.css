@@ -1,0 +1,28 @@
+.app-account-menu .ant-dropdown-menu {
+  min-width: 166px;
+  max-width: calc(100vw - 20px);
+  max-height: calc(100dvh - 74px);
+  overflow-y: auto;
+}
+.app-account-menu .ant-dropdown-menu-item a {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+.app-account-menu .ant-dropdown-menu-item a[aria-current="page"] {
+  color: var(--lp-accent);
+  font-weight: 600;
+}
+.cw-guest-actions { display: flex; gap: 4px; align-items: center; }
+@media (max-width: 900px), (pointer: coarse) {
+  .app-account-menu .ant-dropdown-menu .ant-dropdown-menu-item {
+    min-height: 44px;
+    padding-block: 0;
+  }
+  .app-account-menu .ant-dropdown-menu-item a,
+  .cw-standalone .cw-back a,
+  .cw-standalone .app-account .ant-btn {
+    min-height: 44px;
+  }
+  .cw-standalone .app-account .ant-btn { min-width: 44px; }
+}

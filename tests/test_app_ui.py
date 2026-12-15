@@ -6,6 +6,7 @@ Render actual frontend files with fixture GET responses; no app/database or AI.
 import ast
 import json
 import mimetypes
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -18,6 +19,7 @@ from jinja2 import Environment, FileSystemLoader
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "src/landppt/web/static"
+ANTD_DIR = Path(os.environ.get("LANDPPT_TEST_ANTD_DIR") or STATIC / "antd")
 
 
 def template_environment(directory):
@@ -99,15 +101,16 @@ def ui_page(browser):
         elif route.request.url.startswith("https:"):
             route.abort()
         elif path.startswith("/static/"):
-            source = STATIC / path.removeprefix("/static/")
-            if source.is_file() and source.resolve().is_relative_to(STATIC.resolve()):
+            root, prefix = (ANTD_DIR, "/static/antd/") if path.startswith("/static/antd/") else (STATIC, "/static/")
+            source = root / path.removeprefix(prefix)
+            if source.is_file() and source.resolve().is_relative_to(root.resolve()):
                 mime = (
                     mimetypes.guess_type(str(source))[0] or "application/octet-stream"
                 )
                 route.fulfill(body=source.read_bytes(), content_type=mime)
             else:
                 route.fulfill(status=404, body="")
-        elif path == "/create" and route.request.method == "GET":
+        elif path == "/create" and route.request.method == "GET" and route.request.resource_type != "document":
             route.fulfill(body=state["creation_html"], content_type="text/html")
         elif route.request.resource_type == "document":
             route.fulfill(body=state["html"], content_type="text/html")
@@ -168,7 +171,7 @@ def ui_page(browser):
         values.update(overrides)
         values["request"] = SimpleNamespace(state=SimpleNamespace(user=values["user"]))
         state["html"] = env.get_template(template).render(**values)
-        state["creation_html"] = env.get_template("pages/project/scenarios.html").render(**values)
+        state["creation_html"] = env.get_template("pages/project/scenarios.html").render(**{**values, "creation_mode": "choose"})
         page.goto("http://ui.test" + path, wait_until="networkidle")
         return page
 
@@ -184,15 +187,29 @@ def test_mobile_menu_keeps_all_role_links_reachable(ui_page, width, height, role
     user = None if role == "guest" else dict(username="test", is_admin=role == "admin")
     load("pages/project/projects_list.html", user=user)
     assert page.locator("#appMain").bounding_box()["y"] < 140
-    toggle = page.get_by_role("button", name="菜单", exact=True)
-    toggle.click()
-    drawer = page.get_by_role("dialog", name="导航", exact=True)
-    assert toggle.get_attribute("aria-expanded") == "true"
-    assert drawer.locator('a[href="/admin"]').count() == (role == "admin")
-    assert drawer.locator('a[href="/auth/login?tab=register"]').count() == (
-        role == "guest"
-    )
-    for link in drawer.locator("nav a").all():
+    from playwright.sync_api import expect
+
+    expect(page.locator(".app-sidebar, .app-nav, .ac-service-dock")).to_have_count(0)
+    expect(page.locator(".cw-back a")).to_have_attribute("href", "/home" if role == "guest" else "/dashboard")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    if role == "guest":
+        expect(page.locator('.app-header a[href="/auth/login"]')).to_be_visible()
+        expect(page.locator('.app-header a[href="/auth/login?tab=register"]')).to_be_visible()
+        expect(page.get_by_role("button", name="账户菜单")).to_have_count(0)
+        links = page.locator(".cw-guest-actions a")
+    else:
+        toggle = page.get_by_role("button", name="账户菜单", exact=True)
+        toggle.focus()
+        page.keyboard.press("Enter")
+        menu = page.get_by_role("menu")
+        expect(menu).to_be_visible()
+        expect(toggle).to_have_attribute("aria-expanded", "true")
+        for path in ("/admin", "/admin/model-center"):
+            expect(menu.locator(f'a[href="{path}"]')).to_have_count(int(role == "admin"))
+        for path in ("/auth/profile", "/credits", "/ai-config"):
+            expect(menu.locator(f'a[href="{path}"]')).to_be_visible()
+        links = menu.locator("a")
+    for link in links.all():
         link.scroll_into_view_if_needed()
         box = link.bounding_box()
         assert box["x"] >= 0 and box["x"] + box["width"] <= width
@@ -200,10 +217,11 @@ def test_mobile_menu_keeps_all_role_links_reachable(ui_page, width, height, role
         assert link.evaluate(
             "e => {const r=e.getBoundingClientRect();const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return !!hit && e.contains(hit)}"
         )
-    assert drawer.locator('a[href="/projects"]').get_attribute("aria-current") == "page"
-    page.keyboard.press("Escape")
-    assert not drawer.is_visible()
-    assert toggle.evaluate("e => e === document.activeElement")
+    if role != "guest":
+        page.keyboard.press("Escape")
+        expect(menu).not_to_be_visible()
+        expect(toggle).to_be_focused()
+        expect(toggle).to_have_attribute("aria-expanded", "false")
 
 
 @pytest.mark.parametrize("width", [390, 320])
@@ -252,28 +270,24 @@ def test_dashboard_creation_precedes_recent_projects_without_overflow(
             )
         ],
     )
-    page.get_by_role("textbox", name="PPT 主题", exact=True).wait_for()
-    composer = page.locator(".dashboard-create").bounding_box()
-    recent = page.locator(".recent-projects-header").bounding_box()
-    assert recent["y"] >= composer["y"] + composer["height"]
+    destinations = page.get_by_role("navigation", name="创作工具")
+    links = destinations.locator("a")
+    expected = ["/create", "/projects", "/video-studio", "/distribution", "/presenters", "/resources"]
+    assert [link.get_attribute("href") for link in links.all()] == expected
+    recent = page.locator("#recentTitle").bounding_box()
+    tools = destinations.bounding_box()
+    assert recent["y"] >= tools["y"] + tools["height"]
     if width >= 1024:
         assert recent["y"] < height
-    assert page.evaluate("document.documentElement.scrollWidth") <= width
-    for card in page.locator(".dashboard-stat").all():
-        assert card.evaluate(
-            "e => {const card=e.getBoundingClientRect();"
-            "return [...e.querySelectorAll('.stat-icon,.stat-number,.stat-title')]"
-            ".every(child=>{const r=child.getBoundingClientRect();"
-            "return r.left>=card.left && r.right<=card.right && "
-            "child.scrollWidth<=child.clientWidth+1})}"
-        )
-    create = page.get_by_role("button", name="开始生成", exact=True)
-    all_projects = page.get_by_role("link", name="所有项目", exact=True)
-    assert page.locator('.dashboard-header a[href="/scenarios"]').count() == 0
-    assert all_projects.get_attribute("href") == "/projects"
-    for action in (create, all_projects):
+    assert not page.locator(".app-sidebar, .ac-service-dock, .app-header nav").count()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    assert page.locator(".dashboard-project-item .project-title").get_attribute("href") == "/projects/ui-test/edit"
+    assert page.locator(".dashboard-stat").get_attribute("href") == "/library/all"
+    for action in links.all():
         action.scroll_into_view_if_needed()
-        assert action.bounding_box()["height"] >= (44 if width <= 600 else 32)
+        box = action.bounding_box()
+        assert box["height"] >= 44
+        assert 0 <= box["x"] <= width - box["width"] + 1
         assert action.evaluate(
             "e => {const r=e.getBoundingClientRect();"
             "return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}"
@@ -623,20 +637,17 @@ def test_admin_menu_keeps_navigation_and_keyboard_exit_reachable(
     page, load = ui_page
     page.set_viewport_size({"width": width, "height": height})
     load("pages/admin/users.html", path="/admin/users")
-    nav = page.get_by_role("navigation", name="管理后台", exact=True)
-    assert nav.is_visible()
-    for link in nav.locator("a").all():
-        box = link.bounding_box()
-        assert 0 <= box["x"] <= width - box["width"]
-        assert box["height"] >= 44
-    assert nav.locator('[aria-current="page"]').get_attribute("href") == "/admin/users"
-    toggle = page.get_by_role("button", name="菜单", exact=True)
+    back = page.get_by_role("link", name="返回管理后台", exact=True)
+    expect(back).to_have_attribute("href", "/admin")
+    expect(page.locator(".admin-navigation, .app-sidebar")).to_have_count(0)
+    assert back.bounding_box()["height"] >= 44
+    toggle = page.get_by_role("button", name="账户菜单", exact=True)
     toggle.click()
-    drawer = page.get_by_role("dialog", name="导航", exact=True)
-    drawer.get_by_role("link", name="管理后台", exact=True).wait_for()
+    menu = page.get_by_role("menu")
+    expect(menu.get_by_role("link", name="管理后台", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
-    expect(drawer).not_to_be_visible()
-    expect(nav).to_be_visible()
+    expect(menu).not_to_be_visible()
+    expect(back).to_be_visible()
     expect(toggle).to_be_focused()
 
 
