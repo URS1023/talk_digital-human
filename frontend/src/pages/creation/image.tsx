@@ -30,24 +30,40 @@ export default function ImagePage() {
   const [settings, setSettings] = useState<BananaModuleStatus>();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const initialSearch = new URLSearchParams(location.search);
   const { draft } = useCreationDraft();
-  const [expanded, setExpanded] = useState(() => !initialSearch.get('topic')?.trim());
-  const [advanced, setAdvanced] = useState(false);
-  const [source, setSource] = useState<Source>('idea');
-  const [title, setTitle] = useState(() => initialSearch.get('topic') || '');
-  const [notes, setNotes] = useState(() => initialSearch.get('brief') || '');
-  const [pages, setPages] = useState<number>(8);
-  const [style, setStyle] = useState(visuals[0][0]);
-  const [detail, setDetail] = useState('default');
-  const [ratio, setRatio] = useState('16:9');
-  const [resolution, setResolution] = useState('2K');
-  const [language, setLanguage] = useState('zh');
-  const [extraStyle, setExtraStyle] = useState('');
+  const [initial] = useState(() => {
+    const query = new URLSearchParams(location.search);
+    const title = query.get('topic') || '';
+    const saved = draft.current.image;
+    if (query.get('step') === 'params' && !query.has('brief') && saved?.title.trim() === title.trim()) {
+      return saved;
+    }
+    return { title, notes: query.get('brief') || '', options: undefined, recovery: undefined };
+  });
+  const options = initial.options;
+  const [expanded, setExpanded] = useState(!initial.title.trim());
+  const [advanced, setAdvanced] = useState(options?.advanced ?? false);
+  const [source, setSource] = useState<Source>(options?.source ?? 'idea');
+  const [title, setTitle] = useState(initial.title);
+  const [notes, setNotes] = useState(initial.notes);
+  const [pages, setPages] = useState(options?.pages ?? 8);
+  const [style, setStyle] = useState(options?.style ?? visuals[0][0]);
+  const [detail, setDetail] = useState(options?.detail ?? 'default');
+  const [ratio, setRatio] = useState(options?.ratio ?? '16:9');
+  const [resolution, setResolution] = useState(options?.resolution ?? '2K');
+  const [language, setLanguage] = useState(options?.language ?? 'zh');
+  const [extraStyle, setExtraStyle] = useState(options?.extraStyle ?? '');
   const [saving, setSaving] = useState(false);
-  const [draftError, setDraftError] = useState<{ href: string; message: string }>();
+  const [draftError, setDraftError] = useState(initial.recovery);
   const submitting = useRef(false);
   const mounted = useRef(false);
+
+  useEffect(() => {
+    draft.current.image = {
+      title, notes, recovery: draftError,
+      options: { source, pages, style, detail, ratio, resolution, language, extraStyle, advanced },
+    };
+  }, [draft, title, notes, draftError, source, pages, style, detail, ratio, resolution, language, extraStyle, advanced]);
 
   useEffect(() => {
     mounted.current = true;
@@ -62,6 +78,10 @@ export default function ImagePage() {
       if (!value.presets?.length) throw new Error('暂时没有可用的视觉风格');
       setSettings(value);
       setStyle(current => value.presets.some(p => p.id === current) ? current : value.presets[0].id);
+      const ratios = value.supported_aspect_ratios;
+      const resolutions = value.supported_resolutions;
+      if (ratios?.length) setRatio(current => ratios.includes(current) ? current : ratios[0]);
+      if (resolutions?.length) setResolution(current => resolutions.includes(current) ? current : resolutions[0]);
     }).catch(reason => { if (active) setError(reason.message || '风格载入失败'); });
     return () => { active = false; };
   }, [retry]);
@@ -94,7 +114,10 @@ export default function ImagePage() {
       href = '/courseware/artwork/' + encodeURIComponent(project.id);
       if (!mounted.current) return;
       await bananaApi.generateOutline(project.id);
-      if (mounted.current) location.assign(href);
+      if (mounted.current) {
+        draft.current.image = undefined;
+        location.assign(href);
+      }
     } catch (reason) {
       if (!mounted.current) return;
       const why = (reason as Error).message || '请稍后重试';
@@ -119,11 +142,6 @@ export default function ImagePage() {
   const extraFormat = !formats.some(([value]) => value === ratio);
   const extraPreset = selectedStyle && !cards.some(p => p.id === style);
 
-  function previous() {
-    draft.current.fields = { ...draft.current.fields, topic: title.trim(), requirements: notes.trim() };
-    navigatePage('/create');
-  }
-
   return (
     <div className="creation-composer creation-image-form image-wizard ac-stagger">
       <div className="ac-wizard-topbar">
@@ -140,7 +158,7 @@ export default function ImagePage() {
               <span className="ac-topic-pill__edit">{expanded ? '收起' : '修改'}</span>
             </button>
           )}
-          <Button icon={<ArrowLeftOutlined />} disabled={saving} onClick={previous}>上一步</Button>
+          <Button icon={<ArrowLeftOutlined aria-hidden />} disabled={saving} onClick={() => navigatePage('/create')}>上一步</Button>
         </div>
       </div>
       <div className="ac-config-card">
@@ -207,7 +225,7 @@ export default function ImagePage() {
         </div>
         <button type="button" className="ac-advanced-toggle" aria-expanded={advanced} aria-controls="image-advanced"
           onClick={() => setAdvanced(v => !v)}>
-          更多高级选项{advanced ? <UpOutlined /> : <DownOutlined />}
+          更多高级选项{advanced ? <UpOutlined aria-hidden /> : <DownOutlined aria-hidden />}
         </button>
         <div id="image-advanced" hidden={!advanced}>
           <div className="image-wizard__advanced">

@@ -98,6 +98,107 @@ def test_2k_failed_style_load_can_retry_and_back_keeps_the_draft(workspace):
     page.locator(".ac-topic-pill").click()
     page.get_by_role("textbox", name="2K 视觉课件标题").fill("返回时保留此标题")
     page.get_by_role("button", name="上一步").click()
-    expect(page.get_by_role("textbox", name="输入 PPT 主题")).to_have_value("返回时保留此标题")
-    page.get_by_role("tab", name="2K", exact=False).first.click()
+    expect(page.get_by_role("tab", name="2K 视觉画册")).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("textbox", name="2K 视觉画册主题")).to_have_value("返回时保留此标题")
     expect(page.get_by_role("textbox", name="画面风格与要点说明")).to_have_value("Intro")
+
+
+def start_image_wizard(page, *, notes="课程要点"):
+    from test_antd_navigation_ui import navigation_app
+
+    state = navigation_app(page)
+    page.route("**/api/banana-slides/status", lambda route: route.fulfill(json=status()))
+    page.goto("http://ui.test/create", wait_until="networkidle")
+    page.get_by_role("tab", name="2K 视觉画册").click()
+    page.get_by_role("textbox", name="2K 视觉画册主题").fill("原主题")
+    page.get_by_role("textbox", name="画面风格与要点说明").fill(notes)
+    page.get_by_role("button", name="进入 2K 参数配置").click()
+    expect(page.get_by_role("radio", name="商业宣传手册")).to_be_checked()
+    return state
+
+
+@pytest.mark.parametrize("width,via_browser", [(1440, True), (320, False)])
+def test_2k_draft_round_trip_preserves_parameters_and_submits_only_once(ui_page, width, via_browser):
+    from test_antd_creation_research_ui import select
+
+    page, _ = ui_page
+    page.set_viewport_size(dict(width=width, height=820))
+    notes = "第一章：可编辑课程大纲\n" + "案例分析及课堂练习\n" * 185
+    state = start_image_wizard(page, notes=notes)
+    assert "brief=" not in page.url and len(page.url) < 160
+    page.locator(".ac-topic-pill").click()
+    expect(page.get_by_role("textbox", name="2K 视觉课件内容要求")).to_have_value(notes.strip())
+    page.get_by_role("textbox", name="2K 视觉课件标题").fill("修改后的主题")
+    select(page, "已有内容", "分页大纲")
+    page.locator(".ac-topic-pill").click()
+    page.get_by_role("radio", name="3:4 宣传海报").check()
+    page.get_by_role("radio", name="高级信息图").check()
+    page.get_by_role("radio", name="内容充实").check()
+    page.get_by_role("button", name="更多高级选项", exact=True).click()
+    page.get_by_role("spinbutton", name="目标页数").fill("18")
+    select(page, "分辨率", "1K")
+    select(page, "语言", "English")
+    page.get_by_role("textbox", name="补充风格要求").fill("保留暖色和手绘图解")
+    if via_browser:
+        page.go_back()
+    else:
+        page.get_by_role("button", name="上一步", exact=True).click()
+    expect(page.get_by_role("tab", name="2K 视觉画册")).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("textbox", name="2K 视觉画册主题")).to_have_value("修改后的主题")
+    expect(page.get_by_role("textbox", name="画面风格与要点说明")).to_have_value(notes.strip())
+    page.get_by_role("button", name="进入 2K 参数配置").click()
+    expect(page.get_by_role("radio", name="高级信息图")).to_be_checked()
+    expect(page.get_by_role("radio", name="3:4 宣传海报")).to_be_checked()
+    expect(page.get_by_role("radio", name="内容充实")).to_be_checked()
+    expect(page.get_by_role("spinbutton", name="目标页数")).to_have_value("18")
+    expect(page.get_by_role("textbox", name="补充风格要求")).to_have_value("保留暖色和手绘图解")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    assert not page.evaluate("""() => [localStorage, sessionStorage].some(storage =>
+        Object.values(storage).some(text => text.includes('修改后的主题') || text.includes('手绘图解')))""")
+
+    writes = []
+
+    def submit(route):
+        writes.append(route.request.post_data_json)
+        route.fulfill(json={"project": {"id": "draft-art"}})
+
+    page.route("**/api/banana-slides/projects", submit)
+    page.route("**/api/banana-slides/projects/draft-art/generate-outline",
+               lambda route: route.fulfill(status=503, json={"detail": "节点暂不可用"}))
+    page.get_by_role("button", name="生成大纲并确认").click()
+    expect(page.get_by_role("link", name="打开原稿重试")).to_be_visible()
+    page.get_by_role("button", name="上一步", exact=True).click()
+    page.get_by_role("button", name="进入 2K 参数配置").click()
+    expect(page.get_by_role("link", name="打开原稿重试")).to_have_attribute("href", "/courseware/artwork/draft-art")
+    expect(page.get_by_role("button", name="生成大纲并确认")).to_be_disabled()
+    assert writes == [dict(title="修改后的主题", creation_type="outline", idea_prompt="", outline_text=notes.strip(),
+                           description_text="", target_page_count=18, style_preset_id="premium-infographic",
+                           style_prompt="保留暖色和手绘图解", detail_level="detailed", language="en",
+                           resolution="1K", aspect_ratio="3:4")]
+    assert not state["errors"]
+
+
+@pytest.mark.parametrize("change", ["account", "role", "topic"])
+def test_new_topic_or_account_does_not_inherit_2k_settings(ui_page, change):
+    page, _ = ui_page
+    state = start_image_wizard(page)
+    page.get_by_role("radio", name="真人写实摄影").check()
+    page.get_by_role("radio", name="1:1 社媒方图").check()
+    page.get_by_role("button", name="更多高级选项").click()
+    page.get_by_role("textbox", name="补充风格要求").fill("旧主题的设置")
+    if change != "topic":
+        state["values"]["user"] = dict(username="other-user" if change == "account" else "nav-user", is_admin=False)
+    page.get_by_role("button", name="上一步", exact=True).click()
+    page.get_by_role("tab", name="2K 视觉画册").click()
+    title = page.get_by_role("textbox", name="2K 视觉画册主题")
+    if change != "topic":
+        expect(title).to_have_value("")
+        expect(page.get_by_role("textbox", name="画面风格与要点说明")).to_have_value("")
+    title.fill("新的课程")
+    page.get_by_role("button", name="进入 2K 参数配置").click()
+    expect(page.get_by_role("radio", name="商业宣传手册")).to_be_checked()
+    expect(page.get_by_role("radio", name="16:9 横屏演示")).to_be_checked()
+    expect(page.get_by_role("button", name="更多高级选项")).to_have_attribute("aria-expanded", "false")
+    page.get_by_role("button", name="更多高级选项").click()
+    expect(page.get_by_role("textbox", name="补充风格要求")).to_have_value("")
+    assert not state["errors"]

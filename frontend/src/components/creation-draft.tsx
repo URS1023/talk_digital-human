@@ -2,7 +2,18 @@ import { createContext, useContext, useRef, useState, type MutableRefObject, typ
 import type { ApiData } from '../api';
 import type { ChatTurn } from './creation-assistant';
 
-type Draft = { fields?: ApiData; files: File[]; sourceTab: string; locked: boolean; chat?: ChatTurn[]; chatOpen?: boolean };
+type ImageDraft = {
+  title: string; notes: string;
+  options?: {
+    source: 'idea' | 'outline' | 'descriptions'; pages: number; style: string; detail: string;
+    ratio: string; resolution: string; language: string; extraStyle: string; advanced: boolean;
+  };
+  recovery?: { href: string; message: string };
+};
+type Draft = {
+  fields?: ApiData; files: File[]; sourceTab: string; locked: boolean;
+  chat?: ChatTurn[]; chatOpen?: boolean; image?: ImageDraft;
+};
 type Feedback = { pending: boolean; error: string; redirect: string };
 type CreationSession = { draft: MutableRefObject<Draft>; feedback: Feedback; setFeedback: Dispatch<SetStateAction<Feedback>> };
 const Context = createContext<CreationSession | null>(null);

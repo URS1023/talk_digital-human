@@ -74,9 +74,9 @@ const SUB_PAGES: Record<string, { title: string; Page: typeof TopicPage }> = {
 function CreateStartHero() {
   const { message } = App.useApp();
   const { draft } = useCreationDraft();
-  const [mode, setMode] = useState<ModeKey>('topic');
-  const [topic, setTopic] = useState(() => String(draft.current.fields?.topic || ''));
-  const [notes, setNotes] = useState(() => String(draft.current.fields?.requirements || ''));
+  const [mode, setMode] = useState<ModeKey>(() => draft.current.image ? 'image2k' : 'topic');
+  const [topic, setTopic] = useState(() => String(draft.current.image?.title ?? draft.current.fields?.topic ?? ''));
+  const [notes, setNotes] = useState(() => String(draft.current.image?.notes ?? draft.current.fields?.requirements ?? ''));
   const [urlText, setUrlText] = useState(() => String(draft.current.fields?.content_urls || ''));
   const [files, setFiles] = useState<File[]>(() => draft.current.files || []);
   const [sampleIdx, setSampleIdx] = useState(0);
@@ -100,6 +100,7 @@ function CreateStartHero() {
       message.warning('请先输入您想要生成的 PPT 主题');
       return;
     }
+    draft.current.image = undefined;
     draft.current.fields = { ...(draft.current.fields || {}), topic: trimmed, requirements: notes.trim() };
     draft.current.sourceTab = 'manual';
     navigatePage('/create/topic?step=params');
@@ -111,6 +112,7 @@ function CreateStartHero() {
       message.warning('请先上传参考文档或填写网页链接');
       return;
     }
+    draft.current.image = undefined;
     draft.current.files = files;
     draft.current.fields = {
       ...(draft.current.fields || {}),
@@ -123,10 +125,19 @@ function CreateStartHero() {
   }
 
   function proceedImage2k() {
-    const params = new URLSearchParams();
-    if (topic.trim()) params.set('topic', topic.trim());
-    if (notes.trim()) params.set('brief', notes.trim());
-    navigatePage('/create/image2k' + (params.toString() ? `?${params}` : ''));
+    const previous = draft.current.image;
+    const title = topic.trim();
+    const brief = notes.trim();
+    const sameTopic = previous?.title.trim() === title;
+    draft.current.image = {
+      title, notes: brief,
+      options: sameTopic ? previous?.options : undefined,
+      recovery: sameTopic && previous?.notes.trim() === brief ? previous?.recovery : undefined,
+    };
+    // A pasted outline can be much longer than a URL. Keep it in the account-scoped draft.
+    const params = new URLSearchParams({ step: 'params' });
+    if (title) params.set('topic', title);
+    navigatePage('/create/image2k?' + params);
   }
 
   return (
@@ -302,7 +313,7 @@ function CreateStartHero() {
               <Input
                 variant="borderless"
                 aria-label="2K 视觉画册主题"
-                maxLength={120}
+                maxLength={255}
                 value={topic}
                 onChange={e => setTopic(e.target.value)}
                 onPressEnter={proceedImage2k}
@@ -311,7 +322,6 @@ function CreateStartHero() {
               <Input.TextArea
                 variant="borderless"
                 aria-label="画面风格与要点说明"
-                maxLength={1200}
                 autoSize={{ minRows: 4, maxRows: 7 }}
                 value={notes}
                 onChange={e => setNotes(e.target.value)}
