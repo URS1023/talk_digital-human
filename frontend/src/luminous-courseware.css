@@ -478,3 +478,25 @@ body {
     display: none;
   }
 }
+
+/* Keep the mounted creation or video page intact when the navigation rail changes. */
+.app-shell.cw-immersive > .app-body { width:100%; margin:0; }
+.cw-immersive .app-header { min-height:52px; padding:6px clamp(12px,3vw,40px); border-bottom:1px solid var(--lp-border); background:var(--ac-bg-surface-glass); }
+.cw-immersive .app-main { max-width:none; padding:12px clamp(12px,3vw,40px) 32px; }
+.cw-back { display:flex; align-items:center; gap:20px; white-space:nowrap; }
+.cw-back a { display:inline-flex; align-items:center; gap:6px; color:var(--lp-text); font-weight:600; min-height:36px; }
+.cw-back a:hover { color:var(--ac-primary); }
+.cw-availability { display:grid; min-width:230px; gap:10px; }
+.cw-availability > div { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.ac-header-pills button.ac-pill-status { cursor:pointer; font:inherit; font-size:12px; }
+.app-sidebar { overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.app-sidebar > .sidebar-recent { flex:1 0 72px; }
+.app-sidebar > .app-nav { flex-shrink:0; }
+@media (max-width:560px) {
+  .cw-immersive .app-header { gap:4px; }
+  .cw-immersive .app-account { gap:2px !important; }
+  .cw-immersive .account-name, .cw-immersive .app-appearance { display:none; }
+  .cw-back { gap:14px; font-size:13px; }
+  .cw-back a { min-height:42px; }
+  .cw-immersive .app-main { padding-inline:10px; }
+}

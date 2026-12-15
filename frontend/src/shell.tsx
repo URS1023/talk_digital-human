@@ -2,6 +2,7 @@ import { createContext, memo, useContext, useEffect, useRef, useState, type Reac
 import { App, Button, Drawer, Dropdown, Input, Space, Tooltip } from 'antd';
 import {
   BellOutlined,
+  ArrowLeftOutlined,
   MenuOutlined,
   UserOutlined,
   SettingOutlined,
@@ -26,6 +27,7 @@ import {
   UpOutlined,
 } from '@ant-design/icons';
 import { AppearanceToggle } from './components/appearance';
+import WorkspaceAvailability from './components/workspace-availability';
 import { BrandSymbol } from './components/brand-symbol';
 import { version } from '../package.json';
 import { modalFocus } from './components/modal-focus';
@@ -75,6 +77,18 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
   const [search, setSearch] = useState('');
   const [recent, setRecent] = useState<ApiData[]>([]);
   const authPage = data.page === 'auth';
+  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(location.search).get('tab'));
+  useEffect(() => {
+    const update = () => setActiveTab(new URLSearchParams(location.search).get('tab'));
+    update();
+    window.addEventListener('digital-human-tab', update);
+    window.addEventListener('workspace-tab', update);
+    return () => {
+      window.removeEventListener('digital-human-tab', update);
+      window.removeEventListener('workspace-tab', update);
+    };
+  }, [data]);
+  const immersive = data.page === 'create-project' || (data.page === 'digital-human' && activeTab === 'video');
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const { modal, message } = App.useApp();
   const [notice, setNotice] = useState<ApiData>();
@@ -90,9 +104,9 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
   useEffect(() => {
     if (!data.user || data.page === 'home' || data.page === 'auth') { setRecent([]); return; }
     const controller = new AbortController();
-    void fetch('/api/projects?page=1&page_size=6', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
+    void fetch('/api/workspace/assets?page_size=6&sort=updated', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
-      .then(value => { if (!controller.signal.aborted) setRecent(Array.isArray(value?.projects) ? value.projects.slice(0, 6) : []); })
+      .then(value => { if (!controller.signal.aborted) setRecent(Array.isArray(value?.items) ? value.items : []); })
       .catch(() => { /* Navigation remains usable if recent projects fail. */ });
     return () => controller.abort();
   }, [data]);
@@ -146,23 +160,30 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
 
   const primaryLinks: NavEntry[] = [
     { label: '创作空间', href: '/dashboard', icon: <HomeOutlined aria-hidden /> },
-    { label: 'AI 一键创作', href: '/create', icon: <RocketOutlined aria-hidden />, badge: { text: 'NEW', tone: 'new' } },
+    { label: 'AI 一键创作', href: '/create', icon: <RocketOutlined aria-hidden /> },
+    { label: '视频制作', href: '/digital-human?tab=video', icon: <VideoCameraOutlined aria-hidden /> },
     { label: '数字人专区', href: '/digital-human', icon: <VideoCameraOutlined aria-hidden /> },
     { label: '模板广场', href: '/global-master-templates', icon: <LayoutOutlined aria-hidden /> },
   ];
 
   const assetLinks: NavEntry[] = [
     { label: '我的课件', href: '/projects', icon: <FolderOutlined aria-hidden /> },
-    { label: '图像 PPT', href: '/banana-slides', icon: <ThunderboltOutlined aria-hidden />, badge: { text: '2K', tone: 'indigo' } },
-    { label: '教材工坊', href: '/eduslide', icon: <BookOutlined aria-hidden />, badge: { text: '热门', tone: 'hot' } },
+    { label: '我的定制', href: '/digital-human?tab=custom', icon: <UserOutlined aria-hidden /> },
+    { label: '资料与教材', href: '/projects?tab=textbooks', icon: <BookOutlined aria-hidden /> },
+    { label: '我的视频', href: '/projects?tab=videos', icon: <VideoCameraOutlined aria-hidden /> },
     { label: '素材图库', href: '/image-gallery', icon: <PictureOutlined aria-hidden /> },
-    { label: '水印与外链', href: '/distribution', icon: <ShareAltOutlined aria-hidden />, badge: { text: '双链', tone: 'indigo' } },
+    { label: '发布与分享', href: '/distribution', icon: <ShareAltOutlined aria-hidden /> },
   ];
 
-  const current = (href: string) =>
-    location.pathname === href ||
-    (href === '/projects' && location.pathname.startsWith('/projects/')) ||
-    (href === '/create' && location.pathname === '/scenarios');
+  const current = (href: string) => {
+    if (href === '/projects' && location.pathname.startsWith('/projects/')) return true;
+    if (href === '/create' && location.pathname === '/scenarios') return true;
+    const url = new URL(href, location.origin);
+    if (location.pathname !== url.pathname) return false;
+    const tab = url.searchParams.get('tab');
+    if (tab) return tab === activeTab;
+    return ![...primaryLinks, ...assetLinks].some(item => item.href === href + '?tab=' + activeTab);
+  };
 
   const logout = () => modal.confirm({
     title: '退出登录',
@@ -210,10 +231,10 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
       <div className="sidebar-section-label">最近课件</div>
       {recent.length ? recent.map(project => (
         <a
-          key={project.project_id}
-          href={`/projects/${encodeURIComponent(project.project_id)}`}
+          key={project.kind + ':' + project.id}
+          href={project.href}
           title={project.title}
-          aria-current={location.pathname.startsWith(`/projects/${encodeURIComponent(project.project_id)}`) ? 'page' : undefined}
+          aria-current={location.pathname + location.search === project.href ? 'page' : undefined}
         >
           <FileTextOutlined aria-hidden />
           <span>{project.title || '未命名课件'}</span>
@@ -224,6 +245,7 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
 
   const account = data.user ? [
     { key: 'profile', label: <a href="/auth/profile">个人资料</a>, icon: <UserOutlined aria-hidden /> },
+    ...(!data.user.is_admin ? [{ key: 'preferences', label: <a href="/ai-config">个人设置</a>, icon: <SettingOutlined aria-hidden /> }] : []),
     ...(data.creditsEnabled ? [{ key: 'credits', label: <a href="/credits">我的积分</a> }] : []),
     ...(data.user.is_admin ? [{ key: 'admin', label: <a href="/admin">管理后台</a>, icon: <SettingOutlined aria-hidden /> }] : []),
     { key: 'logout', label: '退出登录', icon: <LogoutOutlined aria-hidden />, onClick: logout },
@@ -232,9 +254,9 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
   const isEditorShell = ['slides-editor', 'generator-workspace', 'project-detail', 'todo'].includes(data.page);
 
   return (
-    <div className={`app-shell${data.page === 'home' ? ' home-shell' : ''}${authPage ? ' auth-shell' : ''}${collapsed ? ' sidebar-collapsed' : ''}${isEditorShell ? ' workspace-shell' : ''}`}>
+    <div className={`app-shell${data.page === 'home' ? ' home-shell' : ''}${authPage ? ' auth-shell' : ''}${collapsed ? ' sidebar-collapsed' : ''}${isEditorShell ? ' workspace-shell' : ''}${immersive ? ' cw-immersive' : ''}`}>
       <a className="skip-link" href="#appMain">跳到主内容</a>
-      {!authPage && (
+      {!authPage && !immersive && (
         <aside className="app-sidebar" aria-label="应用侧栏">
           <div className="sidebar-brand-row">
             <a className="app-brand" href="/home" aria-label="云智课件 首页">
@@ -263,10 +285,10 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
                 <span className="app-nav-label">我的积分</span>
               </a>
             )}
-            <a href="/ai-config" aria-label="系统配置" aria-current={location.pathname === '/ai-config' ? 'page' : undefined}>
+            {data.user?.is_admin && <a href="/ai-config" aria-label="系统配置" aria-current={location.pathname === '/ai-config' ? 'page' : undefined}>
               <SettingOutlined aria-hidden />
-              <span className="app-nav-label">引擎与配置</span>
-            </a>
+              <span className="app-nav-label">系统配置</span>
+            </a>}
             {(sponsorsEnabled || data.user?.is_admin) && (
               <a id="navSponsorLink" href="/sponsors">
                 <HeartOutlined aria-hidden />
@@ -278,7 +300,11 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
       )}
       <div className="app-body">
         <header className="app-header">
-          {!authPage && (
+          {immersive && <nav className="cw-back" aria-label="返回作品空间">
+            <a href="/dashboard"><ArrowLeftOutlined aria-hidden /> 创作空间</a>
+            <a href="/projects">我的课件</a>
+          </nav>}
+          {!authPage && !immersive && (
             <Button
               ref={menuTrigger}
               className="mobile-menu"
@@ -289,7 +315,7 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
               onClick={() => setMenuOpen(true)}
             />
           )}
-          <a className="app-brand mobile-brand" href="/home">云智课件</a>
+          {!immersive && <a className="app-brand mobile-brand" href="/home">云智课件</a>}
           {authPage ? (
             <Space size={8} className="app-account">
               <AppearanceToggle />
@@ -297,12 +323,9 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
             </Space>
           ) : (
             <Space size={10} className="app-account">
-              {!isEditorShell && data.user && (
+              {!isEditorShell && !immersive && data.user && (
                 <div className="ac-header-pills">
-                  <a className="ac-pill-status" href="/ai-config" title="查看底层算力与模型引擎配置">
-                    <span className="ac-dot-live" />
-                    <span>多引擎就绪</span>
-                  </a>
+                  <WorkspaceAvailability admin={!!data.user.is_admin} />
                   <a className="ac-pill-ai-create" href="/create">
                     <RocketOutlined aria-hidden />
                     <span>AI 创作</span>
@@ -310,9 +333,9 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
                 </div>
               )}
               <AppearanceToggle className="app-appearance" />
-              <Tooltip title="系统配置" trigger={['hover', 'focus']}>
+              {!immersive && data.user?.is_admin && <Tooltip title="系统配置" trigger={['hover', 'focus']}>
                 <Button className="app-settings" type="text" href="/ai-config" aria-label="系统配置" icon={<SettingOutlined aria-hidden />} />
-              </Tooltip>
+              </Tooltip>}
               {data.user ? (
                 <>
                   <Button type="text" id="navNotificationBell" aria-label="通知" icon={<BellOutlined aria-hidden />}>
@@ -332,7 +355,7 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
         </header>
         <NavigationProgress />
         <Drawer
-          title="云智课件 · 导航"
+          title="导航"
           open={menuOpen}
           onClose={() => setMenuOpen(false)}
           afterOpenChange={open => { if (!open) menuTrigger.current?.focus(); }}
@@ -342,9 +365,8 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
           {navigation}
           {data.page !== 'home' && recentProjects}
           <nav aria-label="辅助导航" className="app-nav account-nav">
-            <a href="/dashboard">创作空间</a>
             <a href="/home">产品首页</a>
-            <a href="/ai-config">系统配置</a>
+            {data.user && <a href="/ai-config">{data.user.is_admin ? '系统配置' : '个人设置'}</a>}
             {(sponsorsEnabled || data.user?.is_admin) && (
               <a id="mobileSponsorLink" href="/sponsors">{sponsorsEnabled ? '赞助感谢' : '赞助预览'}</a>
             )}
@@ -365,7 +387,7 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
             )}
           </nav>
         </Drawer>
-        <SiteAnnouncement notice={notice} />
+        {!immersive && <SiteAnnouncement notice={notice} />}
         <NotificationDrawer open={notificationOpen} state={notifications} center={center.current} />
         <ShellMain className={`app-main${authPage ? ' auth-main' : ''}${data.page === 'home' ? ' home-main' : ''}`}>
           {children}
@@ -394,7 +416,7 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
         )}
       </div>
 
-      {!authPage && !isEditorShell && data.page !== 'home' && (
+      {!authPage && !isEditorShell && !immersive && data.page !== 'home' && (
         <aside className={`ac-service-dock${dockCollapsed ? ' is-collapsed' : ''}`} aria-label="快捷工具坞">
           <div className="ac-service-dock__list">
             <a className="ac-service-dock__item is-active" href="/create">
@@ -405,13 +427,13 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
               <ThunderboltOutlined aria-hidden />
               <span>2K图</span>
             </a>
-            <a className="ac-service-dock__item" href="/digital-human">
+            <a className="ac-service-dock__item" href="/digital-human?tab=video">
               <VideoCameraOutlined aria-hidden />
-              <span>数字人</span>
+              <span>制片</span>
             </a>
-            <a className="ac-service-dock__item" href="/ai-config">
-              <SettingOutlined aria-hidden />
-              <span>引擎</span>
+            <a className="ac-service-dock__item" href="/distribution">
+              <ShareAltOutlined aria-hidden />
+              <span>发布</span>
             </a>
           </div>
           <button

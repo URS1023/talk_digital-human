@@ -67,6 +67,7 @@ export default function Projects({ data }: { data: ApiData }) {
     if (!library && failure) { navigatePage(urlFor(updated).href); return; }
     setFilters(updated); setSelected([]); setLoading(true);
     history.replaceState(history.state, '', urlFor(updated));
+    window.dispatchEvent(new Event('workspace-tab'));
   }
 
   useEffect(() => {

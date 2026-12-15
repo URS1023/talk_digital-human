@@ -76,3 +76,40 @@ def test_native_textbook_keeps_book_and_generated_deck(workspace, width):
     expect(page.get_by_role("link", name="精修课件")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     assert not errors
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_video_tab_does_not_remount_the_current_draft(workspace, width):
+    page, load = workspace
+    page.set_viewport_size(dict(width=width, height=900))
+    page.route("**/api/digital-human/**", lambda r: r.fulfill(json={"online": False, "models": [], "jobs": []}))
+    load("pages/digital_human/index.html", path="/digital-human?tab=video&source=custom")
+    expect(page.locator(".app-sidebar")).to_have_count(0)
+    expect(page.locator('.cw-back a[href="/projects"]')).to_be_visible()
+    title = page.locator(".ant-input-group-wrapper").filter(has_text="视频标题").locator("input")
+    title.fill("沉浸制片中正在修改的标题")
+    page.get_by_role("tab", name="我的定制", exact=True).click()
+    expect(page.locator(".app-sidebar")).to_have_count(1)
+    page.get_by_role("tab", name="视频制片", exact=True).click()
+    expect(title).to_have_value("沉浸制片中正在修改的标题")
+    expect(page.locator(".app-sidebar")).to_have_count(0)
+    assert parse_qs(urlsplit(page.url).query)["tab"] == ["video"]
+
+
+def test_portal_access_and_status_retry(workspace):
+    page, load = workspace
+    page.route("**/api/workspace/availability", lambda r: r.fulfill(status=503, json={}))
+    load("pages/project/projects_list.html", path="/projects", user={"username": "creator", "is_admin": False})
+    assert not page.locator('aside a[href="/ai-config"]').count()
+    expect(page.locator('aside a[href="/projects?tab=textbooks"]')).to_be_visible()
+    expect(page.locator('aside a[href="/digital-human?tab=custom"]')).to_be_visible()
+    page.get_by_role("button", name="查看创作工具状态").click()
+    expect(page.get_by_text("暂时无法读取状态。")).to_be_visible()
+    page.route("**/api/workspace/availability", lambda r: r.fulfill(json={"tools": {
+        "renderer": "online", "textbook": "offline", "presenter": "online", "tts": "configured", "llm": "unconfigured"}}))
+    page.get_by_role("button", name="重新检查").click()
+    expect(page.locator(".cw-availability").get_by_text("在线", exact=True)).to_have_count(2)
+    assert not page.locator('.cw-availability a[href="/ai-config"]').count()
+    load("pages/project/scenarios.html", path="/scenarios")
+    expect(page.locator(".app-sidebar")).to_have_count(0)
+    expect(page.locator('.cw-back a[href="/dashboard"]')).to_be_visible()
