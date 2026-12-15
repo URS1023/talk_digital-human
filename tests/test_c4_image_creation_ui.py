@@ -202,3 +202,113 @@ def test_new_topic_or_account_does_not_inherit_2k_settings(ui_page, change):
     page.get_by_role("button", name="更多高级选项").click()
     expect(page.get_by_role("textbox", name="补充风格要求")).to_have_value("")
     assert not state["errors"]
+
+
+def test_2k_browser_forward_restores_changed_title_and_options(ui_page):
+    page, _ = ui_page
+    state = start_image_wizard(page)
+    page.locator(".ac-topic-pill").click()
+    page.get_by_role("textbox", name="2K 视觉课件标题").fill("参数页改过的标题")
+    page.get_by_role("textbox", name="2K 视觉课件内容要求").fill("修改后的要点")
+    page.locator(".ac-topic-pill").click()
+    page.get_by_role("radio", name="教学插画").check()
+    page.get_by_role("radio", name="3:4 宣传海报").check()
+    page.go_back()
+    expect(page.get_by_role("textbox", name="2K 视觉画册主题")).to_have_value("参数页改过的标题")
+    page.go_forward()
+    expect(page.locator(".ac-topic-pill")).to_contain_text("参数页改过的标题")
+    expect(page.get_by_role("radio", name="教学插画")).to_be_checked()
+    expect(page.get_by_role("radio", name="3:4 宣传海报")).to_be_checked()
+    page.locator(".ac-topic-pill").click()
+    expect(page.get_by_role("textbox", name="2K 视觉课件内容要求")).to_have_value("修改后的要点")
+    assert not state["errors"]
+
+
+@pytest.mark.parametrize("phase", ["create", "outline", "failure"])
+def test_2k_browser_forward_rejoins_the_inflight_submission(ui_page, phase):
+    page, _ = ui_page
+    state = start_image_wizard(page)
+    pending, calls = [], []
+
+    def submit(route):
+        creating = urlsplit(route.request.url).path.endswith("/projects")
+        calls.append("create" if creating else "outline")
+        if creating == (phase == "create"):
+            pending.append(route)
+        else:
+            route.fulfill(json={"project": {"id": "only-once"}})
+
+    page.route("**/api/banana-slides/projects", submit)
+    page.route("**/api/banana-slides/projects/only-once/generate-outline", submit)
+    page.route("**/courseware/artwork/only-once", lambda route: route.fulfill(
+        body="<h1>同一份原稿</h1>", content_type="text/html; charset=utf-8"))
+    with page.expect_request(lambda req: req.url.endswith("/projects" if phase == "create" else "/generate-outline")):
+        page.get_by_role("button", name="生成大纲并确认").click()
+    page.go_back()
+    expect(page.get_by_role("textbox", name="2K 视觉画册主题")).to_have_value("原主题")
+    assert len(pending) == 1
+    if phase == "failure":
+        pending.pop().fulfill(status=503, json={"detail": "生成服务暂时不可用"})
+        page.go_forward()
+        expect(page.get_by_role("link", name="打开原稿重试")).to_have_attribute("href", "/courseware/artwork/only-once")
+        expect(page.get_by_role("button", name="生成大纲并确认")).to_be_disabled()
+    else:
+        page.go_forward()
+        expect(page.get_by_role("radio", name="商业宣传手册")).to_be_checked()
+        expect(page.get_by_role("button", name="正在生成大纲")).to_be_disabled()
+        pending.pop().fulfill(json={"project": {"id": "only-once"}})
+        expect(page.get_by_role("heading", name="同一份原稿")).to_be_visible()
+    assert calls == ["create", "outline"]
+    assert not state["errors"]
+
+
+def test_2k_failed_creation_unblocks_explicit_retry_without_replaying_on_forward(ui_page):
+    page, _ = ui_page
+    state = start_image_wizard(page)
+    writes = []
+
+    def submit(route):
+        writes.append(route.request.post_data_json)
+        if len(writes) == 1:
+            route.fulfill(status=503, json={"detail": "暂时无法保存原稿"})
+        else:
+            route.fulfill(json={"project": {"id": "after-retry"}})
+
+    page.route("**/api/banana-slides/projects", submit)
+    page.route("**/api/banana-slides/projects/after-retry/generate-outline",
+               lambda route: route.fulfill(json={"project": {"id": "after-retry"}}))
+    page.route("**/courseware/artwork/after-retry", lambda route: route.fulfill(
+        body="<h1>重试已成功</h1>", content_type="text/html; charset=utf-8"))
+    generate = page.get_by_role("button", name="生成大纲并确认")
+    generate.click()
+    expect(page.get_by_text("暂时无法保存原稿")).to_be_visible()
+    expect(generate).to_be_enabled()
+    page.go_back()
+    expect(page.get_by_role("textbox", name="2K 视觉画册主题")).to_have_value("原主题")
+    page.go_forward()
+    expect(generate).to_be_enabled()
+    assert len(writes) == 1
+    generate.click()
+    expect(page.get_by_role("heading", name="重试已成功")).to_be_visible()
+    assert len(writes) == 2 and writes[0] == writes[1]
+    assert not state["errors"]
+
+
+def test_2k_late_completion_cannot_redirect_a_different_draft(ui_page):
+    page, _ = ui_page
+    state = start_image_wizard(page)
+    held = []
+    page.route("**/api/banana-slides/projects", lambda route: route.fulfill(json={"project": {"id": "first"}}))
+    page.route("**/api/banana-slides/projects/first/generate-outline", lambda route: held.append(route))
+    with page.expect_request("**/api/banana-slides/projects/first/generate-outline"):
+        page.get_by_role("button", name="生成大纲并确认").click()
+    page.go_back()
+    page.get_by_role("textbox", name="2K 视觉画册主题").fill("另一个作品")
+    page.get_by_role("button", name="进入 2K 参数配置").click()
+    expect(page.get_by_role("radio", name="商业宣传手册")).to_be_checked()
+    with page.expect_response("**/api/banana-slides/projects/first/generate-outline"):
+        held.pop().fulfill(json={"project": {"id": "first"}})
+    page.locator(".ac-topic-pill").click()
+    expect(page.get_by_role("textbox", name="2K 视觉课件标题")).to_have_value("另一个作品")
+    expect(page.get_by_role("button", name="生成大纲并确认")).to_be_enabled()
+    assert not state["errors"]

@@ -2,13 +2,20 @@ import { createContext, useContext, useRef, useState, type MutableRefObject, typ
 import type { ApiData } from '../api';
 import type { ChatTurn } from './creation-assistant';
 
-type ImageDraft = {
+// The two requests can finish while the user is on the previous wizard step.
+// Share the original promises so revisiting the step never issues a second POST.
+export type ImageSubmission = {
+  project: Promise<{ id: string }>;
+  outline?: Promise<unknown>;
+};
+export type ImageDraft = {
+  entry: string;
   title: string; notes: string;
   options?: {
     source: 'idea' | 'outline' | 'descriptions'; pages: number; style: string; detail: string;
     ratio: string; resolution: string; language: string; extraStyle: string; advanced: boolean;
   };
-  recovery?: { href: string; message: string };
+  submission?: ImageSubmission;
 };
 type Draft = {
   fields?: ApiData; files: File[]; sourceTab: string; locked: boolean;

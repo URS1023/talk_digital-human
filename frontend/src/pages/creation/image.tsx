@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, App, Button, Input, InputNumber, Select } from 'antd';
 import { ArrowLeftOutlined, ArrowRightOutlined, CheckOutlined, DownOutlined, EditOutlined, UpOutlined } from '@ant-design/icons';
 import { bananaApi, type BananaModuleStatus } from '../../components/banana-slides/types';
-import { useCreationDraft } from '../../components/creation-draft';
+import { type ImageDraft, type ImageSubmission, useCreationDraft } from '../../components/creation-draft';
 import { YUNZHI_ICONS, YunzhiIcon } from '../../components/yunzhi-assets';
 import { navigatePage } from '../../navigation';
 import './image.css';
@@ -31,14 +31,14 @@ export default function ImagePage() {
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const { draft } = useCreationDraft();
-  const [initial] = useState(() => {
+  const [initial] = useState<ImageDraft>(() => {
+    const entry = location.pathname + location.search;
     const query = new URLSearchParams(location.search);
     const title = query.get('topic') || '';
     const saved = draft.current.image;
-    if (query.get('step') === 'params' && !query.has('brief') && saved?.title.trim() === title.trim()) {
-      return saved;
-    }
-    return { title, notes: query.get('brief') || '', options: undefined, recovery: undefined };
+    // Back/Forward restores the original URL even when the user has edited the pill.
+    if (saved?.entry === entry) return saved;
+    return { entry, title, notes: query.get('brief') || '' };
   });
   const options = initial.options;
   const [expanded, setExpanded] = useState(!initial.title.trim());
@@ -53,22 +53,45 @@ export default function ImagePage() {
   const [resolution, setResolution] = useState(options?.resolution ?? '2K');
   const [language, setLanguage] = useState(options?.language ?? 'zh');
   const [extraStyle, setExtraStyle] = useState(options?.extraStyle ?? '');
-  const [saving, setSaving] = useState(false);
-  const [draftError, setDraftError] = useState(initial.recovery);
-  const submitting = useRef(false);
-  const mounted = useRef(false);
+  const [submission, setSubmission] = useState(initial.submission);
+  const [draftError, setDraftError] = useState<{ href: string; message: string }>();
+  const saving = !!submission && !draftError;
 
   useEffect(() => {
     draft.current.image = {
-      title, notes, recovery: draftError,
+      entry: initial.entry, title, notes, submission,
       options: { source, pages, style, detail, ratio, resolution, language, extraStyle, advanced },
     };
-  }, [draft, title, notes, draftError, source, pages, style, detail, ratio, resolution, language, extraStyle, advanced]);
+  }, [draft, initial.entry, title, notes, submission, source, pages, style, detail, ratio, resolution, language, extraStyle, advanced]);
 
   useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
+    if (!submission) return;
+    let active = true;
+    async function resume(task: ImageSubmission) {
+      let href = '';
+      try {
+        const project = await task.project;
+        if (!active) return;
+        href = '/courseware/artwork/' + encodeURIComponent(project.id);
+        task.outline ??= bananaApi.generateOutline(project.id);
+        await task.outline;
+        if (active && draft.current.image?.submission === task) {
+          draft.current.image = undefined;
+          location.assign(href);
+        }
+      } catch (reason) {
+        if (!active) return;
+        const why = (reason as Error).message || '请稍后重试';
+        if (href) setDraftError({ href, message: why });
+        else {
+          setSubmission(undefined);
+          message.error(why);
+        }
+      }
+    }
+    void resume(submission);
+    return () => { active = false; };
+  }, [draft, message, submission]);
 
   useEffect(() => {
     let active = true;
@@ -86,18 +109,16 @@ export default function ImagePage() {
     return () => { active = false; };
   }, [retry]);
 
-  async function create() {
+  function create() {
     const idea = [title.trim(), notes.trim()].filter(Boolean).join('\n');
     if (!idea || (source !== 'idea' && !notes.trim())) {
       setExpanded(true);
       return void message.warning(source === 'idea' ? '请输入课件主题或内容要求' : '请填写要导入的内容');
     }
-    if (submitting.current || !settings?.presets.some(p => p.id === style)) return;
-    submitting.current = true;
-    setSaving(true);
-    let href = '';
-    try {
-      const project = await bananaApi.createProject({
+    const image = draft.current.image;
+    if (!image || image.submission || !settings?.presets.some(p => p.id === style)) return;
+    image.submission = {
+      project: bananaApi.createProject({
         title: title.trim() || idea.slice(0, 40),
         creation_type: source,
         idea_prompt: source === 'idea' ? idea : '',
@@ -110,24 +131,9 @@ export default function ImagePage() {
         language,
         resolution,
         aspect_ratio: ratio,
-      });
-      href = '/courseware/artwork/' + encodeURIComponent(project.id);
-      if (!mounted.current) return;
-      await bananaApi.generateOutline(project.id);
-      if (mounted.current) {
-        draft.current.image = undefined;
-        location.assign(href);
-      }
-    } catch (reason) {
-      if (!mounted.current) return;
-      const why = (reason as Error).message || '请稍后重试';
-      if (href) setDraftError({ href, message: why });
-      else {
-        submitting.current = false;
-        message.error(why);
-      }
-      setSaving(false);
-    }
+      }),
+    };
+    setSubmission(image.submission);
   }
 
   const locked = saving || !!draftError;

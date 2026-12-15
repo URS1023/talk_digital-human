@@ -129,15 +129,16 @@ function CreateStartHero() {
     const title = topic.trim();
     const brief = notes.trim();
     const sameTopic = previous?.title.trim() === title;
-    draft.current.image = {
-      title, notes: brief,
-      options: sameTopic ? previous?.options : undefined,
-      recovery: sameTopic && previous?.notes.trim() === brief ? previous?.recovery : undefined,
-    };
     // A pasted outline can be much longer than a URL. Keep it in the account-scoped draft.
     const params = new URLSearchParams({ step: 'params' });
     if (title) params.set('topic', title);
-    navigatePage('/create/image2k?' + params);
+    const entry = '/create/image2k?' + params;
+    draft.current.image = {
+      entry, title, notes: brief,
+      options: sameTopic ? previous?.options : undefined,
+      submission: sameTopic && previous?.notes.trim() === brief ? previous?.submission : undefined,
+    };
+    navigatePage(entry);
   }
 
   return (
