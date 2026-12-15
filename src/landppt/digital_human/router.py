@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from ..auth.middleware import get_current_admin_user, get_current_user_required
 from ..database.models import User
+from ..distribution.delivery import watermark_video
 from ..web.route_modules.support import _apply_no_store_headers, templates
 from .client import DigitalHumanError
 from .service import MAX_UPLOAD_BYTES, digital_human_service
@@ -459,6 +460,7 @@ async def download_dh_job_video(
 ):
     try:
         path, filename = await asyncio.to_thread(digital_human_service.resolve_job_video, user.id, job_id)
+        path = await asyncio.to_thread(watermark_video, path, user.id, "video", job_id)
         headers: Dict[str, str] = {"Cache-Control": "private, no-store"}
         if download:
             headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
@@ -477,6 +479,7 @@ async def download_dh_page_video(
         path, _filename = await asyncio.to_thread(
             digital_human_service.resolve_job_video, user.id, job_id, position
         )
+        path = await asyncio.to_thread(watermark_video, path, user.id, "video", job_id)
         return FileResponse(
             str(path),
             media_type="video/mp4",

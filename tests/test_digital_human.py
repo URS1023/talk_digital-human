@@ -713,6 +713,14 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
             assert seg_resp.status_code == 200
             assert len(seg_resp.content) > 10_000
 
+            # The original is kept private even if the caller omits the download flag.
+            with patch("landppt.digital_human.router.watermark_video", return_value=sample_mp4) as mark:
+                for suffix in ("/video", "/video?download=true", "/pages/1/video"):
+                    response = client.get(f"/api/digital-human/jobs/{job_id}{suffix}")
+                    assert response.content == sample_mp4.read_bytes()
+                    assert mark.call_args.args[1:] == (user_id, "video", job_id)
+                assert mark.call_count == 3
+
             # Jobs list endpoint & delete
             list_jobs = client.get("/api/digital-human/jobs").json()["jobs"]
             assert any(j["id"] == job_id for j in list_jobs)
