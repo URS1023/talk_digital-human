@@ -456,14 +456,28 @@ def test_project_detail_draft_and_legacy_content_remain_bounded(
         assert page.locator(".outline-panel").count() == 0
 
 
+def open_project_rename(page, load, template="projects_list"):
+    dashboard = template == "project_dashboard"
+    row = dict(id="sample", title="示例项目", scenario="general", status="completed",
+               kind="landppt", updated_at=1, folder="", page_count=1)
+    page.route("**/api/workspace/assets?*", lambda route: route.fulfill(json={
+        "items": [row], "page": 1, "total": 1, "folders": [],
+        "statuses": {"completed": 1, "draft": 0, "in_progress": 0},
+    }))
+    load(f"pages/project/{template}.html", path="/dashboard" if dashboard else "/library/courseware",
+         collection="courseware", recent_projects=[])
+    trigger = page.get_by_role("button", name="示例项目 更多操作")
+    trigger.click()
+    page.get_by_role("menuitem", name="重命名", exact=True).click()
+    return trigger
+
+
 @pytest.mark.parametrize("template", ["projects_list", "project_dashboard"])
 def test_project_dialog_traps_focus_and_restores_trigger(ui_page, template):
     from playwright.sync_api import expect
 
     page, load = ui_page
-    load(f"pages/project/{template}.html")
-    trigger = page.get_by_role("button", name="重命名").first
-    trigger.click()
+    trigger = open_project_rename(page, load, template)
     dialog = page.get_by_role("dialog", name="重命名项目")
     dialog.wait_for()
     field = dialog.get_by_role("textbox", name="项目名称")
@@ -503,8 +517,7 @@ def test_config_tabs_support_keyboard_selection(ui_page):
 
 def test_shared_confirm_can_open_above_project_dialog(ui_page):
     page, load = ui_page
-    load("pages/project/projects_list.html")
-    page.get_by_role("button", name="重命名").first.click()
+    open_project_rename(page, load)
     page.wait_for_timeout(70)
     page.evaluate("() => { window.confirmResult = Notify.confirm('示例确认'); }")
     page.locator(".ln-dialog-overlay").wait_for()
@@ -533,7 +546,7 @@ def test_shared_confirm_can_open_above_project_dialog(ui_page):
         ),
         (
             "pages/admin/users.html",
-            "/admin",
+            "/admin/users",
             "#createUserBtn",
             ".ant-modal",
         ),
@@ -682,10 +695,11 @@ def test_primary_controls_share_scale_across_app_shells(
 
     page, load = ui_page
     page.set_viewport_size({"width": width, "height": 844})
-    load(template, path=path)
     if path == "/projects":
-        page.get_by_role("button", name="重命名").first.click()
-    elif path == "/ai-config":
+        open_project_rename(page, load)
+    else:
+        load(template, path=path)
+    if path == "/ai-config":
         page.locator("#field-openai_api_key").wait_for()
     elif path == "/admin/users":
         page.get_by_role("button", name="新建用户", exact=True).click()
@@ -702,11 +716,13 @@ def test_primary_controls_share_scale_across_app_shells(
     assert visible_control.bounding_box()["height"] <= (46 if width < 600 else 42)
     primary = page.locator(button).first
     assert primary.evaluate("e => getComputedStyle(e).fontSize") == "13px"
-    assert primary.evaluate("e => getComputedStyle(e).borderRadius") == "999px"
-    assert (
-        primary.evaluate("e => getComputedStyle(e).backgroundColor")
-        == "rgb(245, 245, 245)"
-    )
+    assert primary.evaluate("e => getComputedStyle(e).borderRadius") == "12px"
+    assert primary.evaluate("""element => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--lp-primary)"; element.append(probe);
+      const matches = getComputedStyle(probe).color === getComputedStyle(element).backgroundColor;
+      probe.remove(); return matches;
+    }""")
     colors = primary.evaluate(
         "e => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor]"
     )
