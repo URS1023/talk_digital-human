@@ -25,7 +25,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import SecretStr
 
@@ -42,6 +42,7 @@ from .course_builder.web_mineru import import_mineru, log_tail, mineru_command
 from .course_builder.web_models import CourseUnit, Generation, Provider, SplitOptions
 from .course_builder.web_sources import inspect_pdf, split_document
 from .mineru_http import check_mineru_health, get_mineru_web_url
+from .library import list_figures, read_figure
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -85,7 +86,8 @@ def _project_path(user_id: int, project_id: str) -> Path:
     if not re.fullmatch(r"[a-f0-9]{32}", project_id):
         raise HTTPException(404, "找不到教材项目")
     path = _user_root(user_id) / project_id
-    if not (path / "project.json").is_file():
+    if (not path.resolve().is_relative_to(_user_root(user_id))
+            or not (path / "project.json").is_file()):
         raise HTTPException(404, "找不到教材项目")
     return path
 
@@ -486,6 +488,24 @@ async def eduslide_get_page(
     if not 1 <= number <= value["page_count"]:
         raise HTTPException(404, "页码不存在")
     return {"text": value["pages"][number - 1]}
+
+
+@router.get("/api/eduslide/projects/{project_id}/figures")
+async def eduslide_figures(
+    project_id: str, response: Response, page: int = Query(1, ge=1),
+    page_size: int = Query(24, ge=1, le=100), q: str = Query("", max_length=160),
+    user: User = Depends(get_current_user_required),
+):
+    _apply_no_store_headers(response)
+    return await asyncio.to_thread(list_figures, user.id, project_id, page, page_size, q)
+
+
+@router.get("/api/eduslide/projects/{project_id}/figures/{figure_id}")
+async def eduslide_figure(
+    project_id: str, figure_id: str, user: User = Depends(get_current_user_required),
+):
+    path = await asyncio.to_thread(read_figure, user.id, project_id, figure_id)
+    return FileResponse(path, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @router.put("/api/eduslide/projects/{project_id}/units")
