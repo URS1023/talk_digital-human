@@ -139,11 +139,6 @@ body.landppt-editor { padding: 0; background: var(--lp-bg); }
 .generator-ant-chrome .project-workspace-title h1 { min-width: 0; font-size: 15px; line-height: 1.4; }
 .generator-ant-chrome .project-workspace-meta { flex-wrap: nowrap; min-width: 0; margin: 0; overflow: hidden; }
 .generator-ant-chrome .project-workspace-meta > .subtle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.generator-ant-chrome .project-stages .ant-steps { padding: 0 4px; }
-.generator-ant-chrome .project-stages .ant-steps-item { padding-block: 0 !important; }
-.generator-ant-chrome .project-stages .ant-steps-item-wrapper { padding-block: 5px !important; }
-.generator-ant-chrome .project-stages .ant-steps-item-title { font-size: 13px; line-height: 24px; }
-.generator-ant-chrome .project-stages .ant-steps-item-icon { width: 22px; height: 22px; line-height: 22px; font-size: 12px; margin-inline-end: 6px; }
 .generator-ant-status { padding: 6px 12px; }
 .generator-ant-status .ant-progress { line-height: 1; }
 .generator-ant-status .ant-progress-line { margin-block: 2px 0; }
@@ -202,7 +197,6 @@ body.landppt-editor { padding: 0; background: var(--lp-bg); }
   .workspace-route-body .detail-project-actions { width: 100%; }
 }
 .workspace-route-body[hidden] { display: none; }
-.workspace-route-body .project-stages { display: none; }
 .workspace-route-body .todo-ant-form-grid { grid-template-columns: minmax(0, 1fr); }
 .workspace-route-body .project-workspace-top { align-items: flex-start; }
 .workspace-route-body .project-workspace-title { min-width: 120px; }

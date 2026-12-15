@@ -5,7 +5,7 @@ import { errorText, request, type ApiData } from '../api';
 import { useNativeFeedback } from '../components/native-feedback';
 import { UnattendedPanel } from '../components/unattended';
 import { TodoOutline } from '../components/todo-outline';
-import { ProjectStages, ProjectWorkspaceHeader } from '../components/project-stages';
+import { ProjectWorkspaceHeader } from '../components/project-stages';
 import { createOutlineController } from '../controllers/outline-controller';
 import { contentSource, sourceExtensions as extensions } from '../components/source-materials';
 import { ProjectSources, type SourceSummary } from '../components/project-sources';
@@ -122,8 +122,15 @@ export default function Todo({ data, active = true }: { data: ApiData; active?: 
   return <div className="todo-ant-page">
     <ProjectWorkspaceHeader back={{ href: base, label: '返回项目详情' }} title={data.title}
       meta={<><Tag>{data.generationMode === 'package' ? '快速模式 · 模板包' : '自由设计'}</Tag><a href="/ai-config#jev-config">决策模型配置</a></>}
-      actions={(data.hasOutline || data.hasOutput) && <Space wrap>{data.hasOutline && <Button href={`${base}/template-selection?mode=package`}>快速模式设置</Button>}{data.hasOutput && <Button href={`${base}/preview`} target="_blank" rel="noopener" icon={<EyeOutlined aria-hidden />}>预览 PPT</Button>}</Space>}
-      stages={<ProjectStages projectId={data.projectId} state={data.workspace} current="planning" />} />
+      actions={<Space wrap>
+        {data.hasOutline && !readOnly && !data.unattendedActive && !data.hasOutput && <>
+          <Button href={`${base}/template-selection`}>选择模板</Button>
+          <Button href={`${base}/template-selection?mode=package`}>快速模式设置</Button>
+        </>}
+        {(readOnly || data.unattendedActive) && data.workspace?.generating && <Button href={base + '/todo'}>查看生成进度</Button>}
+        {data.hasOutput && <><Button href={base + '/fullscreen'} target="_blank" rel="noopener" icon={<EyeOutlined aria-hidden />}>预览 PPT</Button>
+          <Button type="primary" href={base + '/edit'}>编辑课件</Button></>}
+      </Space>} />
     {(readOnly || data.hasOutput) && <Alert showIcon type="info" className="page-error" title={readOnly ? '生成任务进行中，可查看大纲，完成后再编辑。' : '大纲修改不会自动更新已生成页面，请在编辑器中调整页面。'} />}
     <div id={active ? "unattendedMonitor" : undefined}>{active && <UnattendedPanel projectId={data.projectId} initiallyActive={!!data.unattendedActive} onUpdate={run => { if (!data.hasOutline && run.stages?.some((stage: ApiData) => stage.id === 'outline' && stage.status === 'completed')) reloadSoon(600); }} onComplete={run => reloadSoon(run.task_status === 'completed' ? 1500 : 6000)} />}</div>
     {confirmed && <div className="todo-source-controls"><Typography.Text type="secondary">项目资料</Typography.Text><ProjectSources projectId={data.projectId} disabled={readOnly || outlineBusy || !!data.unattendedActive} onOpenChange={setSourceOpen} onSaved={setSourceSummary} /></div>}

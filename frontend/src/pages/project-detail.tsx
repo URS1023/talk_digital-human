@@ -3,7 +3,7 @@ import { Alert, App, Button, Card, Collapse, Descriptions, Dropdown, Form, Input
 import { ArrowLeftOutlined, ArrowUpOutlined, ArrowDownOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined, RobotOutlined, UnorderedListOutlined, AppstoreOutlined, PlusOutlined, MoreOutlined, InboxOutlined, FileTextOutlined, CheckCircleOutlined, ClockCircleOutlined, DashboardOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { modalFocus } from '../components/modal-focus';
-import { activeStage as workspaceActiveStage, ProjectStages } from '../components/project-stages';
+import { ProjectActions } from '../components/project-stages';
 import { projectPath, projectStates } from '../components/projects';
 import { navigatePage } from '../navigation';
 import { progressPercent } from '../progress';
@@ -174,7 +174,6 @@ export default function ProjectDetail({ data }: { data: ApiData }) {
         else if (key !== 'files' && key !== 'sources') { confirmationTrigger.current = projectMenuTrigger.current; setConfirmation({ kind: key === 'archive' ? 'archive' : 'delete' }); }
       } }} disabled={pending}><Button ref={projectMenuTrigger} disabled={pending} aria-label="项目更多操作" icon={<MoreOutlined aria-hidden />} /></Dropdown>
     </Space></div>
-    <ProjectStages projectId={project.project_id} state={data.workspace} current={workspaceActiveStage(data.workspace)} hub />
     <div className={`detail-overview${data.board ? ' detail-overview--with-progress' : ''}`}>
       <Card size="small" title={<span className="detail-card-title"><FileTextOutlined aria-hidden />项目信息</span>} className="detail-info-card" extra={<span className="detail-version-badge">v{project.version}</span>}>
         <Descriptions size="small" column={{ xs: 1, sm: 2 }} items={[
@@ -186,10 +185,10 @@ export default function ProjectDetail({ data }: { data: ApiData }) {
           { key: 'id', label: '项目 ID', children: <code>{project.project_id}</code>, span: 2 },
         ]} />
       </Card>
-      {data.board && <Card size="small" title={<span className="detail-card-title"><DashboardOutlined aria-hidden />进度概览</span>} className="detail-progress-card"><div className="detail-progress-summary"><div><strong>{project.status === 'completed' ? '演示文稿已就绪' : activeStage?.name || '等待下一阶段'}</strong><p className="subtle">{data.board.stages.filter((stage: ApiData) => stage.status === 'completed').length} / {data.board.stages.length} 个阶段已完成</p></div><span>{progressPercent(data.board.progress)}<small>%</small></span></div><Progress percent={progressPercent(data.board.progress)} size="small" showInfo={false} strokeColor={project.status === 'completed' ? 'var(--lp-success)' : 'var(--lp-primary)'} /><Collapse ghost className="detail-stage-list" defaultActiveKey={project.status === 'completed' ? [] : ['stages']} items={[{
+      {data.board && <Card size="small" title={<span className="detail-card-title"><DashboardOutlined aria-hidden />进度概览</span>} className="detail-progress-card" extra={<ProjectActions projectId={project.project_id} state={data.workspace} />}><div className="detail-progress-summary"><div><strong>{project.status === 'completed' ? '演示文稿已就绪' : activeStage?.name || '等待下一阶段'}</strong><p className="subtle">{data.board.stages.filter((stage: ApiData) => stage.status === 'completed').length} / {data.board.stages.length} 个阶段已完成</p></div><span>{progressPercent(data.board.progress)}<small>%</small></span></div><Progress percent={progressPercent(data.board.progress)} size="small" showInfo={false} strokeColor={project.status === 'completed' ? 'var(--lp-success)' : 'var(--lp-primary)'} /><Collapse ghost className="detail-stage-list" defaultActiveKey={project.status === 'completed' ? [] : ['stages']} items={[{
         key: 'stages', label: <span>阶段状态 <span className="subtle">{data.board.stages.length} 个阶段</span></span>, children: data.board.stages.map((stage: ApiData) => <div key={stage.id} className="stage-row">
           <div className="stage-info"><strong>{stage.name}</strong><p className="stage-description">{stage.description}</p>{stage.status === 'running' && <Progress size="small" percent={progressPercent(stage.progress)} />}</div>
-          {stage.status === 'completed' ? <Tag color="success" icon={<CheckCircleOutlined aria-hidden />}>已完成</Tag> : <Button size="small" href={`${base}/todo`} danger={stage.status === 'failed'}>{stage.status === 'running' ? '查看进度' : stage.status === 'failed' ? '重试' : stage.id === 'outline_generation' ? '生成大纲' : stage.id === 'ppt_creation' ? '生成PPT' : '开始'}</Button>}
+          {stage.status === 'completed' ? <Tag color="success" icon={<CheckCircleOutlined aria-hidden />}>已完成</Tag> : <Button size="small" href={base + (stage.id === 'outline_generation' ? '/todo?view=planning' : '/todo')} danger={stage.status === 'failed'}>{stage.status === 'running' ? '查看进度' : stage.status === 'failed' ? '重试' : stage.id === 'outline_generation' ? '生成大纲' : stage.id === 'ppt_creation' ? '生成PPT' : '开始'}</Button>}
         </div>),
       }]} /></Card>}
     </div>

@@ -6,7 +6,7 @@ import { modalFocus } from '../components/modal-focus';
 import { UnattendedPanel } from '../components/unattended';
 import { GeneratorWizard } from '../components/generator-wizard';
 import { GeneratorPreview } from '../components/generator-preview';
-import { ProjectStages, ProjectWorkspaceHeader } from '../components/project-stages';
+import { ProjectWorkspaceHeader } from '../components/project-stages';
 import { createGeneratorController } from '../controllers/generator-controller';
 import { createTemplateWizardController } from '../controllers/template-wizard-controller';
 import './generator-chrome.css';
@@ -115,11 +115,14 @@ export default function GeneratorChrome({ data, active = true }: { data: ApiData
     <ProjectWorkspaceHeader back={{ href: base, label: '返回项目详情' }} title={data.title}
       meta={<Tag>{packageMode ? '快速模式 · 模板包' : '自由设计'}</Tag>}
       actions={<Space wrap size={8}><Space wrap className="generator-ant-actions" role="group" aria-label="幻灯片生成与查看">{visibleControls.map(control => <Button key={control.id} id={`ui-${control.id}`} aria-label={control.label} type={control.id === 'startBtn' || control.id === 'editorBtn' ? 'primary' : 'default'} danger={control.id === 'stopBtn'} disabled={control.disabled} loading={['startBtn', 'resumeBtn'].includes(control.id) && control.disabled} icon={control.icon} onClick={() => action(control.id)}>{control.label}</Button>)}</Space><Dropdown trigger={['click']} onOpenChange={open => { if (!open) queueMicrotask(() => settingsButton.current?.focus()); }} menu={{ items: [
+        { key: 'plan', label: <a href={base + '/todo?view=planning'}>查看大纲</a> },
+        ...(!running ? [
         { key: 'template', label: <a href={`${base}/template-selection?mode=${packageMode ? 'package' : 'freeform'}`}>{packageMode ? '快速模式设置' : '选择模板'}</a> },
         { key: 'mode', label: <a href={`${base}/template-selection?mode=${packageMode ? 'freeform' : 'package'}`}>{packageMode ? '切换到自由设计' : '切换到快速模式'}</a> },
+        ] : []),
         { key: 'model', label: <a href="/ai-config#jev-config">决策模型配置</a> },
       ] }}><Button ref={settingsButton} icon={<SettingOutlined aria-hidden />}>生成设置</Button></Dropdown></Space>}
-      stages={<ProjectStages projectId={data.projectId} state={data.workspace} current="generate" generating={running} />} />
+    />
     </header>
     <div className="content-area"><div className="editor-section">
     <div id={active ? "unattendedMonitor" : undefined} hidden={!monitorVisible}>{active && <UnattendedPanel projectId={data.projectId} initiallyActive={!!data.unattendedActive} onUpdate={run => setUnattendedStatus(run.task_status || run.status)} onVisibility={setMonitorVisible} onComplete={run => { setUnattendedStatus(run.task_status || run.status); if (!reloadTimer.current) reloadTimer.current = setTimeout(() => location.reload(), run.task_status === 'completed' ? 1500 : 6000); }} />}</div>
