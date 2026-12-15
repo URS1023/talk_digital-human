@@ -172,8 +172,8 @@ def test_post_ai_providers_route_never_writes_system_scope_for_non_admin(monkeyp
         },
     )
 
-    assert response.status_code == 200
-    assert response.json()["success"] is True
+    assert response.status_code == 403
+    update.assert_not_awaited()
     assert "landppt_base_url" not in _written_keys(update)
     assert _never_writes_system_scope(update)
 
@@ -282,9 +282,8 @@ async def test_update_config_never_promotes_admin_only_keys_on_per_user_write(mo
         user_id=7,
     )
 
-    assert ok is True
-    assert [call["key"] for call in captured["set_calls"]] == ["openai_model"]
-    assert captured["set_calls"][0]["user_id"] == 7
+    assert ok is False
+    assert captured["set_calls"] == []
 
 
 @pytest.mark.asyncio
@@ -299,7 +298,7 @@ async def test_update_config_promotes_admin_only_keys_only_with_explicit_admin_f
 
     assert ok is True
     writes = {call["key"]: call["user_id"] for call in captured["set_calls"]}
-    assert writes == {"landppt_base_url": None, "openai_model": 7}
+    assert writes == {"landppt_base_url": None, "openai_model": None}
 
 
 @pytest.mark.asyncio

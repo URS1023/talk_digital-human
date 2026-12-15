@@ -91,6 +91,7 @@ async def test_generate_image_accepts_width_height_payload(monkeypatch):
     from landppt.services.image.models import ImageProvider
 
     fake_service = _FakeImageService()
+    monkeypatch.setattr(image_api, "get_db_config_service", lambda: _FakeDbConfigService())
     monkeypatch.setattr(image_api, "get_image_service", lambda: fake_service)
 
     token = current_base_url.set("http://testserver")
@@ -98,7 +99,7 @@ async def test_generate_image_accepts_width_height_payload(monkeypatch):
         result = await image_api.generate_image(
             image_api.ImageGenerationRequest(
                 prompt="demo",
-                provider="openai_image",
+                provider="dalle",  # A creator cannot bypass the shared provider.
                 width=1536,
                 height=1024,
             ),

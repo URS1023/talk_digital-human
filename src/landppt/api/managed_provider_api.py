@@ -1,4 +1,4 @@
-"""Admin catalogue and authenticated per-user AI provider endpoints."""
+"""Administrator catalogue and shared AI provider settings."""
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -6,14 +6,16 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..auth.middleware import get_current_user_required
 from ..core.config import app_config
 from ..database.database import get_async_db
-from ..database.models import ManagedAIProvider, User, UserAIProviderConfig
+from ..database.models import ManagedAIProvider, User, UserAIProviderConfig, UserConfig
+from ..database.repositories import UserConfigRepository
+from ..services.runtime.global_provider import BINDING_PREFIX, system_credentials, system_owner
 from ..services.managed_provider_service import (
     ManagedProviderError,
     ManagedProviderService,
     ProviderInput,
+    provider_dict,
     UserProviderInput,
 )
 from ..web.admin_routes import get_admin_user_required, templates
@@ -100,12 +102,21 @@ async def edit_provider(
 
 @router.get("/api/managed-providers")
 async def user_catalogue(
-    user: User = Depends(get_current_user_required),
+    user: User = Depends(get_admin_user_required),
     session: AsyncSession = Depends(get_async_db),
 ):
+    credentials = {row.provider_id: row for row in await session.scalars(system_credentials())}
+    providers = await session.scalars(
+        select(ManagedAIProvider).order_by(
+            ManagedAIProvider.sort_order, ManagedAIProvider.created_at, ManagedAIProvider.id
+        )
+    )
     return {
         "success": True,
-        "providers": await ManagedProviderService(session).catalogue(user.id),
+        "providers": [
+            provider_dict(provider, credentials.get(provider.id))
+            for provider in providers if provider.is_active or provider.id in credentials
+        ],
     }
 
 
@@ -113,16 +124,29 @@ async def user_catalogue(
 async def save_user_provider(
     provider_id: str,
     data: UserProviderInput,
-    user: User = Depends(get_current_user_required),
+    user: User = Depends(get_admin_user_required),
     session: AsyncSession = Depends(get_async_db),
 ):
     try:
-        return {
-            "success": True,
-            "provider": await ManagedProviderService(session).save_user(
-                user.id, provider_id, data
-            ),
-        }
+        owner_id = await system_owner(session, provider_id)
+        if owner_id is None:
+            # A new system binding requires an explicit key. Never silently
+            # promote a pre-existing personal credential.
+            if not (data.api_key or "").strip():
+                raise HTTPException(400, "请填写要供全站使用的 API Key")
+            owner_id = user.id
+            saved = await UserConfigRepository(session).set_config(
+                user_id=None, key=BINDING_PREFIX + provider_id,
+                value=str(owner_id), category="managed_providers",
+            )
+            if not saved:
+                raise HTTPException(500, "无法保存全站提供商配置")
+        # save_user commits the binding and encrypted credential together.
+        provider = await ManagedProviderService(session).save_user(owner_id, provider_id, data)
+        from ..ai.providers import reload_ai_providers
+
+        reload_ai_providers()
+        return {"success": True, "provider": provider}
     except ManagedProviderError as exc:
         raise HTTPException(400, str(exc)) from None
 
@@ -130,23 +154,33 @@ async def save_user_provider(
 @router.delete("/api/managed-providers/{provider_id}/config")
 async def clear_user_provider(
     provider_id: str,
-    user: User = Depends(get_current_user_required),
+    user: User = Depends(get_admin_user_required),
     session: AsyncSession = Depends(get_async_db),
 ):
+    owner_id = await system_owner(session, provider_id)
+    if owner_id is not None:
+        await session.execute(
+            delete(UserAIProviderConfig).where(
+                UserAIProviderConfig.user_id == owner_id,
+                UserAIProviderConfig.provider_id == provider_id,
+            )
+        )
     await session.execute(
-        delete(UserAIProviderConfig).where(
-            UserAIProviderConfig.user_id == user.id,
-            UserAIProviderConfig.provider_id == provider_id,
+        delete(UserConfig).where(
+            UserConfig.user_id.is_(None), UserConfig.config_key == BINDING_PREFIX + provider_id,
         )
     )
     await session.commit()
+    from ..ai.providers import reload_ai_providers
+
+    reload_ai_providers()
     return {"success": True}
 
 
-async def _probe_config(session, user_id, provider_id, data):
+async def _probe_config(session, provider_id, data):
     try:
         return await ManagedProviderService(session).resolve(
-            user_id,
+            await system_owner(session, provider_id),
             provider_id,
             **(data.model_dump(exclude_unset=True) if data else {}),
         )
@@ -158,10 +192,10 @@ async def _probe_config(session, user_id, provider_id, data):
 async def provider_models(
     provider_id: str,
     data: UserProviderInput | None = None,
-    user: User = Depends(get_current_user_required),
+    user: User = Depends(get_admin_user_required),
     session: AsyncSession = Depends(get_async_db),
 ):
-    config = await _probe_config(session, user.id, provider_id, data)
+    config = await _probe_config(session, provider_id, data)
     try:
         async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
             response = await client.get(
@@ -190,10 +224,10 @@ async def provider_models(
 async def test_provider(
     provider_id: str,
     data: UserProviderInput | None = None,
-    user: User = Depends(get_current_user_required),
+    user: User = Depends(get_admin_user_required),
     session: AsyncSession = Depends(get_async_db),
 ):
-    config = await _probe_config(session, user.id, provider_id, data)
+    config = await _probe_config(session, provider_id, data)
     if not config.get("model"):
         raise HTTPException(400, "请先填写用于测试的模型名称")
     from ..ai import AIMessage, AIProviderFactory, MessageRole

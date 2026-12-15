@@ -50,28 +50,9 @@ class RuntimeConfigService:
         return getattr(self._service, name)
 
     def _get_current_ai_config(self, role: str='default'):
-        """获取当前最新的AI配置，支持用户级别配置，包括api_key和base_url（同步版本）"""
-        import asyncio
-        try:
-            loop = asyncio.get_running_loop()
-            logger.debug('_get_current_ai_config called from running loop, using global config')
-            if self.user_id is not None:
-                from ..db_config_service import get_db_config_service
-                user_config = get_db_config_service().get_all_config_sync(user_id=self.user_id)
-                role_field = ai_config.MODEL_ROLE_FIELDS.get(role, (f'{role}_model_provider', ''))[0]
-                name = self.provider_name or user_config.get(role_field) or user_config.get('default_ai_provider')
-                if is_managed_provider(name):
-                    return self._extract_ai_config_from_user_config(user_config, role)
-        except RuntimeError:
-            if self.user_id is not None:
-                try:
-                    result = self._get_current_ai_config_sync_impl(role)
-                    if result:
-                        return result
-                except ManagedProviderError:
-                    raise
-                except Exception as e:
-                    logger.warning(f'Failed to get user AI config: {e}')
+        """Use the same administrator settings in workers and inside an event loop."""
+        if self.user_id is not None:
+            return self._get_current_ai_config_sync_impl(role)
         return self._get_fallback_ai_config(role)
 
     def _get_current_ai_config_sync_impl(self, role: str='default'):
@@ -89,7 +70,7 @@ class RuntimeConfigService:
                 config_service = get_db_config_service()
                 user_config = await config_service.get_all_config(user_id=self.user_id)
                 role_field = ai_config.MODEL_ROLE_FIELDS.get(role, (f'{role}_model_provider', ''))[0]
-                name = self.provider_name or user_config.get(role_field) or user_config.get('default_ai_provider')
+                name = user_config.get(role_field) or user_config.get('default_ai_provider')
                 managed_config = None
                 if is_managed_provider(name):
                     from ..db_config_service import get_user_ai_provider_config
@@ -121,7 +102,7 @@ class RuntimeConfigService:
         """从用户配置中提取AI配置"""
         role_key = (role or 'default').lower()
         role_provider_key, role_model_key = ai_config.MODEL_ROLE_FIELDS.get(role_key, ('default_model_provider', 'default_model_name') if role_key == 'default' else (f'{role_key}_model_provider', f'{role_key}_model_name'))
-        provider = self.provider_name or user_config.get(role_provider_key) or user_config.get('default_ai_provider') or 'openai'
+        provider = user_config.get(role_provider_key) or user_config.get('default_ai_provider') or 'openai'
         model = user_config.get(role_model_key)
         if not model:
             provider_model_key = f'{provider}_model'
@@ -133,8 +114,8 @@ class RuntimeConfigService:
         reasoning_effort = 'medium'
         if is_managed_provider(provider):
             if managed_config is None:
-                from ..managed_provider_service import resolve_managed_provider_sync
-                managed_config = resolve_managed_provider_sync(self.user_id, provider)
+                from .global_provider import resolve_system_provider_sync
+                managed_config = resolve_system_provider_sync(provider)
             api_key = managed_config['api_key']
             base_url = managed_config['base_url']
             model = model or managed_config.get('model')
@@ -163,7 +144,7 @@ class RuntimeConfigService:
 
     def _get_fallback_ai_config(self, role: str='default'):
         """获取全局AI配置作为回退"""
-        role_settings = ai_config.get_model_config_for_role(role, provider_override=self.provider_name)
+        role_settings = ai_config.get_model_config_for_role(role, provider_override=self.provider_name if self.user_id is None else None)
         provider_config = ai_config.get_provider_config(role_settings.get('provider'))
         return {'llm_model': role_settings.get('model'), 'llm_provider': role_settings.get('provider'), 'temperature': getattr(ai_config, 'temperature', 0.7), 'max_tokens': getattr(ai_config, 'max_tokens', 2000), 'api_key': provider_config.get('api_key'), 'base_url': provider_config.get('base_url'), 'use_responses_api': bool(provider_config.get('use_responses_api')), 'enable_reasoning': bool(provider_config.get('enable_reasoning')), 'reasoning_effort': str(provider_config.get('reasoning_effort') or 'medium')}
 
@@ -235,7 +216,7 @@ class RuntimeConfigService:
         logger.info(f"AI配置已更新: provider={self.config['llm_provider']}, model={self.config['llm_model']}")
 
     def _build_execution_context(self, role: str, current_ai_config: Optional[Dict[str, Any]]=None, conversation_id: Optional[str] = None) -> ExecutionContext:
-        resolved_config = current_ai_config or self._get_current_ai_config()
+        resolved_config = current_ai_config or self._get_current_ai_config(role)
         source = 'user_db' if self.user_id is not None else 'global_config'
         return ExecutionContext.from_mapping(role, resolved_config, user_id=self.user_id, source=source, conversation_id=conversation_id)
 

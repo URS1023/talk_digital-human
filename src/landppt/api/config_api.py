@@ -1,6 +1,6 @@
 """
 Configuration management API for LandPPT
-Supports per-user isolated configuration and system-level defaults
+All configuration endpoints are administrator-only, including legacy aliases.
 """
 
 from typing import Dict, Any, List, Optional
@@ -13,7 +13,7 @@ from ..services.db_config_service import (
     DatabaseConfigService,
     get_user_llm_timeout_seconds,
 )
-from ..auth.middleware import get_current_admin_user, get_current_user_required
+from ..web.admin_routes import get_admin_user_required
 from ..database.models import User
 from ..services.research_config import redact_inherited_research_keys
 
@@ -32,11 +32,11 @@ class DefaultProviderRequest(BaseModel):
 
 
 # ==================== User Config Endpoints ====================
-# These endpoints allow users to manage their own configuration
+# Keep the former personal paths as administrator-only aliases for existing clients.
 
 @router.get("/api/config/user")
 async def get_user_config(
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Get current user's configuration (merged with system defaults, excluding admin-only categories)"""
     try:
@@ -58,7 +58,7 @@ async def get_user_config(
 @router.get("/api/config/user/{category}")
 async def get_user_config_by_category(
     category: str,
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Get user's configuration for a specific category"""
     try:
@@ -84,7 +84,7 @@ async def get_user_config_by_category(
 @router.post("/api/config/user")
 async def update_user_config(
     request: ConfigUpdateRequest,
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Update current user's configuration"""
     try:
@@ -125,7 +125,7 @@ async def update_user_config(
 async def update_user_config_by_category(
     category: str,
     request: ConfigUpdateRequest,
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Update user's configuration for a specific category"""
     try:
@@ -164,7 +164,7 @@ async def update_user_config_by_category(
 
 @router.post("/api/config/user/reset")
 async def reset_user_config(
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Reset user's configuration to system defaults"""
     try:
@@ -187,7 +187,7 @@ async def reset_user_config(
 @router.post("/api/config/user/reset/{category}")
 async def reset_user_config_by_category(
     category: str,
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Reset user's configuration for a specific category to system defaults"""
     try:
@@ -211,20 +211,21 @@ async def reset_user_config_by_category(
 @router.post("/api/config/default-provider")
 async def set_user_default_provider(
     request: DefaultProviderRequest,
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Set default AI provider for current user"""
     if request.provider.startswith("custom:"):
-        from ..services.managed_provider_service import ManagedProviderError, resolve_managed_provider
+        from ..services.managed_provider_service import ManagedProviderError
+        from ..services.runtime.global_provider import resolve_system_provider
         try:
-            await resolve_managed_provider(user.id, request.provider)
+            await resolve_system_provider(request.provider)
         except ManagedProviderError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
     try:
         config_service = get_db_config_service()
         success = await config_service.update_config(
             {"default_ai_provider": request.provider},
-            user_id=user.id
+            user_id=None
         )
 
         if success:
@@ -243,7 +244,7 @@ async def set_user_default_provider(
 
 @router.get("/api/config/current-provider")
 async def get_user_current_provider(
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Get current user's default AI provider"""
     try:
@@ -261,7 +262,7 @@ async def get_user_current_provider(
 
 @router.get("/api/config/schema")
 async def get_config_schema(
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Get configuration schema (excluding admin-only categories for non-admins)"""
     try:
@@ -283,7 +284,7 @@ async def get_config_schema(
 
 @router.get("/api/config/system")
 async def get_system_config(
-    user: User = Depends(get_current_admin_user)
+    user: User = Depends(get_admin_user_required)
 ):
     """Get system default configuration (admin only)"""
     try:
@@ -303,7 +304,7 @@ async def get_system_config(
 @router.post("/api/config/system")
 async def update_system_config(
     request: ConfigUpdateRequest,
-    user: User = Depends(get_current_admin_user)
+    user: User = Depends(get_admin_user_required)
 ):
     """Update system default configuration (admin only)"""
     try:
@@ -327,7 +328,7 @@ async def update_system_config(
 async def update_system_config_by_category(
     category: str,
     request: ConfigUpdateRequest,
-    user: User = Depends(get_current_admin_user)
+    user: User = Depends(get_admin_user_required)
 ):
     """Update system configuration for a specific category (admin only)"""
     try:
@@ -358,7 +359,7 @@ async def update_system_config_by_category(
 
 @router.post("/api/config/system/initialize")
 async def initialize_system_config(
-    user: User = Depends(get_current_admin_user)
+    user: User = Depends(get_admin_user_required)
 ):
     """Initialize system default configurations from schema defaults (admin only)"""
     try:
@@ -380,24 +381,11 @@ async def initialize_system_config(
 
 @router.get("/api/config/all")
 async def get_all_config(
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Get all configuration values for current user (legacy compatibility)"""
     try:
         config_service = get_db_config_service()
-
-        # Backward-compatible promotion: if an admin previously saved a Tavily key as a user override,
-        # promote it to system scope so other users can use research without configuring their own key.
-        if getattr(user, "is_admin", False):
-            try:
-                system_tavily = await config_service.get_config_value("tavily_api_key", user_id=None)
-                if not system_tavily and await config_service.is_user_override(user.id, "tavily_api_key"):
-                    admin_config = await config_service.get_all_config(user_id=user.id)
-                    admin_tavily = admin_config.get("tavily_api_key")
-                    if admin_tavily:
-                        await config_service.update_config({"tavily_api_key": admin_tavily}, user_id=None)
-            except Exception:
-                pass
 
         config = await config_service.get_all_config(user_id=user.id)
         
@@ -428,7 +416,7 @@ async def get_all_config(
 @router.post("/api/config/all")
 async def update_all_config(
     request: ConfigUpdateRequest,
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Update all configuration values for current user (legacy compatibility)"""
     try:
@@ -485,7 +473,7 @@ async def update_all_config(
 
 @router.get("/api/config/landppt/models")
 async def get_landppt_models(
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """
     Fetch available models for LandPPT using system-level config.
@@ -553,7 +541,7 @@ async def get_landppt_models(
 
 @router.post("/api/config/landppt/test")
 async def test_landppt_provider(
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """
     Test LandPPT provider using system-level config.
@@ -630,7 +618,7 @@ async def test_landppt_provider(
 @router.get("/api/config/{category}")
 async def get_config_by_category(
     category: str,
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Get configuration values by category for current user"""
     try:
@@ -669,7 +657,7 @@ async def get_config_by_category(
 async def update_config_by_category(
     category: str,
     request: ConfigUpdateRequest,
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Update configuration values for a specific category for current user"""
     # NOTE: config_router is registered before web_router (see main.py), so this generic route

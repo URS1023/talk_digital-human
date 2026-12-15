@@ -29,6 +29,7 @@ from ...ai.providers import (
 )
 from ...api.models import FileOutlineGenerationRequest, PPTGenerationRequest, PPTProject, TodoBoard
 from ...auth.middleware import get_current_user_optional, get_current_user_required
+from ..admin_routes import get_admin_user_required
 from ...core.config import ai_config, app_config, resolve_timeout_seconds
 from ...database.database import AsyncSessionLocal, get_db
 from ...database.models import User
@@ -120,33 +121,14 @@ async def web_home(
 @router.get("/ai-config", response_class=HTMLResponse)
 async def web_ai_config(
     request: Request,
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """AI configuration page"""
     from ...services.db_config_service import get_db_config_service
 
     config_service = get_db_config_service()
-    # Keep system defaults in sync (admin only).
-    if getattr(user, "is_admin", False):
-        try:
-            await config_service.initialize_system_defaults()
-        except Exception:
-            pass
-
-        # Backward-compatible promotion: if an admin previously saved a Tavily key as a user override,
-        # promote it to system scope so other users can use research without configuring their own key.
-        try:
-            system_tavily = await config_service.get_config_value("tavily_api_key", user_id=None)
-            if not system_tavily and await config_service.is_user_override(user.id, "tavily_api_key"):
-                admin_config = await config_service.get_all_config(user_id=user.id)
-                admin_tavily = admin_config.get("tavily_api_key")
-                if admin_tavily:
-                    await config_service.update_config({"tavily_api_key": admin_tavily}, user_id=None)
-        except Exception:
-            pass
-    # Get user-specific config (merged with system defaults)
-    current_config = await config_service.get_all_config(user_id=user.id)
-    system_config = await config_service.get_all_config(user_id=None)
+    await config_service.initialize_system_defaults()
+    current_config = system_config = await config_service.get_all_config(user_id=None)
     schema = config_service.get_config_schema(include_admin_only=True)
     current_config = _filter_config_for_user(full_config=current_config, schema=schema, user=user)
     # Never expose sensitive system defaults (e.g. admin Tavily key) in rendered HTML.
@@ -204,14 +186,13 @@ async def web_ai_config(
 @router.get("/api/config/ai_providers")
 async def get_ai_providers_config(
     request: Request,
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Get AI providers configuration for the current user (LandPPT system credentials are hidden for non-admins)."""
     from ...services.db_config_service import get_db_config_service
 
     config_service = get_db_config_service()
-    # Get user-specific config (merged with system defaults)
-    current_config = await config_service.get_all_config(user_id=user.id)
+    current_config = await config_service.get_all_config(user_id=None)
     
     # Return the config with the relevant provider keys.
     # LandPPT API key / base URL are system-level admin-only values and should not be exposed to non-admin users.
@@ -248,17 +229,9 @@ async def get_ai_providers_config(
 @router.post("/api/config/ai_providers")
 async def update_ai_providers_config(
     request: Request,
-    user: User = Depends(get_current_user_required),
+    user: User = Depends(get_admin_user_required),
 ):
-    """
-    Update AI provider configuration.
-
-    - Normal users can only update their own provider keys.
-    - Admin-only keys (e.g. LandPPT API key/base URL) are accepted only for admins and are stored at system scope.
-
-    NOTE: the generic POST /api/config/{category} in api/config_api.py is registered first (see main.py)
-    and currently serves this path. Keep the admin_only policy identical in both handlers.
-    """
+    """Legacy alias for the administrator-only provider settings."""
     from ...services.db_config_service import get_db_config_service
 
     try:
@@ -427,14 +400,14 @@ async def _update_config_category(
 
 @router.get("/api/config/all")
 async def get_all_config(
-    user: User = Depends(get_current_user_required),
+    user: User = Depends(get_admin_user_required),
 ):
-    """Get merged user config (user overrides system defaults)."""
+    """Get administrator-managed system settings."""
     from ...services.db_config_service import get_db_config_service
 
     config_service = get_db_config_service()
     schema = config_service.get_config_schema(include_admin_only=True)
-    config = await config_service.get_all_config(user_id=user.id)
+    config = await config_service.get_all_config(user_id=None)
     config = _filter_config_for_user(full_config=config, schema=schema, user=user)
     config = await _redact_sensitive_config_for_frontend(full_config=config, user=user, config_service=config_service)
     return {"success": True, "config": config}
@@ -443,7 +416,7 @@ async def get_all_config(
 @router.get("/api/config/{category}")
 async def get_config_by_category(
     category: str,
-    user: User = Depends(get_current_user_required),
+    user: User = Depends(get_admin_user_required),
 ):
     """Get config values by category for the current user."""
     from ...services.db_config_service import get_db_config_service
@@ -455,7 +428,7 @@ async def get_config_by_category(
     if category not in allowed_categories:
         raise HTTPException(status_code=404, detail="Unknown config category")
 
-    config = await config_service.get_config_by_category(category, user_id=user.id)
+    config = await config_service.get_config_by_category(category, user_id=None)
     config = _filter_config_for_user(full_config=config, schema=schema, user=user)
     config = await _redact_sensitive_config_for_frontend(full_config=config, user=user, config_service=config_service)
     return {"success": True, "config": config}
@@ -464,9 +437,9 @@ async def get_config_by_category(
 @router.post("/api/config/default-provider")
 async def set_default_ai_provider(
     request: Request,
-    user: User = Depends(get_current_user_required),
+    user: User = Depends(get_admin_user_required),
 ):
-    """Set user's default AI provider."""
+    """Set the default AI provider for all creators."""
     from ...services.db_config_service import get_db_config_service
 
     try:
@@ -485,9 +458,10 @@ async def set_default_ai_provider(
 
     allowed = {p.strip().lower() for p in ai_config.get_available_providers()}
     if normalized.startswith("custom:"):
-        from ...services.managed_provider_service import ManagedProviderError, resolve_managed_provider
+        from ...services.managed_provider_service import ManagedProviderError
+        from ...services.runtime.global_provider import resolve_system_provider
         try:
-            await resolve_managed_provider(user.id, normalized)
+            await resolve_system_provider(normalized)
         except ManagedProviderError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
         allowed.add(normalized)
@@ -495,7 +469,7 @@ async def set_default_ai_provider(
         raise HTTPException(status_code=400, detail=f"Unsupported provider: {provider}")
 
     config_service = get_db_config_service()
-    ok = await config_service.update_config({"default_ai_provider": normalized}, user_id=user.id)
+    ok = await config_service.update_config({"default_ai_provider": normalized}, user_id=None)
     if not ok:
         raise HTTPException(status_code=500, detail="Failed to set default provider")
 
@@ -505,7 +479,7 @@ async def set_default_ai_provider(
 @router.post("/api/config/generation_params")
 async def update_generation_params(
     request: Request,
-    user: User = Depends(get_current_user_required),
+    user: User = Depends(get_admin_user_required),
 ):
     return await _update_config_category(category="generation_params", request=request, user=user)
 
@@ -513,7 +487,7 @@ async def update_generation_params(
 @router.post("/api/config/app_config")
 async def update_app_config(
     request: Request,
-    user: User = Depends(get_current_user_required),
+    user: User = Depends(get_admin_user_required),
 ):
     return await _update_config_category(category="app_config", request=request, user=user)
 
@@ -521,7 +495,7 @@ async def update_app_config(
 @router.post("/api/config/image_service")
 async def update_image_service_config(
     request: Request,
-    user: User = Depends(get_current_user_required),
+    user: User = Depends(get_admin_user_required),
 ):
     return await _update_config_category(category="image_service", request=request, user=user)
 
@@ -529,7 +503,7 @@ async def update_image_service_config(
 @router.post("/api/config/model_roles")
 async def update_model_roles_config(
     request: Request,
-    user: User = Depends(get_current_user_required),
+    user: User = Depends(get_admin_user_required),
 ):
     return await _update_config_category(category="model_roles", request=request, user=user)
 
@@ -537,7 +511,7 @@ async def update_model_roles_config(
 @router.get("/api/ai/providers/landppt/models")
 async def get_landppt_models(
     request: Request,
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Get LandPPT models - fetched server-side using system config (no credentials exposed)"""
     import aiohttp
@@ -594,7 +568,7 @@ async def get_landppt_models(
 @router.post("/api/ai/providers/test")
 async def test_provider_connection(
     request: Request,
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """按提供商协议测试连接，避免把非 OpenAI 服务误判为兼容接口。"""
     import aiohttp
@@ -609,11 +583,7 @@ async def test_provider_connection(
 
         config_service = get_db_config_service()
 
-        # LandPPT 使用系统级配置，其余提供商使用用户配置。
-        if provider == 'landppt':
-            config = await config_service.get_all_config(user_id=None)
-        else:
-            config = await config_service.get_all_config(user_id=user.id)
+        config = await config_service.get_all_config(user_id=None)
 
         api_key = data.get('api_key') or config.get(f"{provider}_api_key", "")
         base_url = data.get('base_url') or config.get(f"{provider}_base_url", "")
@@ -846,7 +816,7 @@ async def web_image_generation_test(
 @router.post("/api/ai/providers/openai/models")
 async def get_openai_models(
     request: Request,
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Proxy endpoint to get OpenAI models list, avoiding CORS issues - uses frontend provided config"""
     try:
@@ -925,7 +895,7 @@ async def get_openai_models(
 @router.post("/api/ai/providers/openai/test")
 async def test_openai_provider_proxy(
     request: Request,
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Proxy endpoint to test OpenAI provider, avoiding CORS issues - uses frontend provided config"""
     try:
@@ -1054,7 +1024,7 @@ async def test_openai_provider_proxy(
 @router.post("/api/ai/providers/anthropic/test")
 async def test_anthropic_provider_proxy(
     request: Request,
-    user: User = Depends(get_current_user_required)
+    user: User = Depends(get_admin_user_required)
 ):
     """Proxy endpoint to test Anthropic provider, avoiding CORS issues - uses frontend provided config"""
     try:

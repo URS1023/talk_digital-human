@@ -1,4 +1,4 @@
-"""Real database/API regressions for managed services and isolated user keys."""
+"""Real database/API regressions for administrator-managed services and legacy keys."""
 
 import json
 import os
@@ -51,6 +51,8 @@ async def environment(tmp_path, monkeypatch):
     monkeypatch.setattr(
         db_config, "_db_config_service", db_config.DatabaseConfigService()
     )
+    monkeypatch.setattr(db_config, "ai_config", db_config.ai_config.model_copy())
+    db_config.invalidate_sync_config_cache()
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
         await connection.execute(
@@ -85,6 +87,7 @@ async def environment(tmp_path, monkeypatch):
     if port:
         async with engine.begin() as connection:
             await connection.run_sync(Base.metadata.drop_all)
+    db_config.invalidate_sync_config_cache()
     await engine.dispose()
     sync_engine.dispose()
 
@@ -106,10 +109,10 @@ async def create(client, **overrides):
     return response.json()["provider"]
 
 
-async def configure(client, provider, user=2, key="secret-user-2", **settings):
+async def configure(client, provider, key="secret-user-2", **settings):
     response = await client.put(
         f"/api/managed-providers/{provider['id']}/config",
-        headers={"x-test-user": str(user)},
+        headers={"x-test-user": "1"},
         json=dict(
             api_key=key,
             model="user-model",
@@ -121,8 +124,18 @@ async def configure(client, provider, user=2, key="secret-user-2", **settings):
     return response.json()
 
 
+async def legacy_credential(sessions, provider, **settings):
+    """Seed historical user data without granting that user access to the API."""
+    from landppt.services.managed_provider_service import ManagedProviderService, UserProviderInput
+
+    async with sessions() as session:
+        await ManagedProviderService(session).save_user(3, provider["id"], UserProviderInput(
+            api_key="user-3-key", confirmed_base_url=provider["base_url"], **settings,
+        ))
+
+
 @pytest.mark.asyncio
-async def test_admin_permissions_and_public_catalogue(environment):
+async def test_admin_permissions_and_protected_catalogue(environment):
     client, _, _ = environment
     provider = await create(client)
     assert (
@@ -136,8 +149,11 @@ async def test_admin_permissions_and_public_catalogue(environment):
     assert (
         await client.get("/api/managed-providers", headers={"x-test-user": ""})
     ).status_code == 401
-    public = (
+    assert (
         await client.get("/api/managed-providers", headers={"x-test-user": "2"})
+    ).status_code == 403
+    public = (
+        await client.get("/api/managed-providers", headers={"x-test-user": "1"})
     ).json()["providers"]
     assert public[0]["registration_url"].endswith("?ref=landppt")
     assert public[0]["provider"] == "custom:" + provider["id"]
@@ -154,22 +170,20 @@ async def test_keys_are_encrypted_and_never_in_catalogue(environment):
         row = await session.scalar(select(UserAIProviderConfig))
         assert row.encrypted_api_key and "secret-user-2" not in row.encrypted_api_key
     own = (
-        await client.get("/api/managed-providers", headers={"x-test-user": "2"})
+        await client.get("/api/managed-providers", headers={"x-test-user": "1"})
     ).json()
-    other = (
-        await client.get("/api/managed-providers", headers={"x-test-user": "3"})
-    ).json()
+    other = await client.get("/api/managed-providers", headers={"x-test-user": "3"})
     admin = (await client.get("/admin/api/ai-providers")).json()
     assert own["providers"][0]["configured"] is True
-    assert other["providers"][0]["has_api_key"] is False
-    assert "secret-user-2" not in json.dumps([own, other, admin])
+    assert other.status_code == 403
+    assert "secret-user-2" not in json.dumps([own, other.text, admin])
     with pytest.raises(ManagedProviderError, match="API Key"):
         await resolve_managed_provider(3, provider["provider"])
-    assert (await resolve_managed_provider(2, provider["provider"]))[
+    assert (await resolve_managed_provider(1, provider["provider"]))[
         "api_key"
     ] == "secret-user-2"
     assert (
-        resolve_managed_provider_sync(2, provider["provider"])["api_key"]
+        resolve_managed_provider_sync(1, provider["provider"])["api_key"]
         == "secret-user-2"
     )
 
@@ -180,13 +194,11 @@ async def test_reasoning_settings_are_isolated_persisted_and_preserved(environme
     provider = await create(client)
     second = await create(client, name="Second relay")
     await configure(client, provider, enable_reasoning=True, reasoning_effort="xhigh")
-    await configure(
-        client, provider, user=3, enable_reasoning=True, reasoning_effort="low"
-    )
+    await legacy_credential(environment[1], provider, enable_reasoning=True, reasoning_effort="low")
     await configure(client, second)
 
     catalogue = (
-        await client.get("/api/managed-providers", headers={"x-test-user": "2"})
+        await client.get("/api/managed-providers", headers={"x-test-user": "1"})
     ).json()["providers"]
     own = next(row for row in catalogue if row["id"] == provider["id"])
     other = next(row for row in catalogue if row["id"] == second["id"])
@@ -199,11 +211,11 @@ async def test_reasoning_settings_are_isolated_persisted_and_preserved(environme
     # Older clients and model-only updates must not reset saved reasoning choices.
     response = await client.put(
         f"/api/managed-providers/{provider['id']}/config",
-        headers={"x-test-user": "2"},
+        headers={"x-test-user": "1"},
         json={"model": "changed-model", "confirmed_base_url": provider["base_url"]},
     )
     assert response.status_code == 200, response.text
-    resolved = resolve_managed_provider_sync(2, provider["provider"])
+    resolved = resolve_managed_provider_sync(1, provider["provider"])
     assert (
         resolved["enable_reasoning"] is True and resolved["reasoning_effort"] == "xhigh"
     )
@@ -213,11 +225,11 @@ async def test_reasoning_settings_are_isolated_persisted_and_preserved(environme
 
     response = await client.put(
         f"/api/managed-providers/{provider['id']}/config",
-        headers={"x-test-user": "2"},
+        headers={"x-test-user": "1"},
         json={"enable_reasoning": False, "confirmed_base_url": provider["base_url"]},
     )
     assert response.status_code == 200
-    resolved = await resolve_managed_provider(2, provider["provider"])
+    resolved = await resolve_managed_provider(1, provider["provider"])
     assert (
         resolved["enable_reasoning"] is False
         and resolved["reasoning_effort"] == "xhigh"
@@ -228,10 +240,10 @@ async def test_reasoning_settings_are_isolated_persisted_and_preserved(environme
     ] is True
     await client.delete(
         f"/api/managed-providers/{provider['id']}/config",
-        headers={"x-test-user": "2"},
+        headers={"x-test-user": "1"},
     )
     rows = (
-        await client.get("/api/managed-providers", headers={"x-test-user": "2"})
+        await client.get("/api/managed-providers", headers={"x-test-user": "1"})
     ).json()["providers"]
     cleared = next(row for row in rows if row["id"] == provider["id"])
     assert (
@@ -249,11 +261,11 @@ async def test_invalid_reasoning_efforts_do_not_change_saved_configuration(
     await configure(client, provider, enable_reasoning=True, reasoning_effort="high")
     response = await client.put(
         f"/api/managed-providers/{provider['id']}/config",
-        headers={"x-test-user": "2"},
+        headers={"x-test-user": "1"},
         json={"reasoning_effort": effort, "confirmed_base_url": provider["base_url"]},
     )
     assert response.status_code == 422
-    assert (await resolve_managed_provider(2, provider["provider"]))[
+    assert (await resolve_managed_provider(1, provider["provider"]))[
         "reasoning_effort"
     ] == "high"
 
@@ -286,7 +298,7 @@ async def test_reasoning_migration_upgrades_existing_credentials_idempotently(
         )
         assert not row["enable_reasoning"] and row["reasoning_effort"] == "medium"
         assert row["encrypted_api_key"] == saved_key and row["model"] == "user-model"
-    assert (await resolve_managed_provider(2, provider["provider"]))[
+    assert (await resolve_managed_provider(1, provider["provider"]))[
         "api_key"
     ] == "secret-user-2"
 
@@ -303,7 +315,7 @@ async def test_multiple_services_default_and_role_configuration(
     assert (
         await client.post(
             "/api/config/default-provider",
-            headers={"x-test-user": "2"},
+            headers={"x-test-user": "1"},
             json={"provider": second["provider"]},
         )
     ).status_code == 200
@@ -313,7 +325,7 @@ async def test_multiple_services_default_and_role_configuration(
             "outline_model_provider": first["provider"],
             "outline_model_name": "outline-special",
         },
-        user_id=2,
+        user_id=None,
     )
     from landppt.ai.providers import AIProviderFactory
 
@@ -346,22 +358,22 @@ async def test_address_change_requires_confirmation_and_preserves_key(environmen
     response = await client.put("/admin/api/ai-providers/" + provider["id"], json=data)
     assert response.status_code == 200
     with pytest.raises(ManagedProviderError, match="地址已变更"):
-        await resolve_managed_provider(2, provider["provider"])
+        await resolve_managed_provider(1, provider["provider"])
     response = await client.post(
-        f"/api/managed-providers/{provider['id']}/models", headers={"x-test-user": "2"}
+        f"/api/managed-providers/{provider['id']}/models", headers={"x-test-user": "1"}
     )
     assert response.status_code == 400
     public = (
-        await client.get("/api/managed-providers", headers={"x-test-user": "2"})
+        await client.get("/api/managed-providers", headers={"x-test-user": "1"})
     ).json()["providers"][0]
     assert public["requires_confirmation"] and not public["configured"]
     response = await client.put(
         f"/api/managed-providers/{provider['id']}/config",
-        headers={"x-test-user": "2"},
+        headers={"x-test-user": "1"},
         json={"confirmed_base_url": data["base_url"], "model": "updated-model"},
     )
     assert response.status_code == 200
-    config = await resolve_managed_provider(2, provider["provider"])
+    config = await resolve_managed_provider(1, provider["provider"])
     assert config["api_key"] == "secret-user-2" and config["model"] == "updated-model"
 
 
@@ -378,21 +390,19 @@ async def test_disabled_provider_preserves_personal_config_and_blocks_default(
         await client.put("/admin/api/ai-providers/" + provider["id"], json=data)
     ).status_code == 200
     with pytest.raises(ManagedProviderError, match="停用"):
-        await resolve_managed_provider(2, provider["provider"])
+        await resolve_managed_provider(1, provider["provider"])
     assert (
         await client.post(
             "/api/config/default-provider",
-            headers={"x-test-user": "2"},
+            headers={"x-test-user": "1"},
             json={"provider": provider["provider"]},
         )
     ).status_code == 400
     own = (
-        await client.get("/api/managed-providers", headers={"x-test-user": "2"})
+        await client.get("/api/managed-providers", headers={"x-test-user": "1"})
     ).json()["providers"]
-    other = (
-        await client.get("/api/managed-providers", headers={"x-test-user": "3"})
-    ).json()["providers"]
-    assert own[0]["has_api_key"] and not own[0]["is_active"] and not other
+    other = await client.get("/api/managed-providers", headers={"x-test-user": "3"})
+    assert own[0]["has_api_key"] and not own[0]["is_active"] and other.status_code == 403
 
 
 @pytest.mark.asyncio
@@ -423,19 +433,19 @@ async def test_sorting_is_atomic_and_stable(environment):
 
 
 @pytest.mark.asyncio
-async def test_clearing_config_is_scoped_to_current_user(environment):
+async def test_clearing_system_config_preserves_legacy_private_credentials(environment):
     client, _, _ = environment
     provider = await create(client)
     await configure(client, provider)
-    await configure(client, provider, user=3, key="user-3-key")
+    await legacy_credential(environment[1], provider)
     assert (
         await client.delete(
             f"/api/managed-providers/{provider['id']}/config",
-            headers={"x-test-user": "2"},
+            headers={"x-test-user": "1"},
         )
     ).status_code == 200
     with pytest.raises(ManagedProviderError):
-        await resolve_managed_provider(2, provider["provider"])
+        await resolve_managed_provider(1, provider["provider"])
     assert (await resolve_managed_provider(3, provider["provider"]))[
         "api_key"
     ] == "user-3-key"
@@ -528,7 +538,7 @@ async def test_runtime_config_and_disabled_services_never_fall_back(
     provider = await create(client, use_responses_api=True)
     await configure(client, provider, enable_reasoning=True, reasoning_effort="high")
     await db_config.get_db_config_service().update_config(
-        {"default_ai_provider": provider["provider"]}, user_id=2
+        {"default_ai_provider": provider["provider"]}, user_id=None
     )
     from landppt.services.runtime.runtime_config_service import RuntimeConfigService
     from landppt.services.runtime.runtime_provider_service import RuntimeProviderService
@@ -611,7 +621,7 @@ async def test_model_lookup_uses_only_approved_destination_and_no_redirects(
 
     monkeypatch.setattr(api.httpx, "AsyncClient", mock_client)
     response = await client.post(
-        f"/api/managed-providers/{provider['id']}/models", headers={"x-test-user": "2"}
+        f"/api/managed-providers/{provider['id']}/models", headers={"x-test-user": "1"}
     )
     assert response.json()["models"] == ["one", "two"] and len(calls) == 1
     monkeypatch.setattr(
@@ -627,7 +637,7 @@ async def test_model_lookup_uses_only_approved_destination_and_no_redirects(
         ),
     )
     response = await client.post(
-        f"/api/managed-providers/{provider['id']}/models", headers={"x-test-user": "2"}
+        f"/api/managed-providers/{provider['id']}/models", headers={"x-test-user": "1"}
     )
     assert response.status_code == 502 and "secret-user-2" not in response.text
 
@@ -669,7 +679,7 @@ async def test_connection_probe_uses_draft_key_and_redacts_remote_errors(
     )
     response = await client.post(
         f"/api/managed-providers/{provider['id']}/test",
-        headers={"x-test-user": "2"},
+        headers={"x-test-user": "1"},
         json=body,
     )
     assert response.status_code == 200 and calls[0]["max_tokens"] == 16
@@ -683,7 +693,7 @@ async def test_connection_probe_uses_draft_key_and_redacts_remote_errors(
     )
     response = await client.post(
         f"/api/managed-providers/{provider['id']}/test",
-        headers={"x-test-user": "2"},
+        headers={"x-test-user": "1"},
         json=body,
     )
     assert response.status_code == 502 and "draft-key" not in response.text
@@ -713,11 +723,11 @@ async def test_probe_without_reasoning_fields_keeps_saved_choices(
     )
     response = await client.post(
         f"/api/managed-providers/{provider['id']}/test",
-        headers={"x-test-user": "2"},
+        headers={"x-test-user": "1"},
         json=body,
     )
     assert response.status_code == 200, response.text
-    assert (await resolve_managed_provider(2, provider["provider"]))[
+    assert (await resolve_managed_provider(1, provider["provider"]))[
         "model"
     ] == "user-model"
 

@@ -26,7 +26,6 @@ from ...ai.base import TextContent, ImageContent
 from ...ai.streaming_completion import complete_with_stream_fallback
 from ...core.config import ai_config, app_config
 from .ai_execution import ExecutionContext
-from ..managed_provider_service import ManagedProviderError
 from ..prompts import prompts_manager
 from ..prompts.system_prompts import SystemPrompts
 from ..research.enhanced_research_service import EnhancedResearchService
@@ -53,82 +52,25 @@ class RuntimeProviderService:
 
     @property
     def ai_provider(self):
-        """Dynamically get AI provider to ensure latest config"""
+        """Resolve on each call so an existing editor never pins an old provider."""
+        from ..db_config_service import get_user_ai_provider_sync
+
         if self.user_id is not None:
-            try:
-                from ..db_config_service import get_db_config_service, get_user_ai_provider_sync
-                try:
-                    asyncio.get_running_loop()
-                    loop_running = True
-                except RuntimeError:
-                    loop_running = False
-                if loop_running:
-                    provider_name = self.provider_name or getattr(self, '_user_default_provider', None) or ai_config.default_ai_provider
-                    # A managed service always requires the current user's credentials.
-                    selected = self.provider_name or get_db_config_service().get_config_value_sync(
-                        'default_ai_provider', user_id=self.user_id
-                    )
-                    if selected and selected.startswith('custom:'):
-                        return get_user_ai_provider_sync(self.user_id, selected)
-                    return get_ai_provider(provider_name)
-                self._user_default_provider = self.provider_name or get_db_config_service().get_config_value_sync('default_ai_provider', user_id=self.user_id) or 'openai'
-                provider_name = self.provider_name or self._user_default_provider
-                return get_user_ai_provider_sync(self.user_id, provider_name)
-            except ManagedProviderError:
-                raise
-            except Exception as e:
-                logger.warning(f'Failed to get user AI provider, falling back to default: {e}')
-        provider_name = self.provider_name or ai_config.default_ai_provider
-        return get_ai_provider(provider_name)
+            return get_user_ai_provider_sync(self.user_id)
+        return get_ai_provider(self.provider_name or ai_config.default_ai_provider)
 
     def _get_role_provider(self, role: str):
-        """获取指定任务角色的提供者和配置，支持用户级别配置"""
+        from ..db_config_service import get_user_role_provider_sync
+
         if self.user_id is not None:
-            try:
-                from ..db_config_service import get_user_role_provider_sync
-                try:
-                    asyncio.get_running_loop()
-                    loop_running = True
-                except RuntimeError:
-                    loop_running = False
-                if not loop_running:
-                    return get_user_role_provider_sync(self.user_id, role, provider_override=self.provider_name)
-                from ..db_config_service import get_db_config_service
-                selected = get_db_config_service().get_all_config_sync(user_id=self.user_id)
-                role_provider_key = ai_config.MODEL_ROLE_FIELDS.get(role, (f'{role}_model_provider', ''))[0]
-                selected_provider = self.provider_name or selected.get(role_provider_key) or selected.get('default_ai_provider') or ''
-                if selected_provider.startswith('custom:'):
-                    return get_user_role_provider_sync(self.user_id, role, provider_override=self.provider_name)
-            except ManagedProviderError:
-                raise
-            except Exception as e:
-                logger.warning(f'Failed to get user role provider, falling back to global: {e}')
+            return get_user_role_provider_sync(self.user_id, role)
         return get_role_provider(role, provider_override=self.provider_name)
 
     async def _get_role_provider_async(self, role: str):
-        """获取指定任务角色的提供者和配置（异步版本，正确处理 landppt 系统级配置）"""
+        from ..db_config_service import get_user_role_provider
+
         if self.user_id is not None:
-            try:
-                from ..db_config_service import get_db_config_service, get_user_ai_provider
-                config_service = get_db_config_service()
-                user_config = await config_service.get_all_config(user_id=self.user_id)
-                role_key = (role or 'default').lower()
-                role_provider_key, role_model_key = ai_config.MODEL_ROLE_FIELDS.get(role_key, ('default_model_provider', 'default_model_name') if role_key == 'default' else (f'{role_key}_model_provider', f'{role_key}_model_name'))
-                provider_name = self.provider_name or user_config.get(role_provider_key) or user_config.get('default_ai_provider') or 'landppt'
-                model = user_config.get(role_model_key)
-                if not model:
-                    provider_model_key = f'{provider_name}_model'
-                    model = user_config.get(provider_model_key)
-                settings = {'role': role, 'provider': provider_name, 'model': model}
-                provider = await get_user_ai_provider(self.user_id, provider_name)
-                if provider_name.startswith('custom:') and not model:
-                    settings['model'] = provider.model
-                logger.info(f"Got provider for role '{role}': {provider_name}, model: {model}")
-                return (provider, settings)
-            except ManagedProviderError:
-                raise
-            except Exception as e:
-                logger.warning(f'Failed to get user role provider async, falling back to global: {e}')
+            return await get_user_role_provider(self.user_id, role)
         return get_role_provider(role, provider_override=self.provider_name)
 
     def get_role_provider(self, role: str):
@@ -148,7 +90,7 @@ class RuntimeProviderService:
             kwargs.pop("conversation_id", None)
         provider, settings = await self._get_role_provider_async(role)
         if settings.get('model'):
-            kwargs.setdefault('model', settings['model'])
+            kwargs['model'] = settings['model']
         if 'temperature' not in kwargs or 'top_p' not in kwargs:
             try:
                 user_gen_config = await self._get_user_generation_config()
@@ -194,7 +136,7 @@ class RuntimeProviderService:
             kwargs.pop("conversation_id", None)
         provider, settings = await self._get_role_provider_async(role)
         if settings.get('model'):
-            kwargs.setdefault('model', settings['model'])
+            kwargs['model'] = settings['model']
         if 'temperature' not in kwargs or 'top_p' not in kwargs:
             try:
                 user_gen_config = await self._get_user_generation_config()
@@ -228,7 +170,7 @@ class RuntimeProviderService:
             kwargs.pop("conversation_id", None)
         provider, settings = await self._get_role_provider_async(role)
         if settings.get('model'):
-            kwargs.setdefault('model', settings['model'])
+            kwargs['model'] = settings['model']
         if 'temperature' not in kwargs or 'top_p' not in kwargs:
             try:
                 user_gen_config = await self._get_user_generation_config()

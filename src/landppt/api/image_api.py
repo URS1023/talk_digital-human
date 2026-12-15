@@ -126,6 +126,17 @@ def _parse_generation_provider(provider_name: Optional[str], *, strict: bool = F
     return ImageProvider.DALLE
 
 
+async def _configured_generation_provider(user: User, requested: Optional[str]):
+    """Respect the shared endpoint and switches, even for older clients."""
+    settings = await get_db_config_service().get_config_by_category("image_service", user_id=None)
+    if not settings.get("enable_image_service"):
+        raise HTTPException(status_code=400, detail="图片服务未启用")
+    if not settings.get("enable_ai_generation"):
+        raise HTTPException(status_code=400, detail="AI 图片生成未启用")
+    override = requested if getattr(user, "is_admin", False) else None
+    return _parse_generation_provider(override or settings.get("default_ai_image_provider"), strict=True)
+
+
 def _get_result_image_url(result) -> Optional[str]:
     if not getattr(result, "image_info", None):
         return None
@@ -418,16 +429,7 @@ async def test_generate_image(
 ):
     """生成一张测试图片，用于验证当前用户的图片生成配置。"""
     try:
-        db_config_service = get_db_config_service()
-        image_settings = await db_config_service.get_config_by_category('image_service', user_id=user.id)
-
-        if not image_settings.get('enable_image_service'):
-            raise HTTPException(status_code=400, detail="图片服务未启用")
-        if not image_settings.get('enable_ai_generation'):
-            raise HTTPException(status_code=400, detail="AI图片生成未启用")
-
-        provider_name = request.provider or image_settings.get('default_ai_image_provider') or 'dalle'
-        provider = _parse_generation_provider(provider_name, strict=True)
+        provider = await _configured_generation_provider(user, request.provider)
 
         config_manager = ImageServiceConfig()
         await config_manager.load_config_from_db_async(user.id)
@@ -558,6 +560,7 @@ async def generate_image(
 ):
     """生成图片"""
     try:
+        provider = await _configured_generation_provider(user, request.provider)
         image_service = get_image_service()
         # Ensure per-user provider keys (DB) are loaded before generating.
         await image_service.reload_providers_for_user(user.id)
@@ -565,7 +568,6 @@ async def generate_image(
         from ..services.image.models import ImageGenerationRequest as ServiceImageGenerationRequest
 
         width, height = _parse_image_dimensions(request.size, request.width, request.height)
-        provider = _parse_generation_provider(request.provider)
 
         service_request = ServiceImageGenerationRequest(
             prompt=request.prompt,
@@ -581,6 +583,8 @@ async def generate_image(
 
         return _image_generation_response(result, provider, width, height)
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Image generation failed: {e}")
         raise HTTPException(status_code=500, detail=f"Image generation failed: {str(e)}")
