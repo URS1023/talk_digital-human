@@ -1,11 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Alert, App, Button, Card, Empty, Form, Input, Modal, Pagination, Segmented, Select, Space, Spin, Tabs, Tag, Upload } from 'antd';
-import { CheckOutlined, PlusOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
+import { ArrowRightOutlined, CheckOutlined, PlusOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { useAdminActions } from '../components/admin-data';
 import { modalFocus } from '../components/modal-focus';
 import { downloadTemplate, templateAPI, TemplateMore, TemplatePreview, TemplateThumbnail } from '../components/templates';
+import { YUNZHI_ASSETS } from '../components/yunzhi-assets';
 import { TemplateEdit, TemplateGeneration } from './template-edit';
+import '../components/ambient-wizard.css';
+import './templates.css';
 
 const TemplatePackages = lazy(() => import('./template-packages'));
 
@@ -60,16 +63,48 @@ export default function Templates({ data }: { data: ApiData }) {
       location.href = `/projects/${project}/edit?auto_start=true`;
     } catch (reason) { setError((reason as Error).message); locked.current = false; setBusy(false); }
   }
-  return <div className="templates-page">
-    <div className="page-heading"><div><h1>{selecting ? '选择 PPT 模板' : '模板管理'}</h1>{selecting && data.projectTopic && <p>{data.projectTopic}</p>}</div><Button href={selecting ? `/projects/${encodeURIComponent(data.projectId || '')}` : 'https://landppt-template.52yyds.top/'} target={selecting ? undefined : '_blank'} rel={selecting ? undefined : 'noopener noreferrer'}>{selecting ? '返回项目' : '模板广场'}</Button></div>
+  return <div className={`templates-page${selecting ? ' is-selecting ac-wizard-wrap' : ''}`}>
+    {selecting && (
+      <div className="ac-ambient-bg" aria-hidden="true">
+        <div className="ac-ambient-blob ac-ambient-blob--blue" />
+        <div className="ac-ambient-blob ac-ambient-blob--pink" />
+        <div className="ac-ambient-blob ac-ambient-blob--purple" />
+        <div className="ac-glass-ring ac-glass-ring--left" />
+        <div className="ac-glass-ring ac-glass-ring--right" />
+      </div>
+    )}
+    <div className="page-heading"><div><h1>{selecting ? '选择 PPT 模板' : '模板管理'}</h1>{selecting && data.projectTopic && <p>{data.projectTopic}</p>}</div><Button size="large" href={selecting ? `/projects/${encodeURIComponent(data.projectId || '')}` : 'https://landppt-template.52yyds.top/'} target={selecting ? undefined : '_blank'} rel={selecting ? undefined : 'noopener noreferrer'}>{selecting ? '返回项目' : '模板广场'}</Button></div>
+    {selecting && (
+      <div className="ac-guide-bubble">
+        <span className="ac-guide-bubble__dot" aria-hidden="true" />
+        <span>选择一套喜欢的视觉模板或 AI 自由设计，确认后将直接进入 AI 编辑器实时生成并支持逐页微调。</span>
+      </div>
+    )}
     {data.packageNotice && <Alert type="warning" title={data.packageNotice} className="page-error" />}
     {error && <Alert type="error" title={error} className="page-error" />}
     {!selecting ? <RegularTemplates selecting={false} isAdmin={!!data.user?.is_admin} busy={busy} selected={selected} onSelect={setSelected} onStart={start} /> :
-    <Tabs activeKey={tab} onChange={changeTab} size="small" items={[
+    <Tabs activeKey={tab} onChange={changeTab} items={[
       { key: 'regular', label: selecting ? '自由设计' : '普通模板', disabled: busy, children: <RegularTemplates selecting={selecting} isAdmin={!!data.user?.is_admin} busy={busy} selected={selected} onSelect={setSelected} onStart={start} /> },
       { key: 'packages', label: selecting ? '快速模式 · 模板包' : '模板包', disabled: busy, children: <Suspense fallback={<p role="status"><Spin size="small" /> 正在加载模板包…</p>}><TemplatePackages admin={!!data.user?.is_admin} selecting={selecting} preferred={Number(data.packagePreference?.version_id || 0)} busy={busy} onSelect={(pkg, options) => start(undefined, pkg, options)} /></Suspense> },
     ]} />}
-    {selecting && tab === 'regular' && <div className="template-selection-bar"><strong aria-live="polite">{selected ? selected.template_name : '尚未选择模板'}</strong><Space wrap><Button disabled={busy} onClick={() => start()}>使用默认模板</Button><Button type="primary" aria-label="开始生成 PPT" loading={busy} disabled={!selected} onClick={() => start(selected)}>开始生成</Button></Space></div>}
+    {selecting && tab === 'regular' && (
+      <div className="template-selection-bar">
+        <strong aria-live="polite">{selected ? `已选模板：${selected.template_name}` : '尚未选择模板'}</strong>
+        <Space wrap size={12}>
+          <Button size="large" disabled={busy} onClick={() => start()}>使用默认模板</Button>
+          <button
+            type="button"
+            className="ac-btn-ai"
+            aria-label="开始生成 PPT"
+            disabled={busy || !selected}
+            onClick={() => start(selected)}
+          >
+            <span>{busy ? '正在进入 AI 编辑器…' : '进入 AI 编辑器生成'}</span>
+            <ArrowRightOutlined aria-hidden />
+          </button>
+        </Space>
+      </div>
+    )}
   </div>;
 }
 
@@ -108,10 +143,24 @@ function RegularTemplates({ selecting, isAdmin, busy, selected, onSelect, onStar
     </div>
     {(state.error || error || actions.error) && <Alert type="error" className="page-error" title={state.error || error || actions.error} action={state.error ? <Button onClick={() => state.refresh()}>重试</Button> : undefined} />}
     {state.loading && <p role="status"><Spin size="small" /> 正在加载模板…</p>}
-    <div className="template-grid">
-      {selecting && <Card className={`template-card template-free-card${selected?.free ? ' is-selected' : ''}`} size="small"><div className="template-free-preview"><PlusOutlined aria-hidden /><strong>从大纲开始设计</strong><span>专属风格 · AI 自动设计</span></div><h2>{free.template_name}</h2><p className="template-description">{free.description}</p><Segmented block size="small" aria-label="自由模板类型" value={freeKind} disabled={disabled} onChange={value => { const kind = value as 'single' | 'super'; setFreeKind(kind); if (selected?.free) onSelect({ ...free, kind, template_name: kind === 'super' ? '超级模板 · AI 设计' : '自由模板 · AI 设计' }); }} options={[{ value: 'single', label: '单页母版' }, { value: 'super', label: '超级模板' }]} /><div className="template-card-actions"><Button aria-pressed={!!selected?.free} disabled={disabled} onClick={() => onSelect(free)}>{selected?.free ? '已选择' : '选择自由模板'}</Button><Button type="primary" disabled={disabled} onClick={() => { onSelect(free); onStart(free); }}>选择并开始</Button></div></Card>}
+    <div className="template-grid ac-stagger">
+      {selecting && (
+        <Card className={`template-card template-free-card${selected?.free ? ' is-selected' : ''}`} size="small">
+          {selected?.free && <span className="template-card-check" aria-hidden><CheckOutlined /></span>}
+          <div className="template-free-preview">
+            <img className="ac-3d-icon ac-3d-icon--lg" src={freeKind === 'super' ? YUNZHI_ASSETS.paramVisual : YUNZHI_ASSETS.paramSmart} alt="" />
+            <strong>从大纲开始设计</strong>
+            <span>专属风格 · AI 自动设计</span>
+          </div>
+          <h2>{free.template_name}</h2>
+          <p className="template-description">{free.description}</p>
+          <Segmented block aria-label="自由模板类型" value={freeKind} disabled={disabled} onChange={value => { const kind = value as 'single' | 'super'; setFreeKind(kind); if (selected?.free) onSelect({ ...free, kind, template_name: kind === 'super' ? '超级模板 · AI 设计' : '自由模板 · AI 设计' }); }} options={[{ value: 'single', label: '单页母版' }, { value: 'super', label: '超级模板' }]} />
+          <div className="template-card-actions"><Button aria-pressed={!!selected?.free} disabled={disabled} onClick={() => onSelect(free)}>{selected?.free ? '已选择' : '选择自由模板'}</Button><Button type="primary" disabled={disabled} onClick={() => { onSelect(free); onStart(free); }}>选择并开始</Button></div>
+        </Card>
+      )}
       {state.rows.map(template => {
         const owned = template.user_id != null; const editable = isAdmin || owned; const defaultTemplate = state.defaultId ? Number(template.id) === state.defaultId : !!template.is_default;
+        const isSelected = selected?.id === template.id;
         const menu = [
           { key: 'copy', label: '复制', onClick: () => { form.setFieldsValue({ name: template.template_name + ' 副本' }); setCopy(template); } },
           { key: 'json', label: '导出 JSON', onClick: () => perform(async () => { const data = await request(`${templateAPI}/${template.id}`); downloadTemplate(new Blob([JSON.stringify({ template_name: data.template_name, description: data.description, html_template: data.html_template, tags: data.tags, is_default: false, export_info: { exported_at: new Date().toISOString(), original_id: data.id, original_created_at: data.created_at } }, null, 2)], { type: 'application/json' }), `${data.template_name}_${new Date().toISOString().split('T')[0]}.json`); }) },
@@ -119,7 +168,8 @@ function RegularTemplates({ selecting, isAdmin, busy, selected, onSelect, onStar
           ...(editable && !defaultTemplate ? [{ key: 'default', label: '设为默认', onClick: () => actions.confirm('设为默认模板', `将“${template.template_name}”设为默认模板？`, async () => { await changed(`${templateAPI}/${template.id}/set-default`, 'POST'); state.setDefaultId(Number(template.id)); }) }] : []),
           ...(editable && !template.is_default ? [{ key: 'delete', label: '删除', danger: true, onClick: () => actions.confirm('删除模板', `确认删除“${template.template_name}”？此操作不可撤销。`, () => changed(`${templateAPI}/${template.id}`, 'DELETE'), true) }] : []),
         ];
-        return <Card key={template.id} size="small" className={`template-card${selected?.id === template.id ? ' is-selected' : ''}`} data-template-id={template.id} cover={<TemplateThumbnail template={template} />}>
+        return <Card key={template.id} size="small" className={`template-card${isSelected ? ' is-selected' : ''}`} data-template-id={template.id} cover={<TemplateThumbnail template={template} />}>
+          {selecting && isSelected && <span className="template-card-check" aria-hidden><CheckOutlined /></span>}
           <div className="template-card-title"><h2>{template.template_name}</h2>{defaultTemplate && <Tag icon={<CheckOutlined aria-hidden />}>默认</Tag>}</div>
           <p className="template-description">{template.description || '暂无描述'}</p><Space wrap className="template-card-tags">{(template.tags || []).map((tag: string, index: number) => <Tag key={index}>{tag}</Tag>)}</Space><p className="subtle">使用 {template.usage_count || 0} 次 · {template.created_by || '系统'}</p>
           <div className="template-card-action-row">{selecting ? <><Button aria-pressed={selected?.id === template.id} disabled={disabled} onClick={() => onSelect(template)}>{selected?.id === template.id ? '已选择' : '选择'}</Button><Button type="primary" disabled={disabled} onClick={() => { onSelect(template); onStart(template); }}>选择并开始</Button></> : <Button type="primary" disabled={disabled} onClick={() => editable ? setEditing(Number(template.id)) : setPreview(template)}>{editable ? '编辑' : '预览'}</Button>}

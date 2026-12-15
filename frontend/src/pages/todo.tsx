@@ -9,6 +9,7 @@ import { ProjectWorkspaceHeader } from '../components/project-stages';
 import { createOutlineController } from '../controllers/outline-controller';
 import { contentSource, sourceExtensions as extensions } from '../components/source-materials';
 import { ProjectSources, type SourceSummary } from '../components/project-sources';
+import '../components/ambient-wizard.css';
 
 const audience = ['企业管理层', '技术团队', '销售团队', '学生群体', '学术研究者', '投资人', '客户群体', '培训学员', '项目团队', '行业专家', '普通大众', '自定义'].map(value => ({ value, label: value === '自定义' ? '自定义受众' : value }));
 const options = (items: string[][]) => items.map(([value, label]) => ({ value, label }));
@@ -119,18 +120,29 @@ export default function Todo({ data, active = true }: { data: ApiData; active?: 
     finally { locked.current = false; setPending(false); }
   }
   const select = (name: string, label: string, choices: { value: string; label: string }[], required = false) => <Form.Item name={name} label={label} rules={required ? [{ required: true, message: `请选择${label}` }] : []}><Select aria-label={label} options={choices} virtual={false} /></Form.Item>;
-  return <div className="todo-ant-page">
+  return <div className="todo-ant-page ac-wizard-wrap">
+    <div className="ac-ambient-bg" aria-hidden="true">
+      <div className="ac-ambient-blob ac-ambient-blob--blue" />
+      <div className="ac-ambient-blob ac-ambient-blob--pink" />
+      <div className="ac-ambient-blob ac-ambient-blob--purple" />
+      <div className="ac-glass-ring ac-glass-ring--left" />
+      <div className="ac-glass-ring ac-glass-ring--right" />
+    </div>
     <ProjectWorkspaceHeader back={{ href: base, label: '返回项目详情' }} title={data.title}
       meta={<><Tag>{data.generationMode === 'package' ? '快速模式 · 模板包' : '自由设计'}</Tag>{data.user?.is_admin && <a href="/ai-config#jev-config">决策模型配置</a>}</>}
       actions={<Space wrap>
         {data.hasOutline && !readOnly && !data.unattendedActive && !data.hasOutput && <>
-          <Button href={`${base}/template-selection`}>选择模板</Button>
+          <Button type="primary" href={`${base}/template-selection`}>下一步：选择模板</Button>
           <Button href={`${base}/template-selection?mode=package`}>快速模式设置</Button>
         </>}
-        {(readOnly || data.unattendedActive) && data.workspace?.generating && <Button href={base + '/todo'}>查看生成进度</Button>}
+        {(readOnly || data.unattendedActive) && data.workspace?.generating && <Button type="primary" href={base + '/edit'}>进入编辑器查看进度</Button>}
         {data.hasOutput && <><Button href={base + '/fullscreen'} target="_blank" rel="noopener" icon={<EyeOutlined aria-hidden />}>预览 PPT</Button>
-          <Button type="primary" href={base + '/edit'}>编辑课件</Button></>}
+          <Button type="primary" href={base + '/edit'}>进入 AI 编辑器</Button></>}
       </Space>} />
+    <div className="ac-guide-bubble">
+      <span className="ac-guide-bubble__dot" aria-hidden="true" />
+      <span>{confirmed ? '大纲已就绪，你可以自由调整每页标题与要点；确认后点击「下一步：选择模板」，选完即可直接进入 AI 编辑器生成。' : '请先核对演示主题与核心参数，确认后 AI 将立即为你生成可编辑的大纲。'}</span>
+    </div>
     {(readOnly || data.hasOutput) && <Alert showIcon type="info" className="page-error" title={readOnly ? '生成任务进行中，可查看大纲，完成后再编辑。' : '大纲修改不会自动更新已生成页面，请在编辑器中调整页面。'} />}
     <div id={active ? "unattendedMonitor" : undefined}>{active && <UnattendedPanel projectId={data.projectId} initiallyActive={!!data.unattendedActive} onUpdate={run => { if (!data.hasOutline && run.stages?.some((stage: ApiData) => stage.id === 'outline' && stage.status === 'completed')) reloadSoon(600); }} onComplete={run => reloadSoon(run.task_status === 'completed' ? 1500 : 6000)} />}</div>
     {confirmed && <div className="todo-source-controls"><Typography.Text type="secondary">项目资料</Typography.Text><ProjectSources projectId={data.projectId} disabled={readOnly || outlineBusy || !!data.unattendedActive} onOpenChange={setSourceOpen} onSaved={setSourceSummary} /></div>}

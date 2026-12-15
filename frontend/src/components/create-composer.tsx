@@ -1,6 +1,17 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Alert, Button, Card, Checkbox, Empty, Form, Input, InputNumber, Modal, Select, Space, Spin, Tag, Tooltip, Typography, Upload } from 'antd';
-import { ArrowRightOutlined, DownOutlined, InboxOutlined, InfoCircleOutlined, LinkOutlined, MessageOutlined, PaperClipOutlined, ReloadOutlined, SlidersOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Checkbox, Empty, Form, Input, InputNumber, Modal, Select, Space, Spin, Tag, Tooltip, Upload } from 'antd';
+import {
+  ArrowRightOutlined,
+  CheckOutlined,
+  FileTextOutlined,
+  InboxOutlined,
+  InfoCircleOutlined,
+  LinkOutlined,
+  MessageOutlined,
+  PaperClipOutlined,
+  ReloadOutlined,
+  SlidersOutlined,
+} from '@ant-design/icons';
 import { errorText, request, type ApiData } from '../api';
 import { useCreationDraft } from './creation-draft';
 import CreationAssistant from './creation-assistant';
@@ -8,6 +19,7 @@ import { creationModeFields, pptStyleChanges, pptStyleOptions, pptStyleSelection
 import { modalFocus } from './modal-focus';
 import { useTemplateModalFocus } from './templates';
 import { contentSource, sourceExtensions as extensions } from './source-materials';
+import { YUNZHI_ASSETS } from './yunzhi-assets';
 
 const TemplatePackages = lazy(() => import('../pages/template-packages'));
 
@@ -17,6 +29,15 @@ const speechStages = ['speech_script', 'narration_audio', 'video'];
 const stages = choices([['outline', '生成大纲'], ['template', '选择模板'], ['ppt', '生成 PPT'], ['speech_script', '生成演讲稿'], ['narration_audio', '生成配音'], ['video', '导出讲解视频']]);
 const defaults = { topic: '', requirements: '', content_mode: 'presentation', scenario: 'general', audience_type: '普通大众', custom_audience: '', page_count_mode: 'ai_decide', min_pages: 8, max_pages: 15, ppt_style: 'general', custom_style_prompt: '', language: 'zh', render_mode: 'html', generation_mode: 'freeform', package_version_id: '', network_mode: false, include_transition_pages: false, include_page_numbers: true, file_processing_mode: 'markitdown', content_analysis_depth: 'fast', content_urls: '', unattended_mode: false, unattended_template_mode: 'auto', unattended_template_id: '', unattended_speech_template_id: '', stop_at_stage: 'ppt', unattended_notify_in_app: true, unattended_notify_email: false };
 const urls = (value: string) => String(value || '').split(/[\n,;\t ]+/).map(item => item.trim()).filter(Boolean).slice(0, 50);
+
+const STYLE_CARDS: Record<string, { desc: string; image: string }> = {
+  general: { desc: '智能平衡排版密度与视觉层次，适合大多数授课与汇报', image: YUNZHI_ASSETS.paramSmart },
+  keynote: { desc: '大气留白与强对比金句卡片，适合产品发布与公开演讲', image: YUNZHI_ASSETS.paramVisual },
+  editorial: { desc: '杂志网格与精炼排版逻辑，重点清晰、专业克制', image: YUNZHI_ASSETS.paramConcise },
+  [videoExplainer]: { desc: '面向无旁白动态图解与视觉化演绎的 HTML 分镜镜头', image: YUNZHI_ASSETS.modeImage2k },
+  custom: { desc: '自行描述主色、字体、行业氛围或参考视觉语言', image: YUNZHI_ASSETS.modeTopic },
+};
+
 function projectURL(value: unknown) {
   if (typeof value !== 'string' || !value) return '';
   try { const url = new URL(value, location.origin); return url.origin === location.origin && url.pathname.startsWith('/projects/') ? url.pathname + url.search + url.hash : ''; } catch { return ''; }
@@ -30,12 +51,16 @@ function CreationTemplatePicker({ children, onClose }: { children: ReactNode; on
 export default function CreateComposer({ data }: { data: ApiData }) {
   const { draft, feedback, setFeedback } = useCreationDraft();
   const [form] = Form.useForm();
-  const [initial] = useState(() => ({ ...defaults, scenario: data.selectedScenario || 'general', ...data.createDefaults, unattended_template_id: String(data.templateOptions?.[0]?.id || ''), ...draft.current.fields,
+  const [initial] = useState(() => ({
+    ...defaults,
+    scenario: data.selectedScenario || 'general',
+    ...data.createDefaults,
+    unattended_template_id: String(data.templateOptions?.[0]?.id || ''),
+    ...draft.current.fields,
     ...(data.creationMode === 'document' ? { content_mode: 'presentation' } : {}),
-    ...(new URLSearchParams(location.search).has('scenario') ? { scenario: data.selectedScenario || 'general' } : {}) }));
-  const [expanded, setExpanded] = useState(true);
+    ...(new URLSearchParams(location.search).has('scenario') ? { scenario: data.selectedScenario || 'general' } : {}),
+  }));
   const [pickingTemplate, setPickingTemplate] = useState(false);
-  const advancedTriggerRef = useRef<HTMLButtonElement>(null);
   const pptStyleId = useId();
   const watched = Form.useWatch(values => values, { form, preserve: true });
   const values = creationModeFields({ ...initial, ...watched });
@@ -58,14 +83,17 @@ export default function CreateComposer({ data }: { data: ApiData }) {
   const remember = () => { draft.current.fields = form.getFieldsValue(true); };
   const chooseSource = (value: string) => { draft.current.sourceTab = value; setSourceTab(value); };
   const changeFiles = (update: (current: File[]) => File[]) => setFiles(current => { const next = update(current); draft.current.files = next; return next; });
-  const [packages, setPackages] = useState<ApiData[]>([]); const [packageError, setPackageError] = useState(''); const [packageLoading, setPackageLoading] = useState(false); const [refresh, setRefresh] = useState(0);
-  const fast = values.generation_mode === 'package'; const links = urls(values.content_urls);
+  const [packages, setPackages] = useState<ApiData[]>([]);
+  const [packageError, setPackageError] = useState('');
+  const [packageLoading, setPackageLoading] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const fast = values.generation_mode === 'package';
+  const links = urls(values.content_urls);
   const source = contentSource(files.length, links.length);
   const sourceSummary = [files.length ? `${files.length} 个附件` : '', links.length ? `${links.length} 个链接` : ''].filter(Boolean).join(' · ') || '未添加资料';
-  const styleSummary = pptStyleOptions.find(option => option.value === selectedStyle)?.label;
-  const settingsSummary = [values.language === 'en' ? 'English' : '中文', values.page_count_mode === 'custom_range' ? `${values.min_pages || defaults.min_pages}–${values.max_pages || defaults.max_pages} 页` : 'AI 智能页数', styleSummary, ...(values.network_mode ? ['联网研究'] : [])].filter(Boolean).join(' · ');
   const [speechTemplates, setSpeechTemplates] = useState<ApiData[] | null>(null);
   const wantsSpeechTemplates = !!data.user?.is_admin && !!values.unattended_mode && speechStages.includes(values.stop_at_stage);
+
   useEffect(() => {
     if (!wantsSpeechTemplates || speechTemplates) return;
     const controller = new AbortController();
@@ -73,31 +101,36 @@ export default function CreateComposer({ data }: { data: ApiData }) {
       if (controller.signal.aborted) return;
       const list = Array.isArray(result.templates) ? result.templates : [];
       setSpeechTemplates(list);
-      // A remembered draft may point at a template that has since been deleted.
       const current = form.getFieldValue('unattended_speech_template_id');
       if (current && !list.some((item: ApiData) => String(item.id) === String(current))) form.setFieldValue('unattended_speech_template_id', '');
     }).catch(() => { if (!controller.signal.aborted) setSpeechTemplates([]); });
     return () => controller.abort();
   }, [wantsSpeechTemplates, speechTemplates, form]);
+
   useEffect(() => {
     if (!fast) return;
-    const controller = new AbortController(); setPackageLoading(true); setPackageError('');
+    const controller = new AbortController();
+    setPackageLoading(true);
+    setPackageError('');
     request('/api/global-master-templates/packages', 'GET', undefined, controller.signal).then(result => {
       if (controller.signal.aborted) return;
       if (!Array.isArray(result.packages)) throw new Error('模板包列表无效，请重试');
-      const published = result.packages.filter(item => item.status === 'published'); setPackages(published);
+      const published = result.packages.filter(item => item.status === 'published');
+      setPackages(published);
       const current = form.getFieldValue('package_version_id');
       if (current && !published.some(item => String(item.id) === current)) form.setFieldValue('package_version_id', '');
     }).catch(reason => { if (!controller.signal.aborted) setPackageError(reason.message); })
       .finally(() => { if (!controller.signal.aborted) setPackageLoading(false); });
     return () => controller.abort();
   }, [fast, refresh, form]);
+
   function addFile(file: File) {
     if (!extensions.includes(file.name.split('.').pop()?.toLowerCase() || '')) setWarning(`不支持的文件类型：${file.name}`);
     else if (file.size > 100 * 1024 * 1024) setWarning(`文件超过 100MB：${file.name}`);
     else changeFiles(current => current.some(item => item.name === file.name && item.size === file.size) ? current : [...current, file]);
     return false;
   }
+
   async function submit(submitted: ApiData) {
     if (locked.current.locked) return;
     const input = creationModeFields({ ...initial, ...form.getFieldsValue(true), ...submitted });
@@ -106,155 +139,487 @@ export default function CreateComposer({ data }: { data: ApiData }) {
     const inputLinks = urls(input.content_urls);
     const inputSource = contentSource(inputFiles.length, inputLinks.length);
     setFeedback({ pending: false, error: '', redirect: '' });
-    if (usePackage && (packageLoading || packageError || !packages.some(item => String(item.id) === input.package_version_id))) { setFeedback({ pending: false, redirect: '', error: '快速模式需要先选择一个已发布的模板包。' }); form.scrollToField('package_version_id', { focus: true }); return; }
+    if (usePackage && (packageLoading || packageError || !packages.some(item => String(item.id) === input.package_version_id))) {
+      setFeedback({ pending: false, redirect: '', error: '快速模式需要先选择一个已发布的模板包。' });
+      form.scrollToField('package_version_id', { focus: true });
+      return;
+    }
     let min = Math.min(50, Math.max(5, Math.trunc(Number(input.min_pages) || 8)));
     let max = Math.min(50, Math.max(5, Math.trunc(Number(input.max_pages) || 15)));
     if (min > max) [min, max] = [max, min];
     form.setFieldsValue({ min_pages: min, max_pages: max });
     remember();
-    Object.assign(input, { min_pages: min, max_pages: max, render_mode: usePackage ? 'svg' : input.render_mode, package_version_id: usePackage ? input.package_version_id : '0', unattended_mode: !!data.user?.is_admin && !!input.unattended_mode, unattended_template_id: input.unattended_template_mode === 'global' ? input.unattended_template_id : '', unattended_speech_template_id: speechStages.includes(input.stop_at_stage) ? input.unattended_speech_template_id : '' });
+    Object.assign(input, {
+      min_pages: min,
+      max_pages: max,
+      render_mode: usePackage ? 'svg' : input.render_mode,
+      package_version_id: usePackage ? input.package_version_id : '0',
+      unattended_mode: !!data.user?.is_admin && !!input.unattended_mode,
+      unattended_template_id: input.unattended_template_mode === 'global' ? input.unattended_template_id : '',
+      unattended_speech_template_id: speechStages.includes(input.stop_at_stage) ? input.unattended_speech_template_id : '',
+    });
     const body = new FormData();
     for (const key of Object.keys(defaults).filter(key => key !== 'content_urls')) {
-      const value = input[key]; body.append(key, typeof value === 'boolean' ? String(value) : String(value ?? '').trim());
+      const value = input[key];
+      body.append(key, typeof value === 'boolean' ? String(value) : String(value ?? '').trim());
     }
     body.append('content_source', inputSource);
     if (inputLinks.length) body.append('content_urls', inputLinks.join('\n'));
     inputFiles.forEach(file => body.append('file_upload', file));
-    locked.current.locked = true; setFeedback({ pending: true, error: '', redirect: '' }); let navigating = false;
+    locked.current.locked = true;
+    setFeedback({ pending: true, error: '', redirect: '' });
+    let navigating = false;
     try {
       const response = await fetch('/projects/create-and-confirm', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' }, body });
-      const result = await response.json().catch(() => ({})); const target = projectURL(result.redirect_url);
-      if (response.ok && result.status === 'success' && target) { navigating = true; draft.current.fields = undefined; draft.current.files = []; draft.current.sourceTab = 'manual'; location.assign(target); return; }
+      const result = await response.json().catch(() => ({}));
+      const target = projectURL(result.redirect_url);
+      if (response.ok && result.status === 'success' && target) {
+        navigating = true;
+        draft.current.fields = undefined;
+        draft.current.files = [];
+        draft.current.sourceTab = 'manual';
+        location.assign(target);
+        return;
+      }
       setFeedback({ pending: false, redirect: target, error: errorText(result.detail || result.message || `创建失败（HTTP ${response.status}）`) });
-    } catch (reason) { setFeedback({ pending: false, redirect: '', error: (reason as Error).message }); }
-    finally { if (!navigating) { locked.current.locked = false; setFeedback(current => ({ ...current, pending: false })); } }
+    } catch (reason) {
+      setFeedback({ pending: false, redirect: '', error: (reason as Error).message });
+    } finally {
+      if (!navigating) {
+        locked.current.locked = false;
+        setFeedback(current => ({ ...current, pending: false }));
+      }
+    }
   }
-  const select = (name: string, label: string, options: { value: string; label: string }[], disabled = false) => <Form.Item name={name} label={label}><Select aria-label={label} options={options} disabled={pending || disabled} /></Form.Item>;
-  const check = (name: string, label: string) => <Form.Item name={name} valuePropName="checked" className="create-checkbox"><Checkbox>{label}</Checkbox></Form.Item>;
-  const parsing = <div className="create-field-grid">
-    {select('file_processing_mode', 'PDF 处理方式', choices([['markitdown', '标准处理 · MarkItDown'], ['magic_pdf', '高质量 · Mineru（提取图片）']]))}
-    {select('content_analysis_depth', '解析深度', choices([['fast', '快速解析'], ['standard', '标准解析'], ['deep', '深度解析']]))}
-  </div>;
-  const modeOptions = choices([['freeform', '自由设计'], ['package', '快速模式（模板包）']]);
-  const topicField = <Form.Item name="topic" label="PPT 主题" rules={[{ required: true, whitespace: true, message: '请先填写 PPT 主题' }]}>
-    <Input aria-label="PPT 主题" placeholder="给这份演示起一个主题" onPressEnter={event => { if (!event.nativeEvent.isComposing && !event.ctrlKey && !event.metaKey) { event.preventDefault(); form.getFieldInstance('requirements')?.focus(); } }} />
-  </Form.Item>;
-  const requirementsField = <Form.Item name="requirements" label="具体需求（选填）"><Input.TextArea aria-label="具体需求" autoSize={{ minRows: 4, maxRows: 10 }} placeholder="重点内容、章节思路、数据素材、风格偏好…" /></Form.Item>;
-  const fileSource = <Upload.Dragger multiple disabled={pending} accept={extensions.map(ext => '.' + ext).join(',')} beforeUpload={addFile} showUploadList={false}>
-    <InboxOutlined aria-hidden className="create-upload-icon" /><p>点击选择或拖入文件</p><p className="subtle">PDF / DOCX / PPTX / XLSX / TXT / MD / 图片，单个最大 100MB</p>
-  </Upload.Dragger>;
-  const urlSource = <Form.Item name="content_urls" label="内容链接" extra="每行一个或逗号分隔，最多使用前 50 个链接。支持网页与文件 URL。"><Input.TextArea aria-label="内容链接" autoSize={{ minRows: 3, maxRows: 6 }} placeholder="https://example.com/article" /></Form.Item>;
-  const sourceExtras = <>
-    {(sourceTab !== 'manual' || source !== 'manual') && parsing}
-    {source !== 'manual' && <Space wrap className="create-source-summary" role="status" aria-label="已添加资料">
-      {!!files.length && <Tag icon={<PaperClipOutlined aria-hidden />}>{files.length} 个附件</Tag>}
-      {!!links.length && <><Tag icon={<LinkOutlined aria-hidden />}>{links.length} 个链接</Tag><Button type="text" size="small" disabled={pending} onClick={() => { form.setFieldValue('content_urls', ''); remember(); }}>清空链接</Button></>}
-    </Space>}
-    {files.length > 0 && <div className="create-files" aria-label="已选附件">{files.map((file, index) => <div className="create-file" key={file.name + ':' + file.size}><span>{file.name}<small className="subtle">{(file.size / 1024).toFixed(1)} KB</small></span><Button size="small" disabled={pending} aria-label={`移除附件 ${file.name}`} onClick={() => changeFiles(current => current.filter((_, i) => i !== index))}>移除</Button></div>)}</div>}
-    {source === 'mixed' && <Alert type="info" title="附件与网页链接将合并用于生成大纲。" />}
-    {warning && <Alert className="page-error" type="warning" title={warning} closable onClose={() => setWarning('')} />}
-  </>;
-  const openChat = (open: boolean) => { draft.current.chatOpen = open; setChatOpen(open); };
-  const chatToggle = <Button type="text" size="small" icon={<MessageOutlined aria-hidden />} aria-pressed={chatOpen} disabled={pending} onClick={() => openChat(!chatOpen)}>{chatOpen ? '收起 AI 对话' : 'AI 对话填写'}</Button>;
-  const assistant = chatOpen && <CreationAssistant form={form} files={files} disabled={pending} draft={draft} addFile={isVideo ? undefined : addFile} onChange={remember} />;
-  const summary = <Typography.Text id="creationAdvancedSummary" className="create-advanced-summary" type="secondary">{settingsSummary}</Typography.Text>;
-  const advancedTrigger = <Button ref={advancedTriggerRef} className="create-advanced-trigger" icon={<SlidersOutlined aria-hidden />} aria-label={expanded ? '收起高级参数' : '高级参数'} aria-expanded={expanded} aria-controls="creationAdvanced" disabled={pending} onClick={() => setExpanded(value => !value)}>
-    {expanded ? '收起高级参数' : '高级参数'}<DownOutlined aria-hidden className="create-advanced-chevron" />
-  </Button>;
+
+  const select = (name: string, label: string, options: { value: string; label: string }[], disabled = false) => (
+    <Form.Item name={name} label={label}>
+      <Select aria-label={label} options={options} disabled={pending || disabled} />
+    </Form.Item>
+  );
+  const check = (name: string, label: string) => (
+    <Form.Item name={name} valuePropName="checked" className="create-checkbox">
+      <Checkbox>{label}</Checkbox>
+    </Form.Item>
+  );
+
+  const availableStyles = data.creationMode === 'document'
+    ? pptStyleOptions.filter(item => item.value !== videoExplainer)
+    : pptStyleOptions;
+
+  const chooseGenerationMode = (mode: 'freeform' | 'package') => {
+    if (pending) return;
+    form.setFieldsValue({ generation_mode: mode, ...(mode === 'package' ? { render_mode: 'svg' } : {}) });
+    remember();
+  };
+
+  const chooseStyle = (value: string) => {
+    if (pending) return;
+    form.setFieldsValue(pptStyleChanges(value));
+    remember();
+  };
+
   async function selectPackage(pkg: ApiData) {
     if (pending || pkg.status !== 'published') return;
     setPackages(current => [pkg, ...current.filter(item => item.id !== pkg.id)]);
     form.setFieldsValue({ generation_mode: 'package', package_version_id: String(pkg.id), render_mode: 'svg' });
-    remember(); setPickingTemplate(false);
+    remember();
+    setPickingTemplate(false);
   }
-  const packageField = fast && <div className="create-package-field">
-    <Form.Item name="package_version_id" label="已发布模板包"><Select aria-label="已发布模板包" disabled={pending || packageLoading || !!packageError} loading={packageLoading} placeholder="请选择模板包" options={packages.map(item => ({ value: String(item.id), label: `${item.template_name} · v${item.version}` }))} /></Form.Item>
-    <Space wrap><Button disabled={pending || packageLoading} onClick={() => setPickingTemplate(true)}>浏览模板包</Button><Button size="small" icon={<ReloadOutlined aria-hidden />} loading={packageLoading} disabled={pending} onClick={() => setRefresh(value => value + 1)}>刷新模板包</Button><a href="/template-packages" target="_blank" rel="noopener">管理模板包</a></Space>
-    {packageError ? <Alert className="page-error" type="error" title={packageError} /> : !packageLoading && !packages.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无已发布模板包" /> : <p className="subtle">参考模板包规划大纲，使用 SVG 绘制。</p>}
-  </div>;
-  const advanced = <div id="creationAdvanced" hidden={!expanded}
-    onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented && !(event.target as HTMLElement).closest('.ant-select-open')) { event.preventDefault(); setExpanded(false); advancedTriggerRef.current?.focus({ preventScroll: true }); } }}>
-    <div className="create-field-grid">
-      {select('scenario', '场景', (data.scenarios?.length ? data.scenarios : [{ id: 'general', name: '通用' }]).map((item: ApiData) => ({ value: item.id, label: item.name })))}
-      {select('audience_type', '目标受众', audienceOptions.map(value => ({ value, label: value })))}
-    </div>
-    {values.audience_type === '自定义' && <Form.Item name="custom_audience" label="自定义受众描述" rules={[{ required: true, whitespace: true, message: '请描述自定义受众' }]}><Input aria-label="自定义受众描述" placeholder="例如：初级程序员" /></Form.Item>}
-    {select('page_count_mode', '页数', choices([['ai_decide', 'AI 智能决定'], ['custom_range', '自定义范围']]))}
-    {values.page_count_mode === 'custom_range' && <div className="create-field-grid"><Form.Item name="min_pages" label="最少页数"><InputNumber aria-label="最少页数" min={5} max={50} precision={0} /></Form.Item><Form.Item name="max_pages" label="最多页数"><InputNumber aria-label="最多页数" min={5} max={50} precision={0} /></Form.Item></div>}
-    <Form.Item label="PPT 风格" htmlFor={pptStyleId}
-      extra={isVideo ? '用主题和需求生成 HTML 镜头，采用 AI 自由模板。文件、网页链接和模板包可在其他风格中使用。' : undefined}>
-      <Select id={pptStyleId} aria-label="PPT 风格" value={selectedStyle} options={data.creationMode === 'document' ? pptStyleOptions.filter(item => item.value !== videoExplainer) : pptStyleOptions} disabled={pending}
-        onChange={selection => { form.setFieldsValue(pptStyleChanges(selection)); remember(); }} />
-    </Form.Item>
-    {values.ppt_style === 'custom' && <Form.Item name="custom_style_prompt" label="自定义风格描述" rules={[{ required: true, whitespace: true, message: '请填写自定义风格描述' }]}><Input.TextArea aria-label="自定义风格描述" autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>}
-    <div className="create-field-grid">{select('language', '语言', choices([['zh', '中文'], ['en', 'English']]))}
-      {!isVideo && select('render_mode', '页面绘制方式', choices([['html', 'HTML（默认）'], ['svg', 'SVG（实验）']]), fast)}
-    </div>
-    <div className="create-extra-settings">
-      <div className="create-option-row">
-        {check('network_mode', '联网深度研究')}
-        <Tooltip title={<>联网研究需先在系统配置填写 Tavily Key / SearXNG 地址。</>}><a className="create-research-help" href="/research" aria-label="查看研究状态"><InfoCircleOutlined aria-hidden /></a></Tooltip>
-        {check('include_transition_pages', '章节过渡页')}{check('include_page_numbers', '页码 / Footer')}
-        {data.user?.is_admin && check('unattended_mode', '无人值守')}
-      </div>
-      {data.user?.is_admin && values.unattended_mode && <div className="create-unattended">
-        <p className="subtle">自动执行到所选阶段，无需人工确认。</p>
-        <div className="create-field-grid">
-          {select('stop_at_stage', '停止阶段', stages)}
-          {!isVideo && select('unattended_template_mode', '无人值守模板', choices([['auto', '使用我的默认模板'], ['global', '指定已有模板'], ['free', '自由模板（AI 按大纲生成）']]))}
-          {values.unattended_template_mode === 'global' && <Form.Item name="unattended_template_id" label="选择模板"><Select aria-label="选择模板" placeholder="暂无可用模板" options={(data.templateOptions || []).map((item: ApiData) => ({ value: String(item.id), label: item.name + (item.is_default ? '（默认）' : '') }))} /></Form.Item>}
-          {wantsSpeechTemplates && <Form.Item name="unattended_speech_template_id" label="演讲稿风格模板" extra={speechTemplates && !speechTemplates.length ? '还没有风格模板，可在编辑器的“生成演讲稿”中保存。' : undefined}>
-            <Select aria-label="演讲稿风格模板" loading={!speechTemplates} disabled={pending} options={[{ value: '', label: '默认风格' }, ...(speechTemplates || []).map((item: ApiData) => ({ value: String(item.id), label: item.name }))]} />
-          </Form.Item>}
-        </div>
-        <div className="create-option-row">{check('unattended_notify_in_app', '系统通知')}{check('unattended_notify_email', '邮件通知')}</div>
-      </div>}
-    </div>
-  </div>;
-  const errorAlert = error && <Alert className="page-error" type="error" title={error} description={redirect ? <span>项目已创建，可<a href={redirect}>前往看板</a>手动确认需求，避免重复创建。</span> : undefined} showIcon />;
-  const submitButton = <Button type="primary" htmlType="submit" aria-label="开始生成" aria-busy={pending} icon={<ArrowRightOutlined aria-hidden />} loading={pending} disabled={pending || (fast && (packageLoading || !!packageError))}>开始生成</Button>;
-  const formProps = { name: 'create', form, layout: 'vertical' as const, initialValues: initial, disabled: pending, scrollToFirstError: { focus: true }, onFinish: submit,
-    onValuesChange: (changed: ApiData) => { if (changed.generation_mode === 'package') form.setFieldValue('render_mode', 'svg'); remember(); },
-    onKeyDown: (event: KeyboardEvent<HTMLFormElement>) => { if (!event.nativeEvent.isComposing && (event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); if (!locked.current.locked) form.submit(); } },
-    onFinishFailed: ({ errorFields }: { errorFields: { name: (string | number)[] }[] }) => {
-      const first = errorFields[0]; if (!first) return;
-      if (!['topic', 'requirements', 'content_urls', 'package_version_id'].includes(String(first.name[0]))) {
-        setExpanded(true);
+
+  const openChat = (open: boolean) => { draft.current.chatOpen = open; setChatOpen(open); };
+  const scenarioList = (data.scenarios?.length ? data.scenarios : [{ id: 'general', name: '通用' }]).map((item: ApiData) => ({ value: item.id, label: item.name }));
+
+  const formProps = {
+    name: 'create',
+    form,
+    layout: 'vertical' as const,
+    initialValues: initial,
+    disabled: pending,
+    scrollToFirstError: { focus: true },
+    onFinish: submit,
+    onValuesChange: (changed: ApiData) => {
+      if (changed.generation_mode === 'package') form.setFieldValue('render_mode', 'svg');
+      remember();
+    },
+    onKeyDown: (event: KeyboardEvent<HTMLFormElement>) => {
+      if (!event.nativeEvent.isComposing && (event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+        event.preventDefault();
+        if (!locked.current.locked) form.submit();
       }
+    },
+    onFinishFailed: ({ errorFields }: { errorFields: { name: (string | number)[] }[] }) => {
+      const first = errorFields[0];
+      if (!first) return;
       requestAnimationFrame(() => { if (mounted.current) form.scrollToField(first.name, { focus: true }); });
-    } };
-  const picker = pickingTemplate && <CreationTemplatePicker onClose={() => setPickingTemplate(false)}>
-    <Suspense fallback={<div role="status"><Spin />正在加载模板包…</div>}><TemplatePackages admin={!!data.user?.is_admin} preferred={Number(values.package_version_id) || 0} selecting pickOnly onSelect={selectPackage} /></Suspense>
-  </CreationTemplatePicker>;
-  return <div className="creation-composer">
-    <Form {...formProps}>
-      <div className="create-project-grid">
-        <div className="create-main">
-          {assistant && <Card size="small" title="AI 对话填写" extra={chatToggle}>{assistant}</Card>}
-          <Card size="small" title={assistant ? '需求草稿' : '演示内容'} extra={!assistant && chatToggle}>{topicField}{requirementsField}</Card>
-          {!isVideo && <Card size="small" className={data.creationMode === 'document' ? 'creation-primary-source' : ''}
-            title={data.creationMode === 'document' ? '导入资料' : '参考资料（选填）'} extra={<span className="subtle">{sourceSummary}</span>}>
-            <Space wrap style={{ marginBottom: 12 }}>
-              <Select aria-label="添加资料" value={sourceTab} disabled={pending} onChange={chooseSource} style={{ width: 160 }}
-                options={[{ value: 'manual', label: '仅用主题和需求', disabled: source !== 'manual' },
-                  { value: 'file', label: '文件资料' }, { value: 'url', label: '网页链接' }]} />
-              {sourceTab === 'manual' && <span className="subtle">可选用文件或网页作为参考。</span>}
-            </Space>
-            {sourceTab === 'file' && fileSource}
-            {sourceTab === 'url' && urlSource}
-            {sourceExtras}
-          </Card>}
-        </div>
-        <Card size="small" title="生成设置" className="create-settings">
-          <div className="create-advanced-control">{advancedTrigger}{summary}</div>
-          {!isVideo && select('generation_mode', '生成方式', modeOptions)}
-          {packageField}
-          {advanced}
-        </Card>
+    },
+  };
+
+  const picker = pickingTemplate && (
+    <CreationTemplatePicker onClose={() => setPickingTemplate(false)}>
+      <Suspense fallback={<div role="status"><Spin />正在加载模板包…</div>}>
+        <TemplatePackages admin={!!data.user?.is_admin} preferred={Number(values.package_version_id) || 0} selecting pickOnly onSelect={selectPackage} />
+      </Suspense>
+    </CreationTemplatePicker>
+  );
+
+  return (
+    <div className="creation-composer">
+      <div className="ac-guide-bubble">
+        <span className="ac-guide-bubble__dot" aria-hidden="true" />
+        <span>已进入 PPT 参数配置。确认主题与参数后，我会为你生成可编辑的 PPT 大纲。</span>
       </div>
-      {errorAlert}
-      {picker}
-      <div className="create-submit-bar"><span className="subtle">{pending ? '正在创建项目…' : 'Ctrl / ⌘ + Enter'}</span>{submitButton}</div>
-    </Form>
-  </div>;
+
+      <Form {...formProps}>
+        <div className="ac-config-card">
+          <div className="ac-config-card__header">
+            <span className="ac-config-card__title">
+              <SlidersOutlined aria-hidden />
+              <span>PPT 参数配置</span>
+            </span>
+            <Space size={10} wrap>
+              <Button
+                icon={<MessageOutlined aria-hidden />}
+                aria-pressed={chatOpen}
+                disabled={pending}
+                onClick={() => openChat(!chatOpen)}
+              >
+                {chatOpen ? '收起 AI 对话' : 'AI 对话填写'}
+              </Button>
+            </Space>
+          </div>
+
+          {chatOpen && (
+            <Card size="small" title="AI 对话需求助手" className="ac-assistant-inline">
+              <CreationAssistant form={form} files={files} disabled={pending} draft={draft} addFile={isVideo ? undefined : addFile} onChange={remember} />
+            </Card>
+          )}
+
+          {/* Section 0: Topic & Reference Materials */}
+          <div className="ac-config-section">
+            <div className="ac-config-section__label">
+              <span>1. 演示主题与参考资料</span>
+              <small>{sourceSummary}</small>
+            </div>
+
+            <div className="ac-ai-prompt-box">
+              <Form.Item name="topic" rules={[{ required: true, whitespace: true, message: '请先填写 PPT 主题' }]} style={{ margin: 0 }}>
+                <Input
+                  variant="borderless"
+                  aria-label="PPT 主题"
+                  placeholder="输入您想要生成的 PPT 主题（必填）…"
+                  onPressEnter={event => {
+                    if (!event.nativeEvent.isComposing && !event.ctrlKey && !event.metaKey) {
+                      event.preventDefault();
+                      form.getFieldInstance('requirements')?.focus();
+                    }
+                  }}
+                />
+              </Form.Item>
+              <Form.Item name="requirements" style={{ margin: 0 }}>
+                <Input.TextArea
+                  variant="borderless"
+                  aria-label="具体需求"
+                  autoSize={{ minRows: 3, maxRows: 8 }}
+                  placeholder="补充说明（选填）：重点内容、章节思路、数据素材、目标受众或风格偏好…"
+                />
+              </Form.Item>
+            </div>
+
+            {!isVideo && (
+              <>
+                <div className="creation-composer__source-pills" role="group" aria-label="添加参考资料方式">
+                  {[
+                    { value: 'manual', label: '仅用主题与需求', icon: <SlidersOutlined aria-hidden />, disabled: source !== 'manual' },
+                    { value: 'file', label: '上传参考文档', icon: <FileTextOutlined aria-hidden />, disabled: false },
+                    { value: 'url', label: '添加网页链接', icon: <LinkOutlined aria-hidden />, disabled: false },
+                  ].map(tab => (
+                    <button
+                      key={tab.value}
+                      type="button"
+                      disabled={pending || tab.disabled}
+                      className={`creation-composer__source-pill${sourceTab === tab.value ? ' is-active' : ''}`}
+                      onClick={() => chooseSource(tab.value)}
+                    >
+                      {tab.icon}
+                      <span>{tab.label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {sourceTab === 'file' && (
+                  <Upload.Dragger multiple disabled={pending} accept={extensions.map(ext => '.' + ext).join(',')} beforeUpload={addFile} showUploadList={false}>
+                    <InboxOutlined aria-hidden className="create-upload-icon" />
+                    <p>点击选择或拖入参考资料文件</p>
+                    <p className="subtle">PDF / DOCX / PPTX / XLSX / TXT / MD / 图片，单个最大 100MB</p>
+                  </Upload.Dragger>
+                )}
+
+                {sourceTab === 'url' && (
+                  <Form.Item name="content_urls" label="参考网页链接" extra="每行一个或逗号分隔，最多使用前 50 个链接。">
+                    <Input.TextArea aria-label="内容链接" autoSize={{ minRows: 3, maxRows: 6 }} placeholder="https://example.com/article" />
+                  </Form.Item>
+                )}
+
+                {(sourceTab !== 'manual' || source !== 'manual') && (
+                  <div className="ac-spec-row">
+                    <div className="ac-spec-pill">
+                      <span className="ac-spec-pill__label">PDF 解析</span>
+                      <Form.Item name="file_processing_mode" style={{ flex: 1, margin: 0 }}>
+                        <Select aria-label="PDF 处理方式" disabled={pending} options={choices([['markitdown', '标准处理 · MarkItDown'], ['magic_pdf', '高质量 · Mineru（提取图片）']])} />
+                      </Form.Item>
+                    </div>
+                    <div className="ac-spec-pill">
+                      <span className="ac-spec-pill__label">解析深度</span>
+                      <Form.Item name="content_analysis_depth" style={{ flex: 1, margin: 0 }}>
+                        <Select aria-label="解析深度" disabled={pending} options={choices([['fast', '快速解析'], ['standard', '标准解析'], ['deep', '深度解析']])} />
+                      </Form.Item>
+                    </div>
+                  </div>
+                )}
+
+                {source !== 'manual' && (
+                  <Space wrap className="create-source-summary" role="status" aria-label="已添加资料">
+                    {!!files.length && <Tag icon={<PaperClipOutlined aria-hidden />}>{files.length} 个附件</Tag>}
+                    {!!links.length && (
+                      <>
+                        <Tag icon={<LinkOutlined aria-hidden />}>{links.length} 个链接</Tag>
+                        <Button type="text" size="small" disabled={pending} onClick={() => { form.setFieldValue('content_urls', ''); remember(); }}>清空链接</Button>
+                      </>
+                    )}
+                  </Space>
+                )}
+                {files.length > 0 && (
+                  <div className="create-files" aria-label="已选附件">
+                    {files.map((file, index) => (
+                      <div className="create-file" key={file.name + ':' + file.size}>
+                        <span>{file.name}<small className="subtle">{(file.size / 1024).toFixed(1)} KB</small></span>
+                        <Button size="small" disabled={pending} aria-label={`移除附件 ${file.name}`} onClick={() => changeFiles(current => current.filter((_, i) => i !== index))}>移除</Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {source === 'mixed' && <Alert type="info" title="附件与网页链接将合并用于生成大纲。" />}
+                {warning && <Alert className="page-error" type="warning" title={warning} closable onClose={() => setWarning('')} />}
+              </>
+            )}
+          </div>
+
+          {/* Section 1: Core Specifications (Image 5 Horizontal Pill Bar) */}
+          <div className="ac-config-section">
+            <div className="ac-config-section__label">
+              <span>2. 核心参数 (Specifications)</span>
+            </div>
+            <div className="ac-spec-row">
+              <div className="ac-spec-pill">
+                <span className="ac-spec-pill__label">语言</span>
+                <Form.Item name="language" style={{ flex: 1, margin: 0 }}>
+                  <Select aria-label="语言" disabled={pending} options={choices([['zh', '中文'], ['en', 'English']])} />
+                </Form.Item>
+              </div>
+              <div className="ac-spec-pill">
+                <span className="ac-spec-pill__label">受众</span>
+                <Form.Item name="audience_type" style={{ flex: 1, margin: 0 }}>
+                  <Select aria-label="目标受众" disabled={pending} options={audienceOptions.map(v => ({ value: v, label: v }))} />
+                </Form.Item>
+              </div>
+              <div className="ac-spec-pill">
+                <span className="ac-spec-pill__label">页数</span>
+                <Form.Item name="page_count_mode" style={{ flex: 1, margin: 0 }}>
+                  <Select aria-label="页数" disabled={pending} options={choices([['ai_decide', 'AI 智能决定'], ['custom_range', '自定义范围']])} />
+                </Form.Item>
+              </div>
+              <div className="ac-spec-pill">
+                <span className="ac-spec-pill__label">场景</span>
+                <Form.Item name="scenario" style={{ flex: 1, margin: 0 }}>
+                  <Select aria-label="场景" disabled={pending} options={scenarioList} />
+                </Form.Item>
+              </div>
+            </div>
+
+            {values.audience_type === '自定义' && (
+              <Form.Item name="custom_audience" label="自定义受众描述" rules={[{ required: true, whitespace: true, message: '请描述自定义受众' }]}>
+                <Input aria-label="自定义受众描述" placeholder="例如：高二理科生 / 初级前端工程师" />
+              </Form.Item>
+            )}
+            {values.page_count_mode === 'custom_range' && (
+              <div className="ac-spec-row">
+                <Form.Item name="min_pages" label="最少页数"><InputNumber aria-label="最少页数" min={5} max={50} precision={0} style={{ width: '100%' }} /></Form.Item>
+                <Form.Item name="max_pages" label="最多页数"><InputNumber aria-label="最多页数" min={5} max={50} precision={0} style={{ width: '100%' }} /></Form.Item>
+              </div>
+            )}
+          </div>
+
+          {/* Section 2: Generation Mode Visual Cards */}
+          {!isVideo && (
+            <div className="ac-config-section">
+              <div className="ac-config-section__label">
+                <span>3. 生成方式 (Generation Mode)</span>
+                <Form.Item name="generation_mode" hidden><Input /></Form.Item>
+              </div>
+              <div className="ac-select-grid" role="radiogroup" aria-label="生成方式">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!fast}
+                  disabled={pending}
+                  className={`ac-select-card${!fast ? ' is-active' : ''}`}
+                  onClick={() => chooseGenerationMode('freeform')}
+                >
+                  <img className="ac-select-card__img" src={YUNZHI_ASSETS.paramSmart} alt="" />
+                  <div className="ac-select-card__body">
+                    <div className="ac-select-card__title">自由设计 · AI 智能排版</div>
+                    <div className="ac-select-card__desc">AI 按大纲自动设计专属配色与版式，支持单页与超级母版</div>
+                  </div>
+                  {!fast && <span className="ac-select-card__check" aria-hidden><CheckOutlined /></span>}
+                </button>
+
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={fast}
+                  disabled={pending}
+                  className={`ac-select-card${fast ? ' is-active' : ''}`}
+                  onClick={() => chooseGenerationMode('package')}
+                >
+                  <img className="ac-select-card__img" src={YUNZHI_ASSETS.modePptx} alt="" />
+                  <div className="ac-select-card__body">
+                    <div className="ac-select-card__title">快速模式 · 模板包</div>
+                    <div className="ac-select-card__desc">按已发布模板包规范快速填充大纲与版式，统一视觉标准</div>
+                  </div>
+                  {fast && <span className="ac-select-card__check" aria-hidden><CheckOutlined /></span>}
+                </button>
+              </div>
+
+              {fast && (
+                <div className="create-package-field">
+                  <Form.Item name="package_version_id" label="已发布模板包">
+                    <Select
+                      aria-label="已发布模板包"
+                      disabled={pending || packageLoading || !!packageError}
+                      loading={packageLoading}
+                      placeholder="请选择模板包"
+                      options={packages.map(item => ({ value: String(item.id), label: `${item.template_name} · v${item.version}` }))}
+                    />
+                  </Form.Item>
+                  <Space wrap style={{ marginTop: 10 }}>
+                    <Button disabled={pending || packageLoading} onClick={() => setPickingTemplate(true)}>浏览模板包</Button>
+                    <Button icon={<ReloadOutlined aria-hidden />} loading={packageLoading} disabled={pending} onClick={() => setRefresh(v => v + 1)}>刷新模板包</Button>
+                    <a href="/template-packages" target="_blank" rel="noopener">管理模板包</a>
+                  </Space>
+                  {packageError ? <Alert className="page-error" type="error" title={packageError} /> : !packageLoading && !packages.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无已发布模板包" /> : null}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Section 3: Visual Style Visual Cards (Image 5 Selectable Grid) */}
+          <div className="ac-config-section">
+            <div className="ac-config-section__label">
+              <span id={pptStyleId}>4. 演示视觉风格 (Visual Style)</span>
+              {isVideo && <small>采用 HTML 动态镜头与 AI 自由模板</small>}
+            </div>
+            <div className="ac-select-grid ac-select-grid--3" role="radiogroup" aria-labelledby={pptStyleId}>
+              {availableStyles.map(opt => {
+                const active = selectedStyle === opt.value;
+                const meta = STYLE_CARDS[opt.value] || STYLE_CARDS.general;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={pending}
+                    className={`ac-select-card${active ? ' is-active' : ''}`}
+                    onClick={() => chooseStyle(opt.value)}
+                  >
+                    <img className="ac-select-card__img" src={meta.image} alt="" />
+                    <div className="ac-select-card__body">
+                      <div className="ac-select-card__title">{opt.label}</div>
+                      <div className="ac-select-card__desc">{meta.desc}</div>
+                    </div>
+                    {active && <span className="ac-select-card__check" aria-hidden><CheckOutlined /></span>}
+                  </button>
+                );
+              })}
+            </div>
+
+            {values.ppt_style === 'custom' && (
+              <Form.Item name="custom_style_prompt" label="自定义风格描述" rules={[{ required: true, whitespace: true, message: '请填写自定义风格描述' }]}>
+                <Input.TextArea aria-label="自定义风格描述" autoSize={{ minRows: 2, maxRows: 5 }} placeholder="描述主色调、版式氛围、字体或参考风格…" />
+              </Form.Item>
+            )}
+
+            <div className="creation-composer__toggles">
+              {check('network_mode', '联网深度研究')}
+              <Tooltip title="联网研究需先在系统配置填写 Tavily Key / SearXNG 地址。">
+                <a className="create-research-help" href="/research" aria-label="查看研究状态"><InfoCircleOutlined aria-hidden /></a>
+              </Tooltip>
+              {check('include_transition_pages', '章节过渡页')}
+              {check('include_page_numbers', '页码 / Footer')}
+              {!isVideo && (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
+                  <span className="subtle" style={{ fontSize: 13 }}>页面绘制</span>
+                  <Form.Item name="render_mode" style={{ margin: 0 }}>
+                    <Select aria-label="页面绘制方式" size="small" disabled={pending || fast} style={{ width: 136 }} options={choices([['html', 'HTML（默认）'], ['svg', 'SVG（实验）']])} />
+                  </Form.Item>
+                </div>
+              )}
+              {data.user?.is_admin && check('unattended_mode', '无人值守')}
+            </div>
+
+            {data.user?.is_admin && values.unattended_mode && (
+              <div className="create-unattended">
+                <p className="subtle">自动执行到所选阶段，无需人工确认。</p>
+                <div className="create-field-grid">
+                  {select('stop_at_stage', '停止阶段', stages)}
+                  {!isVideo && select('unattended_template_mode', '无人值守模板', choices([['auto', '使用我的默认模板'], ['global', '指定已有模板'], ['free', '自由模板（AI 按大纲生成）']]))}
+                  {values.unattended_template_mode === 'global' && (
+                    <Form.Item name="unattended_template_id" label="选择模板">
+                      <Select aria-label="选择模板" placeholder="暂无可用模板" options={(data.templateOptions || []).map((item: ApiData) => ({ value: String(item.id), label: item.name + (item.is_default ? '（默认）' : '') }))} />
+                    </Form.Item>
+                  )}
+                  {wantsSpeechTemplates && (
+                    <Form.Item name="unattended_speech_template_id" label="演讲稿风格模板">
+                      <Select aria-label="演讲稿风格模板" loading={!speechTemplates} disabled={pending} options={[{ value: '', label: '默认风格' }, ...(speechTemplates || []).map((item: ApiData) => ({ value: String(item.id), label: item.name }))]} />
+                    </Form.Item>
+                  )}
+                </div>
+                <div className="create-option-row">{check('unattended_notify_in_app', '系统通知')}{check('unattended_notify_email', '邮件通知')}</div>
+              </div>
+            )}
+          </div>
+
+          {error && (
+            <Alert
+              className="page-error"
+              type="error"
+              title={error}
+              description={redirect ? <span>项目已创建，可<a href={redirect}>前往大纲页</a>手动确认需求，避免重复创建。</span> : undefined}
+              showIcon
+            />
+          )}
+
+          <div className="creation-composer__footer">
+            <span className="creation-composer__hint">
+              <InfoCircleOutlined aria-hidden />
+              <span>{pending ? '正在创建项目并准备大纲…' : '确认参数后，AI 将为你生成可编辑的 PPT 大纲 · Ctrl / ⌘ + Enter'}</span>
+            </span>
+            <button
+              type="submit"
+              className="ac-btn-ai"
+              aria-label="开始生成"
+              aria-busy={pending}
+              disabled={pending || (fast && (packageLoading || !!packageError))}
+            >
+              <span>{pending ? '正在生成大纲…' : '生成大纲'}</span>
+              <ArrowRightOutlined aria-hidden />
+            </button>
+          </div>
+        </div>
+
+        {picker}
+      </Form>
+    </div>
+  );
 }
