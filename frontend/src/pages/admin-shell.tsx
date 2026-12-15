@@ -1,4 +1,5 @@
-import { useContext, type ReactNode } from 'react';
+import { useContext, type MouseEvent, type ReactNode } from 'react';
+import { navigatePage, sectionPaths } from '../navigation';
 import { NavigationPending } from '../shell';
 import { Button, Result, Select } from 'antd';
 import {
@@ -36,6 +37,15 @@ export function isAdminPage(page: string) {
   return page.startsWith('admin-') || page === 'settings' || page === 'model-center';
 }
 
+function openAdminLink(event: MouseEvent<HTMLDivElement>) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
+  if (!link || link.target || link.hasAttribute('download') || link.origin !== location.origin) return;
+  if (!Object.hasOwn(sectionPaths, link.pathname) || document.querySelector('[data-unsaved="true"]')) return;
+  event.preventDefault();
+  if (link.href !== location.href) navigatePage(link.href);
+}
+
 export function AdminShell({ data, children }: { data: ApiData; children: ReactNode }) {
   const pending = useContext(NavigationPending);
   if (!data.user?.is_admin) return <Result status="403" title="需要管理员权限" extra={<Button href="/dashboard">返回创作空间</Button>} />;
@@ -43,7 +53,7 @@ export function AdminShell({ data, children }: { data: ApiData; children: ReactN
     ...section, items: section.items.filter(item => data.creditsEnabled || item.href !== '/admin/credits'),
   }));
   const path = location.pathname.replace(/\/$/, '');
-  return <div className="lp-admin">
+  return <div className="lp-admin" onClick={openAdminLink}>
     <header className="lp-admin-header">
       <a href="/admin" className="lp-admin-brand"><SafetyCertificateOutlined aria-hidden />管理后台</a>
       <span className="lp-admin-user">{data.user.username}</span>
@@ -59,7 +69,7 @@ export function AdminShell({ data, children }: { data: ApiData; children: ReactN
         </div>)}
       </nav>
       <div className="lp-admin-mobile">
-        <Select aria-label="切换管理页面" value={path} onChange={href => location.assign(href)}
+        <Select aria-label="切换管理页面" virtual={false} value={path} onChange={navigatePage}
           options={nav.map(({ group, items }) => ({ label: group, options: items.map(i => ({ value: i.href, label: i.title })) }))} />
       </div>
       <main id="appMain" tabIndex={-1} aria-busy={!!pending}>{children}</main>

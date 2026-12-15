@@ -17,7 +17,9 @@ ROUTES = {
     "/create/document": ("pages/project/scenarios.html", "导入文档 / 文本", "create-project"),
     "/create/image2k": ("pages/project/scenarios.html", "2K 视觉生图 PPT", "create-project"),
     "/create/pptx": ("pages/project/scenarios.html", "导入已有 PPTX", "create-project"),
-    "/admin": ("pages/admin/directory.html", "管理后台", "admin-directory"),
+    "/admin": ("pages/admin/directory.html", "系统总览", "admin-directory"),
+    "/admin/assets": ("pages/admin/directory.html", "公共资产与模板", "admin-directory"),
+    "/admin/operations": ("pages/admin/directory.html", "运维日志", "admin-directory"),
     "/resources": ("pages/project/tools.html", "设计与资料", "resources"),
     "/presenters": ("pages/project/tools.html", "数字人与声音", "presenters"),
     "/avatars": ("pages/digital_human/index.html", "数字人形象库", "avatars"),
@@ -54,7 +56,7 @@ PATHS = [
     "/home", "/dashboard", "/projects", "/dashboard",
     "/global-master-templates", "/dashboard",
     "/avatars", "/voices", "/my-customizations", "/ai-config", "/dashboard",
-    "/admin", "/admin/users", "/admin", "/dashboard",
+    "/admin", "/admin/users", "/admin/operations", "/admin/assets", "/admin", "/dashboard",
 ]
 SIZES = [(1920, 1080), (1440, 900), (1024, 768), (390, 844), (320, 568), (844, 390)]
 
@@ -125,6 +127,12 @@ def navigation_app(page, env=None):
             route.fulfill(body=render(path), content_type="text/html; charset=utf-8")
 
     page.route("http://ui.test/**", serve)
+    page.route("**/admin/api/operations/**", lambda route: route.fulfill(json=(
+        {"success": True, "nodes": {"app": "online", "avatar": "offline", "mineru": "offline", "renderer": "unverified"},
+         "queue": {"pending": 1, "unhandled": 2}}
+        if urlsplit(route.request.url).path.endswith("/health") else {"success": True, "items": []}
+    )))
+    page.route("**/api/digital-human/admin/library/**", lambda route: route.fulfill(json={"success": True, "items": []}))
     state["render"] = render
     return state
 
@@ -134,7 +142,12 @@ def open_navigation(page, path):
     def visible_link(target):
         return page.locator(f'.app-shell a[href="{target}"]').filter(visible=True).first
 
-    if path in {"/admin", "/ai-config", "/auth/profile", "/credits", "/admin/model-center"} and not visible_link(path).count():
+    if page.locator(".lp-admin").count():
+        link = page.locator(f'.lp-admin a[href="{path}"]').filter(visible=True).first
+        if not link.count():
+            page.get_by_role("combobox", name="切换管理页面").click()
+            link = page.get_by_role("option", name=ROUTES[path][1], exact=True)
+    elif path in {"/admin", "/ai-config", "/auth/profile", "/credits", "/admin/model-center"} and not visible_link(path).count():
         page.get_by_role("button", name="账户菜单", exact=True).click()
         link = page.locator(f'.app-account-menu a[href="{path}"]').filter(visible=True).first
     elif visible_link(path).count():
@@ -148,11 +161,11 @@ def open_navigation(page, path):
                 link = drawer_link
             else:
                 page.keyboard.press("Escape")
-                if urlsplit(page.url).path != "/dashboard":
+                if path != "/dashboard" and urlsplit(page.url).path != "/dashboard":
                     open_navigation(page, "/dashboard")
                 link = visible_link(path)
         else:
-            if urlsplit(page.url).path != "/dashboard":
+            if path != "/dashboard" and urlsplit(page.url).path != "/dashboard":
                 open_navigation(page, "/dashboard")
             link = visible_link(path)
     link.click()
@@ -213,6 +226,13 @@ def test_ordinary_shell_pages_share_navigation_from_detail(ui_page, detail_proje
         return
     if path == "/admin/community":
         assert page.locator("#communityBlueprint").count() == 1
+    if path.startswith("/admin/"):
+        expect(page.locator(".app-shell")).to_have_count(0)
+        expect(page.get_by_role("link", name="返回创作空间")).to_have_attribute("href", "/dashboard")
+        open_navigation(page, "/dashboard")
+        assert page.evaluate("window.navMarker") == "detail-start"
+        assert sum(read["kind"] == "document" for read in state["reads"]) == 1
+        expect(page.locator(".lp-admin")).to_have_count(0)
     open_navigation(page, "/projects")
     assert page.locator("#communityBlueprint").count() == 0
     assert not state["errors"]
@@ -231,39 +251,30 @@ def test_account_popup_link_uses_same_document(ui_page, detail_project):
     assert not state["errors"]
 
 
-def check_sponsor_link(page, enabled):
-    page.get_by_role("button", name="账户菜单").click()
-    menu = page.locator(".app-account-menu")
-    expect(menu).to_be_visible()
-    link = menu.locator('a[href="/sponsors"]')
-    if enabled:
-        expect(link).to_have_text("赞助感谢")
-    else:
-        expect(link).to_have_count(0)
-    page.keyboard.press("Escape")
-    expect(menu).not_to_be_visible()
-
-
-def test_navigation_refreshes_sponsor_entry_after_settings_change(ui_page):
+def test_navigation_refreshes_public_notices_without_exposing_admin_links(ui_page):
     page, _ = ui_page
-    public = {"sponsor_page_enabled": False}
+    public = {"sponsor_page_enabled": False, "site_notice": None}
     page.route("**/api/community/public-settings", lambda route: route.fulfill(json=public))
     state = navigation_app(page)
-    state["values"]["user"] = dict(username="sponsor-reader", is_admin=False)
+    state["values"]["user"] = dict(username="notice-reader", is_admin=False)
     page.goto("http://ui.test/dashboard", wait_until="networkidle")
     expect(page.get_by_role("heading", name="创作空间", exact=True)).to_be_visible()
-    check_sponsor_link(page, False)
-    page.evaluate("window.sponsorHeader = document.querySelector('.app-header')")
-    public["sponsor_page_enabled"] = True
-    open_navigation(page, "/projects")
-    check_sponsor_link(page, True)
-    public["sponsor_page_enabled"] = False
-    open_navigation(page, "/create")
-    check_sponsor_link(page, False)
-    public["sponsor_page_enabled"] = True
-    open_navigation(page, "/dashboard")
-    check_sponsor_link(page, True)
-    assert page.evaluate("window.sponsorHeader === document.querySelector('.app-header')")
+    expect(page.locator(".app-announcement")).to_have_count(0)
+    page.evaluate("window.noticeHeader = document.querySelector('.app-header')")
+    for path, text in [("/projects", "更新公告"), ("/create", None), ("/dashboard", "第二次更新")]:
+        public.update(sponsor_page_enabled=bool(text), site_notice={"active": True, "title": text} if text else None)
+        open_navigation(page, path)
+        if text:
+            expect(page.locator(".app-announcement")).to_have_text(text)
+        else:
+            expect(page.locator(".app-announcement")).to_have_count(0)
+        page.get_by_role("button", name="账户菜单").click()
+        menu = page.locator(".app-account-menu")
+        expect(menu).to_be_visible()
+        expect(menu.locator('a[href="/sponsors"], a[href="/admin"], a[href="/ai-config"]')).to_have_count(0)
+        page.keyboard.press("Escape")
+        expect(menu).not_to_be_visible()
+    assert page.evaluate("window.noticeHeader === document.querySelector('.app-header')")
     assert not state["errors"]
 
 
@@ -294,11 +305,19 @@ def test_navigation_reuses_shell_across_all_main_pages(ui_page, width, height):
     expect(page.locator(".app-brand:visible")).to_have_text("云智课件")
     expect(page.locator(".app-sidebar")).to_have_count(1)
     expect(page.locator(".app-sidebar .app-nav")).to_have_count(1)
+    was_admin = False
     for path in PATHS:
         open_navigation(page, path)
-        assert page.evaluate(
-            "window.navMarker === 'same-document' && window.navHeader === document.querySelector('.app-header')"
-        )
+        admin = path.startswith("/admin") or path == "/ai-config"
+        header = ".lp-admin-header" if admin else ".app-header"
+        expect(page.locator(header)).to_be_visible()
+        expect(page.locator(".app-header" if admin else ".lp-admin-header")).to_have_count(0)
+        assert page.evaluate("window.navMarker") == "same-document"
+        assert page.evaluate("sel => window.navHeader === document.querySelector(sel)", header) == (admin == was_admin)
+        page.evaluate("sel => window.navHeader = document.querySelector(sel)", header)
+        was_admin = admin
+        if path == "/admin":
+            expect(page.get_by_text("算力节点离线，不影响本地管理", exact=True)).to_be_visible()
         assert urlsplit(page.url).path == path
         assert (
             page.evaluate(
@@ -462,9 +481,15 @@ def test_navigation_keeps_notification_poller_and_same_page_link_stable(ui_page)
     page.get_by_role("button", name="账户菜单").click()
     page.locator('.app-account-menu a[href="/credits"]').click()
     assert state["reads"] == initial_reads
-    for path in ["/projects", "/create", "/ai-config", "/dashboard"]:
+    for path in ["/projects", "/create", "/ai-config"]:
         open_navigation(page, path)
     assert len(unread) == 1
+    expect(page.locator("#navNotificationBell")).to_have_count(0)
+    with page.expect_response("**/notifications/unread-count"):
+        open_navigation(page, "/dashboard")
+    open_navigation(page, "/projects")
+    assert len(unread) == 2
+    expect(page.locator("#navNotificationBell")).to_have_count(1)
     assert page.evaluate("window.navMarker") == "same-document"
     assert not state["errors"]
 

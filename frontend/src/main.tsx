@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { App, Result, Button } from 'antd';
 import { AppearanceProvider } from './components/appearance';
 import { NavigationPending, Shell, type ShellData } from './shell';
-import { useSectionNavigation, type SectionLoaders } from './navigation';
+import { sectionPaths, useSectionNavigation, type SectionLoaders } from './navigation';
 import { CreationDraftProvider } from './components/creation-draft';
 import { EditorStartup } from './components/editor-startup';
 import { AdminShell, isAdminPage } from './pages/admin-shell';
@@ -13,6 +13,10 @@ import './scrollbars.css';
 import './styles.css';
 import './workspace.css';
 import './luminous-courseware.css';
+
+// All three administration views use the authenticated directory template.
+sectionPaths['/admin/assets'] = 'admin-directory';
+sectionPaths['/admin/operations'] = 'admin-directory';
 
 const sectionLoaders: SectionLoaders = {
   dashboard: () => import('./pages/dashboard'), settings: () => import('./pages/settings'), projects: () => import('./pages/projects'),
