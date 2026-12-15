@@ -36,6 +36,8 @@ type Target = {
   source_kind?: string;
   source_id?: string;
   latest_video_id?: string;
+  artwork_id?: string;
+  master_id?: string;
   title: string;
   subtitle: string;
   page_count: number;
@@ -101,6 +103,8 @@ function PublishPanel({ item, targets, busy, setBusy, update, choose }: {
   const video = item.target_kind === 'video' ? item : targets.find(t => t.target_kind === 'video' && t.target_id === item.latest_video_id);
   const originKey = item.target_kind === 'video' ? item.source_kind + ':' + item.source_id : keyOf(item);
   const related = targets.filter(t => t !== item && (keyOf(t) === originKey ||
+    (t.target_kind === 'landppt' && (t.target_id === item.master_id || (!!t.artwork_id && 'banana:' + t.artwork_id === originKey))) ||
+    (t.master_id && t.master_id === item.target_id) ||
     (t.target_kind === 'video' && t.source_kind + ':' + t.source_id === originKey && t.source_id && isLive(t))));
   const wmPreview = draft.watermark_enabled && validBrand ? '/api/distribution/watermark-preview?' + new URLSearchParams({
     text: draft.watermark_text.trim(), opacity: String(draft.watermark_opacity),
@@ -154,10 +158,10 @@ function PublishPanel({ item, targets, busy, setBusy, update, choose }: {
       {enabled && <div>{date ? '已发布 ' + (count || 0) + ' 页 · ' + dateOf(date) : '历史链接 · 首次打开时固定内容'}</div>}
       {enabled && url && <LinkActions url={url} />}
       <Space wrap>
-        {ready && <Button disabled={busy || dirty} type={enabled ? 'default' : 'primary'} onClick={() => publish(ch)}>
+        {ready && !item.master_id && <Button disabled={busy || dirty} type={enabled ? 'default' : 'primary'} onClick={() => publish(ch)}>
           {enabled ? '更新发布内容' : ppt ? '核对并发布' : '发布视频'}
         </Button>}
-        {!ready && !ppt && item.target_kind !== 'video' &&
+        {!ready && !ppt && !item.master_id && item.target_kind !== 'video' &&
           <Button href={'/digital-human?tab=video&source=' + item.target_kind + '&project=' + encodeURIComponent(item.target_id)}>去制作视频</Button>}
         {enabled && <>
           <Button disabled={busy} onClick={() => confirm('更换' + label + '链接？', '原地址会立即失效，已发布的内容保持不变。',
@@ -174,9 +178,10 @@ function PublishPanel({ item, targets, busy, setBusy, update, choose }: {
     <Card>
       <h2>{item.title}</h2>
       <div className="dist-info">{item.subtitle} · 更新于 {dateOf(item.updated_at)}</div>
+      {item.master_id && <Alert type="info" showIcon title="这里保留原图的旧链接，新版本请从已精修的课件发布。" />}
       {related.length > 0 && <div className="dist-related">关联作品与其他已发布版本
         {related.map(t => <Button key={keyOf(t)} type="link" disabled={busy} onClick={() => choose(t)}>
-          {t.title} · {dateOf(t.updated_at)}{isLive(t) ? ' · 分享中' : ''}
+          {t.master_id ? '原图旧链接' : t.title} · {dateOf(t.updated_at)}{isLive(t) ? ' · 分享中' : ''}
         </Button>)}
       </div>}
       {local && <Alert type="warning" showIcon title="当前地址仅本机可用" description="分享前请通过接收人可访问的站点地址打开本页。本机预览也会创建免登录链接。" />}
@@ -264,8 +269,12 @@ export default function DistributionPage(_props: { data: ApiData }) {
       const list: Target[] = data.targets;
       setTargets(list);
       const params = new URLSearchParams(location.search);
+      const requested = params.get('kind') + ':' + params.get('id');
+      const master = params.get('kind') === 'banana' && params.get('id')
+        ? list.find(t => t.target_kind === 'landppt' && t.artwork_id === params.get('id')) : undefined;
+      const exact = list.find(t => keyOf(t) === requested);
       setSelected(params.has('id') || params.has('kind')
-        ? params.get('kind') + ':' + params.get('id')
+        ? !exact && master ? keyOf(master) : requested
         : list.length ? keyOf(list[0]) : '');
     } catch (e) {
       setError((e as Error).message);

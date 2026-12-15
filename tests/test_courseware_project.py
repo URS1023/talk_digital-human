@@ -160,6 +160,7 @@ def test_image_sources_keep_library_placement_and_selected_order(owner, tmp_path
     from landppt.banana_slides.models import BananaPage, BananaProject
     from landppt.database.models import ProjectLibraryPreference
     from landppt.workspace_hub.assets import WorkspacePlacement
+    from landppt.distribution.models import CoursewareSharePolicy
 
     client, uid = owner
     monkeypatch.setenv("LANDPPT_BANANA_SLIDES_DIR", str(tmp_path))
@@ -170,6 +171,8 @@ def test_image_sources_keep_library_placement_and_selected_order(owner, tmp_path
     with SessionLocal() as db:
         book = BananaProject(id=source, user_id=uid, title="试作")
         db.add(book)
+        db.add(CoursewareSharePolicy(user_id=uid, target_kind="banana", target_id=source,
+                                     watermark_enabled=True, watermark_text="测试学校"))
         db.add(WorkspacePlacement(user_id=uid, kind="banana", asset_id=source,
                                   folder="课程A", is_pinned=True, is_favorite=True))
         for i, sid in enumerate(ids):
@@ -189,3 +192,18 @@ def test_image_sources_keep_library_placement_and_selected_order(owner, tmp_path
     assert [s["title"] for s in client.get(base).json()["slides"]] == ["页0", "页1", "页1", "页0"]
     assert client.post("/api/courseware/from-image/" + source).json()["project_id"] == pid
     assert len(client.get(base).json()["slides"]) == 4
+    def targets():
+        return [item for item in client.get("/api/distribution/targets").json()["targets"]
+                if item["target_id"] in {source, pid}]
+
+    main, = targets()
+    assert main["artwork_id"] == source and main["policy"]["watermark_text"] == "测试学校"
+    with SessionLocal() as db:
+        original = db.scalar(select(CoursewareSharePolicy).filter_by(user_id=uid, target_id=source))
+        original.share_ppt_enabled, original.share_ppt_token = True, uuid.uuid4().hex
+        db.commit()
+    updated = {item["target_id"]: item for item in targets()}
+    assert updated[source]["master_id"] == pid and updated[source]["policy"]["share_ppt_enabled"]
+    assert not updated[pid]["policy"]["share_ppt_enabled"]
+    revoke = client.put("/api/distribution/policy/banana/" + source, json={"share_ppt_enabled": False})
+    assert revoke.is_success and len(targets()) == 1

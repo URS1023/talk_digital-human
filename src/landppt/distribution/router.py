@@ -301,15 +301,21 @@ async def list_distribution_targets(
             counts = select(func.count(SlideData.id)).where(
                 SlideData.project_id == Project.project_id
             ).correlate(Project).scalar_subquery()
+            masters = {}
             for proj in db.execute(select(
                 Project.project_id, Project.title, Project.topic, Project.share_enabled, Project.share_token,
                 Project.updated_at, Project.created_at, counts.label("pages"),
+                Project.project_metadata["source_kind"].as_string().label("origin_kind"),
+                Project.project_metadata["source_id"].as_string().label("origin_id"),
             ).where(Project.user_id == user.id)):
                 key = ("landppt", proj.project_id)
                 legacy = bool(proj.share_enabled and proj.share_token)
+                artwork_id = proj.origin_id if proj.origin_kind == "banana" else None
+                if artwork_id:
+                    masters[artwork_id] = proj.project_id
                 targets.append({
                     "target_kind": key[0], "target_id": key[1], "title": proj.title or proj.topic or "未命名课件",
-                    "subtitle": f"课件 · {proj.pages} 页", "page_count": proj.pages, "has_ppt": proj.pages > 0,
+                    "artwork_id": artwork_id, "subtitle": f"课件 · {proj.pages} 页", "page_count": proj.pages, "has_ppt": proj.pages > 0,
                     "has_video": key in latest, "latest_video_id": latest[key].id if key in latest else None,
                     "legacy_share_enabled": legacy, "legacy_share_url": f"/share/{proj.share_token}" if legacy else None,
                     "updated_at": proj.updated_at or proj.created_at, "policy": policy_map.get(key) or _default_policy_dict(*key),
@@ -323,9 +329,14 @@ async def list_distribution_targets(
                 ready_pages.label("pages"),
             ).where(BananaProject.user_id == user.id)):
                 key = ("banana", proj.id)
+                master = masters.get(proj.id)
+                old = policy_map.get(key) or {}
+                if master and not (old.get("share_ppt_enabled") or old.get("share_video_enabled")):
+                    continue
                 targets.append({
+                    "master_id": master,
                     "target_kind": key[0], "target_id": key[1], "title": proj.title or "未命名图像课件",
-                    "subtitle": f"图像课件 · {proj.pages} 页成图", "page_count": proj.pages, "has_ppt": proj.pages > 0,
+                    "subtitle": "原图历史链接 · 可撤回" if master else f"图像课件 · {proj.pages} 页成图", "page_count": proj.pages, "has_ppt": proj.pages > 0,
                     "has_video": key in latest, "latest_video_id": latest[key].id if key in latest else None,
                     "updated_at": proj.updated_at or proj.created_at, "policy": policy_map.get(key) or _default_policy_dict(*key),
                 })

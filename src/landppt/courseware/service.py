@@ -127,6 +127,17 @@ def create_deck(user_id: int, title: str, pages: list[dict], *, source_kind: str
                 from ..workspace_hub.assets import inherit_image_placement
 
                 inherit_image_placement(db, user_id, source_id, pid)
+                # Copy visual preferences once, never transfer public access or its tokens.
+                from ..distribution.models import CoursewareSharePolicy
+
+                old_policy = db.scalar(select(CoursewareSharePolicy).filter_by(
+                    user_id=user_id, target_kind="banana", target_id=source_id))
+                if old_policy and not db.scalar(select(CoursewareSharePolicy.id).filter_by(
+                        user_id=user_id, target_kind="landppt", target_id=pid)):
+                    fields = ("watermark_enabled", "watermark_text", "watermark_opacity", "watermark_spacing",
+                              "watermark_size", "pointer_enabled", "pointer_shape")
+                    db.add(CoursewareSharePolicy(user_id=user_id, target_kind="landppt", target_id=pid,
+                                                 **{k: getattr(old_policy, k) for k in fields}))
             db.add_all([board, *records])
             for i, row in enumerate(records):
                 add_script(db, pid, i, row.title, str(pages[i].get("script") or ""))
