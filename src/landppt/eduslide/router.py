@@ -1,13 +1,4 @@
-"""FastAPI routes for the standalone EduSlide AI (教材工坊) module inside LandPPT.
-
-Provides:
-- Web shell entry: GET /eduslide (renders LandPPT AntD shell wrapper)
-- Embedded workbench HTML & static assets: GET /eduslide/app, GET /eduslide/static/{path}
-- Authenticated, per-user isolated API endpoints under /api/eduslide/...
-- Automatic inheritance of LandPPT's per-user LLM and Mimo TTS settings
-- First-class remote MinerU Gradio parsing (default: http://192.168.1.229:7860)
-"""
-
+"""Native textbook workflow, backed by the shared identity, models and project library."""
 from __future__ import annotations
 
 import asyncio
@@ -26,7 +17,7 @@ from threading import RLock
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
 from pydantic import SecretStr
 
 from ..auth.middleware import get_current_user_required
@@ -38,7 +29,7 @@ from .course_builder.figures import collect_figures
 from .course_builder.media import compose_video
 from .course_builder.presentation import build_ppt, write_lesson_json
 from .course_builder.web_generation import plan, speech
-from .course_builder.web_mineru import import_mineru, log_tail, mineru_command
+from .course_builder.web_mineru import import_mineru, mineru_command
 from .course_builder.web_models import CourseUnit, Generation, Provider, SplitOptions
 from .course_builder.web_sources import inspect_pdf, split_document
 from .mineru_http import check_mineru_health, get_mineru_web_url
@@ -102,7 +93,27 @@ def _job_path(user_id: int, project_id: str, job_id: str) -> Path:
 
 
 def _public_project(value: Dict[str, Any]) -> Dict[str, Any]:
-    return {k: v for k, v in value.items() if k != "pages"}
+    public = {k: v for k, v in value.items() if k != "pages"}
+    if public.get("parse"):
+        status = public["parse"].get("status")
+        public["parse"] = {"status": status, "message": {
+            "queued": "教材已提交，等待解析。", "running": "正在识别版面、文字、公式与插图。",
+            "completed": "教材解析完成，原文、章节与插图已就绪。",
+            "failed": "深度解析失败，可重新解析或使用已提取的文字。",
+            "interrupted": "解析中断，请重新解析。",
+        }.get(status, "正在读取教材。")}
+    return public
+
+
+def _configured_provider(provider: Provider, defaults: dict, kind: str, admin: bool) -> Provider:
+    """Native forms send only creative choices. Read service credentials on the server."""
+    if not admin or "base_url" not in provider.model_fields_set:
+        return Provider(protocol=defaults[kind + "_protocol"], base_url=defaults[kind + "_url"],
+                        model=defaults[kind + "_model"], api_key=SecretStr(defaults[kind + "_key"]),
+                        voice=provider.voice, prompt=provider.prompt)
+    if not provider.api_key.get_secret_value() and provider.base_url.rstrip("/") == defaults[kind + "_url"]:
+        provider.api_key = SecretStr(defaults[kind + "_key"])
+    return provider
 
 
 async def _resolve_user_model_defaults(user_id: int) -> Dict[str, Any]:
@@ -156,24 +167,10 @@ async def eduslide_shell_page(
     return _apply_no_store_headers(response)
 
 
-@router.get("/eduslide/app", response_class=HTMLResponse)
-async def eduslide_embedded_app(
-    user: User = Depends(get_current_user_required),
-):
-    html = (_STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    mineru_url = get_mineru_web_url()
-    # Rewrite static paths to /eduslide/static/ and update MinerU hint to reflect remote MinerU URL
-    html = html.replace('href="/static/', 'href="/eduslide/static/')
-    html = html.replace('src="/static/', 'src="/eduslide/static/')
-    html = html.replace('href="/"', 'href="/eduslide/app"')
-    if mineru_url:
-        html = html.replace(
-            "MinerU 在本机 CPU 后台运行，解析结束后再编排课次。",
-            f"当前已对接远程 MinerU 解析服务（{mineru_url}），支持扫描 PDF、公式与教材原图提取，解析结束后即可编排课次。",
-        )
-    response = HTMLResponse(html)
-    return _apply_no_store_headers(response)
-
+@router.get("/eduslide/app")
+async def eduslide_embedded_app(request: Request, user: User = Depends(get_current_user_required)):
+    """Legacy bookmarks now enter the same product page."""
+    return RedirectResponse("/eduslide" + ("?" + request.url.query if request.url.query else ""), status_code=307)
 
 @router.get("/eduslide/static/{asset_path:path}")
 async def eduslide_static_asset(
@@ -217,6 +214,9 @@ async def eduslide_status(
     _apply_no_store_headers(response)
     defaults = await _resolve_user_model_defaults(user.id)
     mineru_health = await asyncio.to_thread(check_mineru_health)
+    if not user.is_admin:
+        return {"success": True, "mineru": {key: bool(mineru_health.get(key)) for key in ("configured", "reachable")},
+                "llm": {"configured": bool(defaults["llm_key"])}, "tts": {"configured": bool(defaults["tts_key"])}}
     return {
         "success": True,
         "mineru": mineru_health,
@@ -241,6 +241,8 @@ async def eduslide_config(
 ):
     _apply_no_store_headers(response)
     defaults = await _resolve_user_model_defaults(user.id)
+    if not user.is_admin:
+        return {"llm_key_saved": bool(defaults["llm_key"]), "tts_key_saved": bool(defaults["tts_key"])}
     return {
         "llm_url": defaults["llm_url"],
         "llm_model": defaults["llm_model"],
@@ -266,10 +268,9 @@ async def eduslide_voice_preview(
     if provider.protocol not in ("mimo", "openai"):
         raise HTTPException(400, "请选择 Mimo 或 OpenAI 语音协议")
     defaults = await _resolve_user_model_defaults(user.id)
-    if not provider.api_key.get_secret_value() and provider.base_url.rstrip("/") == defaults["tts_url"]:
-        provider.api_key = SecretStr(defaults["tts_key"])
+    provider = _configured_provider(provider, defaults, "tts", user.is_admin)
     if not provider.api_key.get_secret_value():
-        raise HTTPException(400, "请先填写 TTS 密钥或在 LandPPT 系统配置中配置 Mimo API Key")
+        raise HTTPException(400, "配音服务还未启用，请联系管理员。")
 
     def _run_preview() -> bytes:
         with tempfile.TemporaryDirectory(prefix="eduslide-voice-") as directory:
@@ -285,7 +286,7 @@ async def eduslide_voice_preview(
         audio_bytes = await asyncio.to_thread(_run_preview)
         return Response(audio_bytes, media_type="audio/wav", headers={"Cache-Control": "no-store"})
     except Exception:
-        raise HTTPException(502, "试听失败，请检查 TTS 地址、模型、音色和密钥。")
+        raise HTTPException(502, "试听失败，请更换音色或稍后重试。")
 
 
 # ------------------------------------------------------------------
@@ -320,7 +321,7 @@ async def eduslide_upload_project(
     if parser not in ("fast", "mineru"):
         raise HTTPException(400, "解析方式无效")
     if parser == "mineru" and not mineru_command():
-        raise HTTPException(400, "尚未配置 MinerU 服务地址（EDUSLIDE_MINERU_URL）。")
+        raise HTTPException(400, "深度解析暂未启用，请改用快速提取或联系管理员。")
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(400, "请上传 PDF 教材")
 
@@ -381,8 +382,6 @@ async def eduslide_get_project(
                 "message": "服务重启中断了解析，请点击重新使用 MinerU 解析。",
             }
             _save_json(path, value)
-        if value.get("parse"):
-            value["parse"]["log"] = log_tail(path.parent)
     return _public_project(value)
 
 
@@ -456,8 +455,8 @@ async def eduslide_start_parse(
 ):
     folder = _project_path(user.id, project_id)
     if not mineru_command():
-        raise HTTPException(400, "未配置 MinerU 服务地址（EDUSLIDE_MINERU_URL）。")
-    return _enqueue_parse(user.id, project_id, folder)
+        raise HTTPException(400, "深度解析暂未启用，请联系管理员。")
+    return _public_project({"parse": _enqueue_parse(user.id, project_id, folder)})["parse"]
 
 
 @router.post("/api/eduslide/projects/{project_id}/split")
@@ -544,18 +543,16 @@ async def eduslide_generate(
         raise HTTPException(400, "PPT 页数应为 0（自适应）或 2–80 页。")
 
     defaults = await _resolve_user_model_defaults(user.id)
-    if not body.llm.api_key.get_secret_value() and body.llm.base_url.rstrip("/") == defaults["llm_url"]:
-        body.llm.api_key = SecretStr(defaults["llm_key"])
-    if not body.tts.api_key.get_secret_value() and body.tts.base_url.rstrip("/") == defaults["tts_url"]:
-        body.tts.api_key = SecretStr(defaults["tts_key"])
+    body.llm = _configured_provider(body.llm, defaults, "llm", user.is_admin and "llm" in body.model_fields_set)
+    body.tts = _configured_provider(body.tts, defaults, "tts", user.is_admin and "tts" in body.model_fields_set)
 
     # Re-validate after injecting SecretStr defaults
     body = Generation.model_validate(body.model_dump())
 
     if not body.draft and not body.llm.api_key.get_secret_value():
-        raise HTTPException(400, "请填写通用大模型 API Key（或先在 LandPPT 系统配置中完成配置）")
+        raise HTTPException(400, "智能编写暂未启用，请勾选本地草稿或联系管理员。")
     if body.video and not body.tts.api_key.get_secret_value():
-        raise HTTPException(400, "请填写 TTS API Key（或取消勾选「同时生成配音视频」仅生成 PPTX）")
+        raise HTTPException(400, "配音服务暂未启用，请取消配音视频或联系管理员。")
     if body.video and body.tts.protocol == "anthropic":
         raise HTTPException(400, "TTS 请选择 Mimo 或 OpenAI 语音协议")
 
@@ -729,7 +726,8 @@ def _generate_worker(
             if secret:
                 msg = msg.replace(secret, "[已隐藏]")
         msg = re.sub(r"sk-[A-Za-z0-9_-]+", "[已隐藏]", msg)
-        update(status="failed", message=msg[:500] or "生成失败，请检查模型配置后重试。")
+        update(status="failed", message=msg[:500] if isinstance(error, ValueError) and "://" not in msg
+               else "课件生成失败，已保留完成的课次。请稍后重试或联系管理员。")
     finally:
         with _LOCK:
             _ACTIVE_JOBS.discard(key)

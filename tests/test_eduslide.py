@@ -132,6 +132,34 @@ def test_mineru_url_default_and_override(monkeypatch):
     assert get_mineru_web_url() == ""
 
 
+def test_creator_uses_central_models_and_has_no_technical_config(monkeypatch):
+    from fastapi import FastAPI
+    from importlib import import_module
+    from landppt.auth.middleware import get_current_user_required
+    from landppt.database.models import User
+    module = import_module("landppt.eduslide.router")
+    settings = {"llm_key": "placeholder", "tts_key": "placeholder", "tts_model": "approved",
+                "tts_protocol": "mimo", "tts_url": "https://configured.invalid/v1"}
+
+    async def configured(_uid):
+        return settings
+
+    monkeypatch.setattr(module, "_resolve_user_model_defaults", configured)
+    monkeypatch.setattr(module, "check_mineru_health", lambda: {"url": "internal", "reachable": True})
+    app = FastAPI()
+    app.include_router(module.router)
+    app.dependency_overrides[get_current_user_required] = lambda: User(id=55, is_admin=False)
+    with TestClient(app) as client:
+        assert client.get("/api/eduslide/config").json() == {"llm_key_saved": True, "tts_key_saved": True}
+        assert client.get("/api/eduslide/status").json()["mineru"] == {"configured": False, "reachable": True}
+        old = client.get("/eduslide/app?project=42", follow_redirects=False)
+        assert old.headers["location"] == "/eduslide?project=42"
+    provider = module._configured_provider(module.Provider(voice="苏打", base_url="https://override.invalid"),
+                                          settings, "tts", False)
+    assert provider.model == "approved" and provider.voice == "苏打" and provider.base_url == settings["tts_url"]
+    assert "internal" not in str(module._public_project({"parse": {"status": "failed", "log": "internal"}}))
+
+
 def test_eduslide_http_end_to_end_draft_pptx_and_auth(tmp_path: Path, monkeypatch):
     """Verify auth enforcement, shell page, embedded app, upload, split, draft PPTX generation & ZIP export."""
     from landppt.auth.auth_service import get_auth_service
@@ -164,7 +192,7 @@ def test_eduslide_http_end_to_end_draft_pptx_and_auth(tmp_path: Path, monkeypatc
 
             app_resp = client.get("/eduslide/app")
             assert app_resp.status_code == 200
-            assert "/eduslide/static/app.js" in app_resp.text
+            assert app_resp.url.path == "/eduslide" and '"page": "eduslide"' in app_resp.text
 
             js_resp = client.get("/eduslide/static/app.js")
             assert js_resp.status_code == 200
