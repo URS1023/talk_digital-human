@@ -7,6 +7,10 @@ type Links = { edit_url: string; studio_url: string; video_url: string; publish_
 export async function openImageDeck(id: string, target: keyof Links, replace = false) {
   const res = await fetch('/api/courseware/from-image/' + encodeURIComponent(id), { method: 'POST' });
   const json = await res.json();
+  if (!replace && target === 'edit_url' && res.status === 409 && json.detail?.code === 'partially_drawn') {
+    location.assign('/courseware/artwork/' + encodeURIComponent(id));
+    return;
+  }
   if (target === 'video_url' && res.status === 409 && json.detail?.code === 'partially_drawn') {
     location.assign('/video-studio?source=banana&project=' + encodeURIComponent(id));
     return;
