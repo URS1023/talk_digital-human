@@ -252,3 +252,30 @@ def test_task_actions_keep_the_same_video_and_draft(workspace):
     expect(script).to_have_value("仍在编辑的讲稿")
     assert actions == ["jobs/history/cancel", "jobs/history/retry"]
     assert parse_qs(urlsplit(page.url).query)["job"] == ["history"]
+
+
+def test_reloaded_video_draft_is_bound_to_the_authorized_source_version(workspace):
+    page, load = workspace
+    deck = dict(title="课程", version=4, slides=[dict(slide_id="same", slide_index=0, title="封面", script="第四版")])
+
+    def media(route):
+        path = urlsplit(route.request.url).path
+        if path.endswith("/slides"):
+            route.fulfill(json=deck)
+        else:
+            route.fulfill(json={"online": False})
+
+    page.route("**/api/digital-human/**", media)
+    load("pages/digital_human/index.html", path="/video-studio?source=landppt&project=unit")
+    script = page.locator(".dh-slide-script-row textarea")
+    script.fill("本次制片修订")
+    page.reload(wait_until="networkidle")
+    expect(script).to_have_value("本次制片修订")
+    deck["version"] = 5
+    deck["slides"][0]["script"] = "服务器端的新讲稿"
+    page.reload(wait_until="networkidle")
+    expect(script).to_have_value("服务器端的新讲稿")
+    expect(page.get_by_text("原课件已更新，制片页已载入新版。")).to_be_visible()
+    page.reload(wait_until="networkidle")
+    page.get_by_role("button", name="查看之前的讲稿").click()
+    expect(page.get_by_role("dialog").get_by_role("textbox")).to_have_value("封面\n本次制片修订")

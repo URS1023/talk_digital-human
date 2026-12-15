@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, App, Button, Card, Checkbox, Input, InputNumber, Segmented, Select, Space, Spin, Switch, Tag } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Input, InputNumber, Modal, Segmented, Select, Space, Spin, Switch, Tag } from 'antd';
 import { DeleteOutlined, PlayCircleOutlined, PlusOutlined, SoundOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { openImageDeck } from '../components/courseware/import-pptx';
@@ -61,6 +61,8 @@ export default function VideoStudio({ data }: { data: ApiData }) {
   const username = data.user?.username;
   const entry = useMemo(() => new URLSearchParams(window.location.search), []);
   const restored = useRef(false);
+  const [previousScript, setPreviousScript] = useState('');
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [currentJob, setCurrentJob] = useState<DHJobItem>();
   const [focusedJobId, setFocusedJobId] = useState(entry.get('job') || '');
   const [sourceError, setSourceError] = useState('');
@@ -167,6 +169,7 @@ export default function VideoStudio({ data }: { data: ApiData }) {
 
   const loadDraft = useCallback(async (mode: SourceMode, projectId: string, jobId = '') => {
     setCurrentJob(undefined);
+    setPreviousScript('');
     sourceRequest.current?.abort();
     const controller = new AbortController();
     sourceRequest.current = controller;
@@ -197,7 +200,7 @@ export default function VideoStudio({ data }: { data: ApiData }) {
           title: page.title, script: page.script || '', waypoints: page.waypoints, selected: true,
         })));
         const options = job.options || {};
-        setVersion(options.source_version);
+        setVersion(options.source_version ?? undefined);
         setPresenterMode(!entry.get('avatar') && options.presenter_mode === 'fast_2d' ? 'fast_2d' : 'realtime_dh');
         if (options.fast_2d_avatar) setFast2dAvatar(options.fast_2d_avatar as typeof fast2dAvatar);
         if (entry.get('avatar') || (job.avatar_id && options.presenter_mode !== 'fast_2d')) {
@@ -247,12 +250,13 @@ export default function VideoStudio({ data }: { data: ApiData }) {
     if (sourceLoading) return;
     const saved = previousDraft.current;
     previousDraft.current = undefined;
-    if (!sourceError && saved?.username && saved.username === username && saved.sourceMode === sourceMode &&
-        saved.pickedProjectId === pickedProjectId && saved.focusedJobId === focusedJobId &&
-        saved.version === version && Array.isArray(saved.draftPages) &&
+    const sameSource = !sourceError && saved?.username && saved.username === username && saved.sourceMode === sourceMode &&
+      saved.pickedProjectId === pickedProjectId && saved.focusedJobId === focusedJobId && Array.isArray(saved.draftPages);
+    if (sameSource && saved.version === version &&
         (sourceMode === 'custom' || (saved.draftPages.length === draftPages.length &&
           draftPages.every((page, i) => page.slide_id && page.slide_id === saved.draftPages[i].slide_id)))) {
       restored.current = true;
+      setPreviousScript(saved.previousScript || '');
       setDraftPages(saved.draftPages);
       setVideoTitle(saved.videoTitle);
       setChosenAvatarId(saved.chosenAvatarId);
@@ -268,6 +272,9 @@ export default function VideoStudio({ data }: { data: ApiData }) {
       setPointerColor(saved.pointerColor);
       return;
     }
+    if (sameSource && !focusedJobId && saved.draftPages.length) {
+      setPreviousScript(saved.draftPages.map((page: DraftSlideScript) => page.title + '\n' + page.script).join('\n\n'));
+    }
     const url = new URL(window.location.href);
     for (const [key, value] of [['source', sourceMode], ['project', pickedProjectId], ['job', focusedJobId]]) {
       if (value) url.searchParams.set(key, value);
@@ -276,7 +283,7 @@ export default function VideoStudio({ data }: { data: ApiData }) {
     const videoDraft = sourceError ? undefined : {
       username, version, pickedProjectId, focusedJobId, sourceMode, draftPages, videoTitle, chosenAvatarId,
       chosenVoiceId, presenterMode, fast2dAvatar, edgeFallback, backgroundMode, speechRate, burnSubtitles,
-      pointerEnabled, pointerShape, pointerColor,
+      pointerEnabled, pointerShape, pointerColor, previousScript,
     };
     try {
       window.history.replaceState({ ...window.history.state, videoDraft }, '', url);
@@ -285,7 +292,7 @@ export default function VideoStudio({ data }: { data: ApiData }) {
     }
   }, [sourceLoading, sourceError, username, version, pickedProjectId, focusedJobId, sourceMode, draftPages,
     videoTitle, chosenAvatarId, chosenVoiceId, presenterMode, fast2dAvatar, edgeFallback, backgroundMode,
-    speechRate, burnSubtitles, pointerEnabled, pointerShape, pointerColor]);
+    speechRate, burnSubtitles, pointerEnabled, pointerShape, pointerColor, previousScript]);
 
   const unavailableAvatar = !loading && presenterMode === 'realtime_dh' && !!chosenAvatarId &&
     !avatars.some(avatar => avatar.id === chosenAvatarId);
@@ -391,6 +398,12 @@ export default function VideoStudio({ data }: { data: ApiData }) {
         icon={<VideoCameraOutlined />} loading={loading} refresh={refreshAll}>
         <Button href="/library/videos">我的视频</Button>
       </MediaHeader>
+      {previousScript && <Alert type="info" showIcon closable onClose={() => setPreviousScript('')} title="原课件已更新，制片页已载入新版。"
+        action={<Button onClick={() => setReviewOpen(true)}>查看之前的讲稿</Button>} />}
+      <Modal title="之前的制片讲稿" open={reviewOpen} onCancel={() => setReviewOpen(false)} footer={null}>
+        <p>可复制需要保留的段落，核对新版画面后再粘贴。</p>
+        <Input.TextArea readOnly autoSize={{ minRows: 4, maxRows: 14 }} value={previousScript} />
+      </Modal>
       {currentJob && <VideoTask key={currentJob.id} job={currentJob} onUpdate={setCurrentJob}
         onDelete={() => { setCurrentJob(undefined); setFocusedJobId(''); }} />}
       {modelsInfo && !modelsInfo.online && (
