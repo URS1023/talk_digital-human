@@ -9,6 +9,7 @@ import pytest
 from playwright.sync_api import expect
 
 from test_app_ui import browser, ui_page  # noqa: F401
+from test_antd_appearance_ui import PALETTES
 
 SIZES = [(1440, 900), (1024, 768), (390, 844), (320, 568), (844, 390)]
 TITLE = "设计流程与跨部门协作：从内容到演示"
@@ -135,8 +136,11 @@ def open_panel(page, label):
 @pytest.mark.parametrize(
     "scene", ["owned", "shared", "narration", "thumbnails", "shortcuts"]
 )
-def test_viewer_geometry_and_unchanged_slide_documents(ui_page, width, height, scene):
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_viewer_geometry_and_unchanged_slide_documents(ui_page, width, height, scene, mode):
     page, load = ui_page
+    palette = PALETTES[mode]
+    page.add_init_script(f"localStorage.setItem('landppt-theme', '{mode}')")
     page.set_viewport_size(dict(width=width, height=height))
     state = setup(page, load, shared=scene == "shared", speech=scene == "narration")
     if scene == "narration":
@@ -156,17 +160,17 @@ def test_viewer_geometry_and_unchanged_slide_documents(ui_page, width, height, s
         expect(panel).to_be_visible()
         if scene == "thumbnails":
             selected = panel.locator('[aria-current="page"]')
-            expect(selected).to_have_css("background-color", "rgb(31, 31, 34)")
-            expect(selected).to_have_css("border-top-color", "rgb(245, 245, 245)")
+            expect(selected).to_have_css("background-color", palette["elevated"])
+            expect(selected).to_have_css("border-top-color", palette["primary"])
             expect(selected.locator(".presentation-thumbnail-label")).to_have_css(
-                "color", "rgb(161, 161, 170)"
+                "color", palette["secondary"]
             )
         else:
             expect(panel.locator("kbd").first).to_have_css(
-                "background-color", "rgb(31, 31, 34)"
+                "background-color", palette["elevated"]
             )
             expect(panel.locator("kbd").first).to_have_css(
-                "color", "rgb(236, 236, 238)"
+                "color", palette["text"]
             )
         assert panel.bounding_box()["width"] <= width
         if scene == "shortcuts":
@@ -187,12 +191,12 @@ def test_viewer_geometry_and_unchanged_slide_documents(ui_page, width, height, s
         )
     frame = page.locator(".slide-frame.visible")
     assert frame.get_attribute("srcdoc") == state["slides"][0]["html_content"]
-    expect(page.locator("body")).to_have_css("background-color", "rgb(11, 11, 12)")
+    expect(page.locator("body")).to_have_css("background-color", palette["bg"])
     for toolbar in page.locator(".presentation-toolbar").all():
-        expect(toolbar).to_have_css("background-color", "rgb(22, 22, 24)")
-        expect(toolbar).to_have_css("color", "rgb(236, 236, 238)")
+        expect(toolbar).to_have_css("background-color", palette["surface"])
+        expect(toolbar).to_have_css("color", palette["text"])
     expect(page.get_by_role("status", name="当前页", exact=True)).to_have_css(
-        "color", "rgb(161, 161, 170)"
+        "color", palette["secondary"]
     )
     expect(frame.content_frame.locator("body")).to_have_css(
         "background-color", "rgb(238, 231, 212)"
@@ -200,7 +204,7 @@ def test_viewer_geometry_and_unchanged_slide_documents(ui_page, width, height, s
     expect(frame.content_frame.locator("body")).to_have_css("color", "rgb(39, 35, 28)")
     if scene in ["owned", "shared"]:
         OUT.mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=str(OUT / f"presentation-{scene}-{width}x{height}.png"))
+        page.screenshot(path=str(OUT / f"presentation-{mode}-{scene}-{width}x{height}.png"))
     rect = frame.bounding_box()
     canvas = page.locator(".slide-display").bounding_box()
     assert abs(rect["width"] / rect["height"] - 16 / 9) < 0.01
@@ -533,8 +537,11 @@ def test_fullscreen_browser_and_iframe_canvas_keep_original_document(ui_page):
 
 
 @pytest.mark.parametrize("count", [0, 1])
-def test_empty_and_single_slide_never_start_invalid_navigation(ui_page, count):
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_empty_and_single_slide_never_start_invalid_navigation(ui_page, count, mode):
     page, load = ui_page
+    palette = PALETTES[mode]
+    page.add_init_script(f"localStorage.setItem('landppt-theme', '{mode}')")
     state = setup(page, load, shared=True, count=count)
     if count:
         counter(page, "1 / 1")
@@ -543,7 +550,7 @@ def test_empty_and_single_slide_never_start_invalid_navigation(ui_page, count):
     else:
         expect(page.get_by_text("暂无可放映的页面", exact=True)).to_be_visible()
         expect(page.locator(".presentation-empty .ant-result")).to_have_css(
-            "background-color", "rgb(22, 22, 24)"
+            "background-color", palette["surface"]
         )
         assert page.get_by_role("status", name="当前页").count() == 0
     assert not state["errors"] and not state["reads"]
