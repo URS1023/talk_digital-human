@@ -1,379 +1,192 @@
-import { useEffect, useRef, useState } from 'react';
-import { Button, Empty, Input, Pagination, Select, Space, Tabs, Tag } from 'antd';
-import {
-  SearchOutlined,
-  CloseCircleFilled,
-  ThunderboltOutlined,
-  BookOutlined,
-  VideoCameraOutlined,
-  DownloadOutlined,
-  PlayCircleOutlined,
-} from '@ant-design/icons';
-import { ProjectCollection, projectStates, useProjectActions, type Project } from '../components/projects';
-import type { ApiData } from '../api';
+import { useEffect, useState } from 'react';
+import { Alert, App, AutoComplete, Button, Checkbox, Empty, Input, Modal, Pagination, Select, Space, Spin, Tabs, Tag, Tooltip } from 'antd';
+import { CloseCircleFilled, FolderOpenOutlined, PushpinFilled, PushpinOutlined, SearchOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
+import { ProjectCollection, ProjectCover, ProjectStatus, projectStates, useProjectActions, type Project } from '../components/projects';
+import { request, type ApiData } from '../api';
 import { navigatePage } from '../navigation';
-import '../components/workspace-bento.css';
+import './projects.css';
 
-interface UnifiedAssets {
-  banana_decks: Array<{
-    id: string;
-    title: string;
-    status: string;
-    page_count: number;
-    ready_pages: number;
-    cover_url?: string | null;
-    href: string;
-  }>;
-  textbook_books: Array<{
-    id: string;
-    title: string;
-    chapters: number;
-    pages: number;
-    mineru_parsed: boolean;
-    href: string;
-  }>;
-  video_jobs: Array<{
-    id: string;
-    title: string;
-    status: string;
-    finished: number;
-    total: number;
-    video_url?: string | null;
-  }>;
+interface Asset extends Project {
+  id: string; kind: 'landppt' | 'banana' | 'video' | 'textbook'; href: string; updated_at: number; folder: string;
+  pages?: number; chapters?: number; ready_pages?: number; page_count?: number; finished?: number; total?: number; video_url?: string;
+}
+interface Library { items: Asset[]; total: number; page: number; folders: string[]; counts: Record<string, number> }
+const tabs = { all: '全部项目', favorites: '我的收藏', vector: '矢量课件', banana: '2K 视觉课件', textbooks: '教材拆章', videos: '我的视频' };
+const kindNames = { landppt: '矢量课件', banana: '图像课件', textbook: '教材', video: '讲解视频' };
+const assetKey = (item: Asset) => item.kind + ':' + item.id;
+const extraStatuses: Record<string, string> = { failed: '失败', cancelled: '已取消', interrupted: '已中断' };
+function details(row: Asset) {
+  switch (row.kind) {
+    case 'textbook': return row.pages + ' 页 · ' + row.chapters + ' 章节 / 课次';
+    case 'banana': return '已出图 ' + row.ready_pages + ' / ' + row.page_count + ' 页';
+    case 'video': return '已合成 ' + row.finished + ' / ' + row.total + ' 页';
+    default: return row.topic === row.title ? row.scenario : row.topic;
+  }
+}
+function initialFilters(data: ApiData) {
+  const url = new URLSearchParams(location.search);
+  const tab = url.get('tab') || (data.favoriteFilter ? 'favorites' : 'all');
+  return { tab: Object.hasOwn(tabs, tab) ? tab : 'all', search: String(data.searchQuery || ''),
+    page: Math.max(1, Number(data.currentPage) || 1), status: String(data.statusFilter || ''),
+    folder: url.get('folder') || '', sort: String(data.sortOrder || 'pinned') };
+}
+type Filters = ReturnType<typeof initialFilters>;
+function urlFor(f: Filters) {
+  const url = new URL(location.href);
+  const values = { ...f, page: f.page > 1 ? String(f.page) : '', sort: f.sort === 'pinned' ? '' : f.sort,
+    tab: ['all', 'favorites'].includes(f.tab) ? '' : f.tab, favorite: f.tab === 'favorites' ? 'true' : '' };
+  Object.entries(values).forEach(([key, value]) => value ? url.searchParams.set(key, value) : url.searchParams.delete(key));
+  return url;
 }
 
 export default function Projects({ data }: { data: ApiData }) {
-  const [{ projects, currentPage, total }, setListing] = useState({
-    projects: data.projects as Project[],
-    currentPage: data.currentPage as number,
-    total: data.total as number,
-  });
-  const [search, setSearch] = useState<string>(data.searchQuery || '');
-  const initialTab = (() => {
-    const t = new URLSearchParams(location.search).get('tab');
-    if (t === 'banana' || t === 'textbooks' || t === 'videos') return t;
-    return data.favoriteFilter ? 'favorites' : 'all';
-  })();
-  const [activeTab, setActiveTab] = useState<string>(initialTab);
-  const [unified, setUnified] = useState<UnifiedAssets | null>(null);
-  const revision = useRef(0);
-  const hasActiveProjects = projects.some(project => project.status === 'in_progress');
-
+  const { message } = App.useApp();
+  const [filters, setFilters] = useState(() => initialFilters(data));
+  const [search, setSearch] = useState(filters.search);
+  const [library, setLibrary] = useState<Library | null>(null);
+  const [failure, setFailure] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const [selected, setSelected] = useState<Asset[]>([]);
+  const [view, setView] = useState<'cards' | 'list'>('cards');
+  const [destination, setDestination] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [fallback, setFallback] = useState<Project[]>(data.projects || []);
+  const pageSize = data.pageSize || 12;
+  const refresh = () => setRevision(v => v + 1);
   const { actions, renameDialog } = useProjectActions((id, title) => {
-    revision.current += 1;
-    setListing(previous => ({
-      ...previous,
-      projects: previous.projects.map(project => project.project_id === id ? { ...project, title } : project),
-    }));
-  });
+    setFallback(rows => rows.map(p => p.project_id === id ? { ...p, title } : p));
+    refresh();
+  }, async () => { if (library) refresh(); else location.reload(); });
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetch('/api/workspace/overview?live=false', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
-      .then(res => (res.ok ? res.json() : null))
-      .then(json => {
-        if (!controller.signal.aborted && json?.success && Array.isArray(json?.banana_decks)) {
-          setUnified({
-            banana_decks: json.banana_decks || [],
-            textbook_books: json.textbook_books || [],
-            video_jobs: json.video_jobs || [],
-          });
-        }
-      })
-      .catch(() => { /* Graceful fallback in isolated test mode. */ });
-    return () => controller.abort();
-  }, []);
-
-  function navigate(
-    page: number,
-    status = data.statusFilter || '',
-    query = data.searchQuery || '',
-    favorite = !!data.favoriteFilter,
-    sort = data.sortOrder || 'pinned',
-  ) {
-    const url = new URL(location.href);
-    url.searchParams.delete('tab');
-    if (status) url.searchParams.set('status', status); else url.searchParams.delete('status');
-    if (query.trim()) url.searchParams.set('search', query.trim()); else url.searchParams.delete('search');
-    if (page > 1) url.searchParams.set('page', String(page)); else url.searchParams.delete('page');
-    if (favorite) url.searchParams.set('favorite', 'true'); else url.searchParams.delete('favorite');
-    if (sort !== 'pinned') url.searchParams.set('sort', sort); else url.searchParams.delete('sort');
-    navigatePage(url.toString());
+  function change(next: Partial<Filters>) {
+    const updated = { ...filters, page: 1, ...next };
+    if (!library && failure) { navigatePage(urlFor(updated).href); return; }
+    setFilters(updated); setSelected([]); setLoading(true);
+    history.replaceState(history.state, '', urlFor(updated));
   }
 
   useEffect(() => {
-    if (!hasActiveProjects) return;
-    const path = location.pathname;
-    let query = location.search;
+    const controller = new AbortController();
     let timer: number | undefined;
-    let pending: AbortController | undefined;
-    const isCurrentPage = () => location.pathname === path && location.search === query;
-
-    function schedule() {
-      if (!document.hidden && !pending) timer = window.setTimeout(refresh, 30000);
-    }
-
-    async function refresh() {
-      if (document.hidden || pending || !isCurrentPage()) return;
-      const controller = new AbortController();
-      const version = revision.current;
-      pending = controller;
+    const params = new URLSearchParams({ ...filters, page: String(filters.page), page_size: String(pageSize) });
+    async function load() {
       try {
-        const url = path + query;
-        const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal, headers: { Accept: 'text/html' } });
-        if (!response.ok) return;
-        const target = new URL(response.url || url, location.origin);
-        if (target.origin !== location.origin || target.pathname !== path) return;
-        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
-        const updated = JSON.parse(doc.getElementById('antdData')?.textContent || '{}') as ApiData;
-        if (controller.signal.aborted || !isCurrentPage() || version !== revision.current) return;
-        if (updated.page !== 'projects' || updated.user?.username !== data.user?.username || !!updated.user?.is_admin !== !!data.user?.is_admin || !Array.isArray(updated.projects)) return;
-        if (target.search !== query) {
-          target.hash = location.hash;
-          history.replaceState(history.state, '', target.href);
-          query = target.search;
+        const response = await request('/api/workspace/assets?' + params, 'GET', undefined, controller.signal) as Library;
+        if (!Array.isArray(response.items)) throw new Error('作品库暂时不可用');
+        if (controller.signal.aborted) return;
+        setLibrary(response); setFailure('');
+        if (response.page !== filters.page) {
+          const corrected = { ...filters, page: response.page };
+          setFilters(corrected); history.replaceState(history.state, '', urlFor(corrected));
         }
-        setListing({ projects: updated.projects, currentPage: updated.currentPage, total: updated.total });
-      } catch {
-        // Keep current rows and retry at next check.
-      } finally {
-        if (pending === controller) {
-          pending = undefined;
-          schedule();
+        if (response.items.some(row => row.status === 'in_progress')) {
+          timer = window.setTimeout(() => { if (!document.hidden) void load(); }, 15000);
         }
-      }
+      } catch (error) {
+        if (!controller.signal.aborted) setFailure((error as Error).message);
+      } finally { if (!controller.signal.aborted) setLoading(false); }
     }
+    function visible() { if (!document.hidden) refresh(); }
+    document.addEventListener('visibilitychange', visible);
+    void load();
+    return () => { controller.abort(); window.clearTimeout(timer); document.removeEventListener('visibilitychange', visible); };
+  }, [filters, pageSize, revision]);
 
-    function stop() {
-      window.clearTimeout(timer);
-      pending?.abort();
-      pending = undefined;
-    }
+  async function organize(items: Asset[], fields: Record<string, string | boolean>) {
+    setSaving(true);
+    try {
+      await request('/api/workspace/assets', 'PATCH', { items: items.map(({ id, kind }) => ({ id, kind })), ...fields });
+      setDestination(null); setSelected([]); refresh(); message.success('作品整理已保存');
+    } catch (error) { message.error((error as Error).message); }
+    finally { setSaving(false); }
+  }
+  const rows = library?.items || [];
+  const total = library?.total ?? (['all', 'favorites', 'vector'].includes(filters.tab) ? data.total : 0);
+  const clear = () => { setSearch(''); change({ tab: 'all', search: '', status: '', sort: 'pinned', folder: '' }); };
+  const empty = <Empty description={filters.search ? '没有找到匹配的项目' : filters.status ? '没有符合当前状态的项目' : filters.tab === 'favorites' ? '还没有收藏的项目' : '暂无项目'}>
+    <Space><Button type="primary" href="/create">创建项目</Button>
+      {(filters.status || filters.search || filters.tab !== 'all' || filters.folder) && <Button onClick={clear}>查看全部</Button>}</Space>
+  </Empty>;
 
-    function onVisibilityChange() {
-      stop();
-      if (!document.hidden) void refresh();
-    }
-
-    schedule();
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      stop();
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, [data.user, hasActiveProjects]);
-
-  const handleTabChange = (key: string) => {
-    setActiveTab(key);
-    if (key === 'all' || key === 'favorites') {
-      navigate(1, data.statusFilter || '', data.searchQuery || '', key === 'favorites');
-    } else {
-      const url = new URL(location.href);
-      url.searchParams.set('tab', key);
-      history.replaceState(history.state, '', url.toString());
-    }
-  };
-
-  const tabItems = [
-    { key: 'all', label: '全部项目' },
-    { key: 'favorites', label: '我的收藏' },
-    { key: 'banana', label: `2K 视觉课件${unified ? ` (${unified.banana_decks.length})` : ''}` },
-    { key: 'textbooks', label: `教材拆章${unified ? ` (${unified.textbook_books.length})` : ''}` },
-    { key: 'videos', label: `我的视频${unified ? ` (${unified.video_jobs.length})` : ''}` },
-  ];
-
-  return (
-    <div className="projects-page">
-      <div className="page-heading dashboard-header">
-        <h1>项目列表</h1>
-      </div>
-      <Tabs className="project-library-tabs" activeKey={activeTab} items={tabItems} onChange={handleTabChange} />
-
-      {(activeTab === 'all' || activeTab === 'favorites') && (
-        <>
-          <div className="projects-toolbar">
-            <Input.Search
-              className="projects-search"
-              role="searchbox"
-              aria-label="搜索项目"
-              placeholder="搜索标题、主题或项目 ID"
-              value={search}
-              onChange={event => setSearch(event.target.value)}
-              allowClear={{ clearIcon: <CloseCircleFilled aria-label="清除搜索" /> }}
-              enterButton={<Button aria-label="搜索" title="搜索" icon={<SearchOutlined aria-hidden />} />}
-              onSearch={query => navigate(1, data.statusFilter || '', query)}
-            />
-            <div className="projects-status-filter">
-              <label className="sr-only" htmlFor="statusFilter">状态筛选</label>
-              <Select
-                id="statusFilter"
-                value={data.statusFilter || ''}
-                onChange={status => navigate(1, status)}
-                options={[{ value: '', label: '全部状态' }, ...Object.entries(projectStates).map(([value, [label]]) => ({ value, label }))]}
-              />
-            </div>
-            <div className="projects-sort-filter">
-              <label className="sr-only" htmlFor="projectSort">排序</label>
-              <Select
-                id="projectSort"
-                value={data.sortOrder || 'pinned'}
-                onChange={sort => navigate(1, data.statusFilter || '', data.searchQuery || '', !!data.favoriteFilter, sort)}
-                options={[{ value: 'pinned', label: '置顶优先' }, { value: 'updated', label: '最近更新' }]}
-              />
-            </div>
-            <span className="subtle">共 {total} 个项目</span>
-          </div>
-          <ProjectCollection
-            projects={projects}
-            actions={actions}
-            empty={
-              <Empty description={data.searchQuery ? '没有找到匹配的项目' : data.statusFilter ? '没有符合当前状态的项目' : data.favoriteFilter ? '还没有收藏的项目' : '暂无项目'}>
-                <Space>
-                  <Button type="primary" href="/scenarios">创建项目</Button>
-                  {(data.statusFilter || data.searchQuery || data.favoriteFilter) && <Button href="/projects">查看全部</Button>}
-                </Space>
-              </Empty>
-            }
-          />
-          <div className="projects-pagination">
-            <Pagination current={currentPage} pageSize={data.pageSize} total={total} showSizeChanger={false} showLessItems onChange={page => navigate(page)} />
-          </div>
-        </>
-      )}
-
-      {activeTab === 'banana' && (
-        <div className="ac-section-card">
-          <div className="ac-section-head">
-            <h2 className="ac-section-title">2K 视觉生图课件（Banana Slides）</h2>
-            <a className="ac-btn-ai" href="/banana-slides"><ThunderboltOutlined aria-hidden />新建 2K 图像课件</a>
-          </div>
-          {unified?.banana_decks.length ? (
-            <div className="ac-works-grid">
-              {unified.banana_decks.map(item => (
-                <article key={item.id} className="ac-media-card">
-                  <div className="ac-media-thumb">
-                    {item.cover_url ? (
-                      <img src={item.cover_url} alt={item.title} loading="lazy" />
-                    ) : (
-                      <ThunderboltOutlined style={{ fontSize: 32, color: '#a5b4fc' }} />
-                    )}
-                    <div className="ac-media-badges">
-                      <span className="ac-chip-glass">2K 视觉生图</span>
-                      <span className="ac-chip-glass">{item.ready_pages}/{item.page_count} 页</span>
-                    </div>
-                  </div>
-                  <div className="ac-media-body">
-                    <div className="ac-media-title" title={item.title}>{item.title}</div>
-                    <div className="ac-media-actions">
-                      <Button size="small" type="primary" href="/banana-slides">打开画布编辑</Button>
-                      <Button size="small" href="/digital-human">转数字人视频</Button>
-                      <Button size="small" href={`/distribution?kind=banana&id=${encodeURIComponent(item.id)}`}>水印外链</Button>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <Empty description="暂无 2K 图像课件">
-              <Button type="primary" href="/banana-slides">前往生成首份 2K 图像 PPT</Button>
-            </Empty>
-          )}
-        </div>
-      )}
-
-      {activeTab === 'textbooks' && (
-        <div className="ac-section-card">
-          <div className="ac-section-head">
-            <h2 className="ac-section-title">教材拆章课件（MinerU 4.4.6 · EduSlide）</h2>
-            <a className="ac-btn-ai" href="/eduslide"><BookOutlined aria-hidden />上传教材 PDF 拆章</a>
-          </div>
-          {unified?.textbook_books.length ? (
-            <div className="ac-works-grid">
-              {unified.textbook_books.map(book => (
-                <article key={book.id} className="ac-media-card">
-                  <div className="ac-media-thumb" style={{ background: 'linear-gradient(135deg, #065f46, #0ea5a4)' }}>
-                    <BookOutlined style={{ fontSize: 34, color: '#ffffff' }} />
-                    <div className="ac-media-badges">
-                      <span className="ac-chip-glass">{book.mineru_parsed ? 'MinerU 已解析' : '待解析'}</span>
-                      <span className="ac-chip-glass">{book.chapters} 章节</span>
-                    </div>
-                  </div>
-                  <div className="ac-media-body">
-                    <div className="ac-media-title" title={book.title}>{book.title}</div>
-                    <div className="ac-media-meta">{book.pages ? `共 ${book.pages} 页原书` : '章节课件包'}</div>
-                    <div className="ac-media-actions">
-                      <Button size="small" type="primary" href="/eduslide">进入教材工坊</Button>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <Empty description="暂无教材拆章项目">
-              <Button type="primary" href="/eduslide">前往导入 PDF 教材</Button>
-            </Empty>
-          )}
-        </div>
-      )}
-
-      {activeTab === 'videos' && (
-        <div className="ac-section-card">
-          <div className="ac-section-head">
-            <h2 className="ac-section-title">我的讲解视频（数字人演播室）</h2>
-            <a className="ac-btn-ai" href="/digital-human"><VideoCameraOutlined aria-hidden />制作新讲解视频</a>
-          </div>
-          {unified?.video_jobs.length ? (
-            <div className="ac-works-grid">
-              {unified.video_jobs.map(job => {
-                const running = job.status === 'queued' || job.status === 'running';
-                const pct = job.total > 0 ? Math.round((job.finished / job.total) * 100) : 0;
-                return (
-                  <article key={job.id} className="ac-media-card">
-                    <div className="ac-media-thumb" style={{ background: 'linear-gradient(135deg, #1e3a8a, #6d28d9)' }}>
-                      <PlayCircleOutlined style={{ fontSize: 38, color: 'rgba(255,255,255,0.9)' }} />
-                      <div className="ac-media-badges">
-                        <span className="ac-chip-glass">{job.finished}/{job.total} 页</span>
-                        <Tag color={job.status === 'completed' ? 'success' : running ? 'processing' : 'error'} style={{ margin: 0 }}>
-                          {job.status === 'completed' ? '已完成' : running ? '合成中' : job.status === 'partial' ? '部分完成' : '未完成'}
-                        </Tag>
-                      </div>
-                      {running && (
-                        <div className="ac-stream-bar">
-                          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                            <span>正在合成 1080p 视频…</span>
-                            <span>{pct}%</span>
-                          </div>
-                          <div className="ac-stream-track">
-                            <div className="ac-stream-fill" style={{ width: `${Math.max(15, pct)}%` }} />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    <div className="ac-media-body">
-                      <div className="ac-media-title" title={job.title}>{job.title}</div>
-                      <div className="ac-media-actions">
-                        <Button size="small" type="primary" href="/digital-human">管理任务</Button>
-                        {job.video_url && (
-                          <>
-                            <Button size="small" icon={<DownloadOutlined />} href={`${job.video_url}?download=1`}>下载 MP4</Button>
-                            <Button size="small" href={`/distribution?kind=video&id=${encodeURIComponent(job.id)}`}>水印外链</Button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          ) : (
-            <Empty description="暂无讲解视频任务">
-              <Button type="primary" href="/digital-human">制作第一部数字人视频</Button>
-            </Empty>
-          )}
-        </div>
-      )}
-
-      {renameDialog}
+  return <div className="projects-page">
+    <div className="page-heading dashboard-header"><h1>项目列表</h1><Button type="primary" href="/create">新建作品</Button></div>
+    <Tabs className="project-library-tabs" activeKey={filters.tab} onChange={tab => change({ tab })}
+      items={Object.entries(tabs).map(([key, label]) => ({ key, label: !library || ['favorites', 'all'].includes(key) ? label : label + ' (' + library.counts[key] + ')' }))} />
+    <div className="projects-toolbar">
+      <Input.Search className="projects-search" role="searchbox" aria-label="搜索项目" placeholder="搜索标题、主题或项目 ID"
+        value={search} onChange={e => setSearch(e.target.value)} allowClear={{ clearIcon: <CloseCircleFilled aria-label="清除搜索" /> }}
+        enterButton={<Button aria-label="搜索" title="搜索" icon={<SearchOutlined aria-hidden />} />} onSearch={q => change({ search: q.trim() })} />
+      <div className="projects-status-filter"><label className="sr-only" htmlFor="statusFilter">状态筛选</label>
+        <Select id="statusFilter" value={filters.status} onChange={status => change({ status })}
+          options={[{ value: '', label: '全部状态' }, ...Object.entries(projectStates).map(([value, [label]]) => ({ value, label })),
+            ...Object.entries(extraStatuses).map(([value, label]) => ({ value, label }))]} /></div>
+      <div className="projects-sort-filter"><label className="sr-only" htmlFor="projectSort">排序</label>
+        <Select id="projectSort" value={filters.sort} onChange={sort => change({ sort })}
+          options={[{ value: 'pinned', label: '置顶优先' }, { value: 'updated', label: '最近更新' }]} /></div>
+      <span className="subtle">共 {total} 个项目</span>
     </div>
-  );
+    {failure && <Alert type="warning" showIcon title={library ? '作品库刷新失败' : '暂时只能显示已有课件'} description={failure}
+      action={<Button onClick={refresh}>重试</Button>} />}
+    {library && <div className="cw-organize">
+      <Space wrap><Select aria-label="作品文件夹" className="cw-folder" showSearch optionFilterProp="label" value={filters.folder}
+        onChange={folder => change({ folder })} options={[{ value: '', label: '全部文件夹' }, ...Array.from(new Set([...library.folders, filters.folder])).filter(Boolean).map(value => ({ value, label: value }))]} />
+        <Checkbox disabled={!rows.length} checked={!!rows.length && rows.every(r => selected.some(s => assetKey(s) === assetKey(r)))}
+          indeterminate={selected.length > 0 && selected.length < rows.length} onChange={e => setSelected(e.target.checked ? rows : [])}>本页全选</Checkbox>
+        <Button icon={<FolderOpenOutlined />} disabled={!selected.length || saving} onClick={() => setDestination('')}>移入文件夹{selected.length ? ' (' + selected.length + ')' : ''}</Button>
+        {selected.length > 0 && <>
+          <Button disabled={saving} onClick={() => void organize(selected, { is_favorite: !selected.every(r => r.is_favorite) })}>{selected.every(r => r.is_favorite) ? '取消收藏' : '批量收藏'}</Button>
+          <Button disabled={saving} onClick={() => void organize(selected, { is_pinned: !selected.every(r => r.is_pinned) })}>{selected.every(r => r.is_pinned) ? '取消置顶' : '批量置顶'}</Button>
+          {selected.some(r => r.folder) && <Button disabled={saving} onClick={() => void organize(selected, { folder: '' })}>移出文件夹</Button>}
+        </>}
+      </Space>
+      <div className="project-view-switch" role="group" aria-label="项目显示方式">
+        <Button aria-pressed={view === 'cards'} type={view === 'cards' ? 'primary' : 'default'} onClick={() => setView('cards')}>封面</Button>
+        <Button aria-pressed={view === 'list'} type={view === 'list' ? 'primary' : 'default'} onClick={() => setView('list')}>列表</Button>
+      </div>
+    </div>}
+    <Spin spinning={loading}>
+      {library ? (rows.length ? <div className={'cw-assets cw-assets--' + view}>{rows.map(item => {
+        const key = assetKey(item);
+        const project = { ...item, project_id: item.id };
+        const encoded = encodeURIComponent(item.id);
+        const deck = item.kind === 'banana' ? !!item.ready_pages : item.kind === 'landppt' && item.status === 'completed';
+        const checked = selected.some(s => assetKey(s) === key);
+        return <article key={key} className={'cw-asset project-library-card' + (checked ? ' cw-asset-selected' : '')}>
+          {view === 'cards' && <a className="project-cover-link" href={item.href} aria-label={'打开项目 ' + item.title}><ProjectCover project={project} /></a>}
+          <div className="cw-info">
+            <div className="cw-title"><Checkbox aria-label={'选择 ' + item.title} checked={checked}
+              onChange={e => setSelected(prev => e.target.checked ? [...prev, item] : prev.filter(s => assetKey(s) !== key))} />
+              <a className="project-title" title={item.title} href={item.href}>{item.title}</a>
+              {item.kind === 'landppt' ? <>{item.is_pinned && <PushpinFilled aria-label="已置顶" />}{item.is_favorite && <StarFilled aria-label="已收藏" />}</> : <>
+                <Tooltip title={item.is_favorite ? '取消收藏' : '收藏'}><Button size="small" type="text" aria-label={item.is_favorite ? '取消收藏' : '收藏'} disabled={saving}
+                  icon={item.is_favorite ? <StarFilled /> : <StarOutlined />} onClick={() => void organize([item], { is_favorite: !item.is_favorite })} /></Tooltip>
+                <Tooltip title={item.is_pinned ? '取消置顶' : '置顶'}><Button size="small" type="text" disabled={saving} aria-label={item.is_pinned ? '取消置顶' : '置顶'}
+                  icon={item.is_pinned ? <PushpinFilled /> : <PushpinOutlined />} onClick={() => void organize([item], { is_pinned: !item.is_pinned })} /></Tooltip>
+              </>}
+            </div>
+            <div className="cw-detail subtle">{kindNames[item.kind]} · {details(item)}{item.folder && ' · ' + item.folder}</div>
+            <div className="cw-status">{extraStatuses[item.status] ? <Tag color="warning">{extraStatuses[item.status]}</Tag> : <ProjectStatus project={project} />}
+              <time className="subtle">{new Date(item.updated_at * 1000).toLocaleDateString()}</time></div>
+          </div>
+          <Space wrap size={4} className="cw-actions">
+            {item.kind === 'landppt' ? actions(project) : <Button size="small" type="link" href={item.href}>{item.kind === 'banana' ? '打开画布编辑' : item.kind === 'video' ? '查看任务' : '编排课次'}</Button>}
+            {deck && <Button size="small" type="link" href={'/digital-human?tab=video&source=' + item.kind + '&project=' + encoded}>转视频</Button>}
+            {item.video_url && <Button size="small" type="link" href={item.video_url} target="_blank" rel="noopener">播放</Button>}
+            {(deck || item.video_url) && <Button size="small" type="link" href={'/distribution?kind=' + item.kind + '&id=' + encoded}>发布</Button>}
+          </Space>
+        </article>;
+      })}</div> : empty) : failure && ['all', 'favorites', 'vector'].includes(filters.tab)
+        ? <ProjectCollection projects={fallback} actions={actions} empty={empty} /> : <div className="cw-wait" />}
+    </Spin>
+    <div className="projects-pagination"><Pagination current={library?.page || filters.page} pageSize={pageSize} total={total} showSizeChanger={false} showLessItems onChange={page => change({ page })} /></div>
+    <Modal open={destination !== null} title={'移动 ' + selected.length + ' 件作品'} onCancel={() => setDestination(null)} confirmLoading={saving}
+      okText="移动" cancelText="取消" okButtonProps={{ disabled: !destination?.trim() }} onOk={() => void organize(selected, { folder: destination!.trim() })}>
+      <AutoComplete style={{ width: '100%' }} value={destination ?? ''} onChange={setDestination}
+        options={(library?.folders || []).map(value => ({ value }))} filterOption={(input, option) => !!option?.value.includes(input)}>
+        <Input placeholder="选择文件夹或输入新文件夹名称" aria-label="目标文件夹" maxLength={80} />
+      </AutoComplete>
+    </Modal>
+    {renameDialog}
+  </div>;
 }
