@@ -758,3 +758,33 @@ def test_late_progress_from_parked_chat_waits_and_rechecks_rollback_when_reopene
     expect(page.get_by_text("此批次已回滚")).to_be_visible()
     assert "原始演示内容" in page.evaluate("slidesData[0].html_content")
     assert len(held) == 2 and not state["errors"]
+
+
+def test_restored_pending_page_waits_for_original_files_and_sends_reselected_content(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)["all-0"] = [dict(id="current", title="附带教案")]
+    job = dict(id="files", action="review", attachments=["教案.txt"], pages=[
+        dict(index=0, title="封面", status="pending")])
+    page.route("**/slide-edit-agent/*/deck**", lambda r: r.fulfill(json=dict(batch=job)))
+    page.route("**/slide-edit-agent/references", lambda r: r.fulfill(json=dict(name="教案.txt", text="新的课堂内容")))
+    sent = []
+
+    def run_page(route):
+        sent.append(route.request.post_data_json)
+        route.fulfill(json=dict(index=0, status="done", issues=[], message="未发现问题"))
+
+    page.route("**/slide-edit-agent/*/batches/files/pages/0", run_page)
+    page.get_by_text("全部页面", exact=True).click()
+    action = page.get_by_role("button", name="继续未处理页")
+    expect(action).to_be_visible()
+    action.click()
+    expect(page.get_by_text("请重新挂载原附件：教案.txt", exact=True).first).to_be_visible()
+    assert not sent
+    page.locator('input[aria-label="选择参考资料"]').set_input_files(
+        dict(name="教案.txt", mimeType="text/plain", buffer="新的课堂内容".encode()))
+    expect(page.get_by_role("button", name="移除资料 教案.txt")).to_be_visible()
+    action.click()
+    expect(page.get_by_text("页面体检 · 已完成 1/1")).to_be_visible()
+    assert len(sent) == 1 and sent[0]["references"] == [dict(name="教案.txt", text="新的课堂内容")]
+    assert not state["errors"]

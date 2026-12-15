@@ -582,3 +582,31 @@ async def test_reopened_batch_reads_only_watched_current_results_without_model_c
     assert expired["pages"][1]["status"] == "pending"
     assert (await context(editor, session))["batch"]["pages"][1]["status"] == "pending"
     assert len(editor.calls) == len(editor.charged) == 1
+
+
+@pytest.mark.asyncio
+async def test_restored_batch_requires_the_named_attachments_before_using_compute(editor):
+    session = await chat(editor, "selected")
+    files = ["封面.png", "主题.txt"]
+    body = {"action": "edit", "instruction": "按图片和教案修改",
+            "session_id": session, "indices": [0], "attachments": files,
+            "revision": (await context(editor, session))["revision"]}
+    job = (await editor.client.post(URL + "/batches", json=body)).json()
+    assert job["attachments"] == files
+    reopened = (await context(editor, session))["batch"]
+    assert reopened["attachments"] == files and reopened["id"] == job["id"]
+    endpoint = f"{URL}/batches/{job['id']}/pages/0"
+    page = {"screenshot": screenshot(), "html_content": "unchanged canvas"}
+    image = {"name": "封面.png", "url": screenshot()}
+    document = {"name": "主题.txt", "text": "这份正文只交给模型"}
+    for missing in ({}, {"images": [image]}, {"images": [image], "references": [{**document, "name": "别的.txt"}]}):
+        response = await editor.client.post(endpoint, json={**page, **missing})
+        assert response.status_code == 409 and "附件" in response.json()["detail"]
+    assert not editor.calls and not editor.charged
+    assert (await context(editor, session))["batch"]["pages"][0]["status"] == "pending"
+    result = await editor.client.post(endpoint, json={**page, "images": [image], "references": [document]})
+    assert result.json()["changed"] and len(editor.calls) == len(editor.charged) == 1
+    assert editor.calls[0].projectInfo["reference_documents"][0]["text"] == document["text"]
+    assert editor.calls[0].images[0]["url"] == image["url"]
+    persisted = str(await context(editor, session))
+    assert "data:image" not in persisted and document["text"] not in persisted

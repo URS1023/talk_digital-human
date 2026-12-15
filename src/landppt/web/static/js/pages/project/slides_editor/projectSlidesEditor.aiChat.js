@@ -1529,6 +1529,27 @@ function renderDeckJob(job, bucket, reply, turn) {
     };
     const run = async list => {
         if (running || session !== bucket.active) return;
+        let images = turn.images || [], references = turn.references || [];
+        if (!turn.files && job.attachments?.length) {
+            if (bucket.composer.attaching || bucket.composer.uploading) {
+                return showNotification('请等待附件处理完成', 'info');
+            }
+            images = getAllUploadedImages(bucket.composer.images);
+            references = [...bucket.composer.references];
+            const names = [...images, ...references].map(item => Array.from(item.name || '参考图').slice(0, 180).join('')).sort();
+            if (JSON.stringify(names) !== JSON.stringify([...job.attachments].sort())) {
+                const hint = '请重新挂载原附件：' + job.attachments.join('、');
+                let notice = root.querySelector('.editor-batch-files');
+                if (!notice) {
+                    notice = chatElement('div', 'editor-batch-files editor-batch-issue');
+                    notice.setAttribute('role', 'alert');
+                    actions.before(notice);
+                }
+                notice.textContent = hint;
+                return;
+            }
+        }
+        root.querySelector('.editor-batch-files')?.remove();
         running = true;
         bucket.running++;
         const todo = [...list];
@@ -1544,8 +1565,9 @@ function renderDeckJob(job, bucket, reply, turn) {
                     const screenshot = await captureSlideScreenshot({index: page.index, source, onLayout: value => {layout = value;}});
                     if (!screenshot) throw new Error(visionCaptureError || '截图失败');
                     submitted = true;
-                    const result = await chatAPI(url + '/pages/' + page.index, {html_content: source, screenshot, layout,
-                        images: turn.images || [], references: turn.references || []});
+                    const result = await chatAPI(url + '/pages/' + page.index, {
+                        html_content: source, screenshot, layout, images, references,
+                    });
                     if (result.index !== page.index || !result.status) throw new Error('等待确认本页结果');
                     submitted = false;
                     Object.assign(page, result);

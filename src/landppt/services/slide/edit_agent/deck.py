@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy import JSON, Float, ForeignKey, Integer, String, delete, func, select, update
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ....database.models import Base, Project, ProjectVersion, SlideData
 from ....database.service import DatabaseService
@@ -25,6 +25,15 @@ from .schema import ReferenceDocument, SlideEditAgentRequest
 from .sessions import ChatSession, append_message, get_history, get_session, page_key, readable_summary
 
 
+class BatchAttachments(Base):
+    """Names only. Reference text and image bytes remain in the editor."""
+
+    __tablename__ = "slide_ai_batch_attachments"
+
+    batch_id: Mapped[str] = mapped_column(ForeignKey("slide_ai_edit_batches.id", ondelete="CASCADE"), primary_key=True)
+    names: Mapped[list[str]] = mapped_column(JSON)
+
+
 class Batch(Base):
     __tablename__ = "slide_ai_edit_batches"
 
@@ -34,6 +43,7 @@ class Batch(Base):
     action: Mapped[str] = mapped_column(String(12))
     instruction: Mapped[str] = mapped_column(String(8000))
     states: Mapped[dict] = mapped_column(JSON)
+    files: Mapped[BatchAttachments | None] = relationship(lazy="joined", cascade="all, delete-orphan")
     rolled_back: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[float] = mapped_column(Float, default=time.time)
 
@@ -47,7 +57,8 @@ class Batch(Base):
                 page.update(status="pending", message="上次处理已中断，可继续未处理页")
             pages.append({"index": int(index), **page})
         return {"id": self.id, "action": self.action, "instruction": self.instruction,
-                "rolled_back": self.rolled_back, "snapshot": self.version_id, "pages": pages}
+                "rolled_back": self.rolled_back, "snapshot": self.version_id, "pages": pages,
+                "attachments": self.files.names if self.files else []}
 
 
 # Allow a minute to persist a result after the 840-second model timeout.
@@ -236,8 +247,9 @@ async def start_batch(db, owner, project_id, body):
         states[str(i)] = {"status": "pending", "id": page_key(page, i), "base": page_hash(page),
                           "title": page.get("title", ""), "changed": False,
                           "issues": review.get(i, [text[:500] for text in body.issues.get(str(i), [])[:12]])}
+    names = [name[:180] for name in body.attachments]
     batch = Batch(session_id=chat.session_id, action=body.action, instruction=body.instruction,
-                  version_id=version_id, states=states)
+                  version_id=version_id, states=states, files=BatchAttachments(names=names) if names else None)
     db.add(batch)
     append_message(db, chat, "user", body.instruction, body.attachments)
     await db.commit()
@@ -301,6 +313,11 @@ async def claim_page(db, owner, project_id, batch_id, index, body):
     page = pages.get(index)
     if not _same_page(state, page, index) or state["base"] != compute_slide_html_hash(body.html_content):
         raise HTTPException(409, "页面内容或顺序已改变，请刷新后重新检查")
+    if batch.files:
+        supplied = [str(image.get("name") or "参考图")[:180] for image in body.images]
+        supplied.extend(ref.name for ref in body.references)
+        if Counter(supplied) != Counter(batch.files.names):
+            raise HTTPException(409, "请重新挂载本次批量操作的原附件，再继续处理")
     await _reserve_page(db, project_id, batch_id, index, now)
     state.update(status="running", started=now, message="")
     if batch.action == "review":
