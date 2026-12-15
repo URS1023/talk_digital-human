@@ -39,10 +39,6 @@ function quickEditMoveSelectedElementByKeyboard(e) {
         return false;
     }
 
-    if (!selectedQuickEditElement.style.position || selectedQuickEditElement.style.position === 'static') {
-        selectedQuickEditElement.style.position = 'relative';
-    }
-
     const step = e.shiftKey ? QUICK_EDIT_KEYBOARD_MOVE_FAST_STEP : QUICK_EDIT_KEYBOARD_MOVE_STEP;
     let deltaX = 0;
     let deltaY = 0;
@@ -68,6 +64,7 @@ function quickEditMoveSelectedElementByKeyboard(e) {
         saveStateForUndo();
     }
 
+    commitQuickEditPosition(selectedQuickEditElement);
     const currentLeft = getElementNumericPosition(selectedQuickEditElement, 'x');
     const currentTop = getElementNumericPosition(selectedQuickEditElement, 'y');
     selectedQuickEditElement.style.left = `${currentLeft + deltaX}px`;
@@ -82,7 +79,7 @@ function saveStateForUndo() {
     const slideFrame = document.getElementById('slideFrame');
     if (!slideFrame || !slideFrame.contentDocument) return;
 
-    const currentHtml = slideFrame.contentDocument.documentElement.outerHTML;
+    const currentHtml = getCleanSlideHtmlForQuickEdit({ slideFrame, stripQuickAiIds: true });
 
     // 如果当前状态和最后保存的状态相同，不保存
     if (undoStack.length > 0 && undoStack[undoStack.length - 1] === currentHtml) {
@@ -192,6 +189,7 @@ function hideQuickEditToolbar() {
 let quickEditElementSelectionInitialized = false;
 
 function initQuickEditElementSelection() {
+    if (!quickEditMode) return;
     const slideFrame = document.getElementById('slideFrame');
     if (!slideFrame || !slideFrame.contentDocument) return;
 
@@ -317,9 +315,9 @@ function selectQuickEditElement(element, options = {}) {
     selectedQuickEditElement = element;
     element.classList.add('quick-edit-element-selected');
 
-    // 保存原始位置样式
-    if (!element.style.position || element.style.position === 'static') {
-        element.style.position = 'relative';
+    // Position handles without rewriting the author's layout just for selection.
+    if (element.ownerDocument.defaultView.getComputedStyle(element).position === 'static') {
+        element.classList.add('quick-edit-relative');
     }
 
     // 添加调整大小手柄
@@ -360,7 +358,7 @@ function selectQuickEditElement(element, options = {}) {
 function deselectQuickEditElement(options = {}) {
     const { keepAiPopover = false } = options || {};
     if (selectedQuickEditElement) {
-        selectedQuickEditElement.classList.remove('quick-edit-element-selected');
+        selectedQuickEditElement.classList.remove('quick-edit-element-selected', 'quick-edit-relative');
         removeResizeHandles(selectedQuickEditElement);
 
         // 移除双击处理器
@@ -648,7 +646,7 @@ function initElementDrag(element) {
     element._quickDragBound = true;
     element.addEventListener('mousedown', function (e) {
         // 如果点击的是调整大小手柄，不启动拖拽
-        if (e.target.hasAttribute('data-resize-handle')) return;
+        if (e.button !== 0 || e.detail > 1 || e.target.hasAttribute('data-resize-handle')) return;
         if (!quickEditMode || element !== selectedQuickEditElement) return;
 
         // 如果正在进行文字编辑，不启动拖拽（允许用户选择文字）
@@ -658,6 +656,17 @@ function initElementDrag(element) {
     });
 }
 
+// Selection uses a temporary CSS rule. Only an actual move needs a persisted position.
+function commitQuickEditPosition(element) {
+    if (element.classList.contains('quick-edit-relative') ||
+        element.ownerDocument.defaultView.getComputedStyle(element).position === 'static') {
+        element.classList.remove('quick-edit-relative');
+        element.style.position = 'relative';
+    }
+}
+
+let quickDragMoved = false;
+
 // 开始拖拽
 function startDrag(e) {
     if (!selectedQuickEditElement) return;
@@ -665,12 +674,9 @@ function startDrag(e) {
     isDragging = true;
     dragStartX = e.clientX;
     dragStartY = e.clientY;
-    elementStartX = parseInt(selectedQuickEditElement.style.left) || 0;
-    elementStartY = parseInt(selectedQuickEditElement.style.top) || 0;
-
-    selectedQuickEditElement.classList.add('quick-edit-dragging');
-
-    saveStateForUndo();
+    elementStartX = getElementNumericPosition(selectedQuickEditElement, 'x');
+    elementStartY = getElementNumericPosition(selectedQuickEditElement, 'y');
+    quickDragMoved = false;
 
     const slideFrame = document.getElementById('slideFrame');
     if (slideFrame && slideFrame.contentDocument) {
@@ -686,6 +692,13 @@ function handleDrag(e) {
     const dx = e.clientX - dragStartX;
     const dy = e.clientY - dragStartY;
 
+    if (!quickDragMoved) {
+        if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+        saveStateForUndo();
+        quickDragMoved = true;
+        commitQuickEditPosition(selectedQuickEditElement);
+        selectedQuickEditElement.classList.add('quick-edit-dragging');
+    }
     selectedQuickEditElement.style.left = (elementStartX + dx) + 'px';
     selectedQuickEditElement.style.top = (elementStartY + dy) + 'px';
 }
@@ -704,7 +717,8 @@ function stopDrag(e) {
         slideFrame.contentDocument.removeEventListener('mouseup', stopDrag);
     }
 
-    saveQuickEditChanges();
+    if (quickDragMoved && selectedQuickEditElement) saveQuickEditChanges();
+    quickDragMoved = false;
 }
 
 // 删除元素
@@ -737,6 +751,7 @@ function quickEditDuplicate() {
 
     const clone = selectedQuickEditElement.cloneNode(true);
     clone.classList.remove('quick-edit-element-selected');
+    if (clone.classList.contains('quick-edit-relative')) commitQuickEditPosition(clone);
     removeResizeHandles(clone);
 
     // 偏移位置
@@ -763,6 +778,7 @@ function quickEditMoveUp() {
 
     saveStateForUndo();
 
+    commitQuickEditPosition(selectedQuickEditElement);
     const currentZIndex = parseInt(window.getComputedStyle(selectedQuickEditElement).zIndex) || 0;
     selectedQuickEditElement.style.zIndex = currentZIndex + 1;
 
@@ -779,6 +795,7 @@ function quickEditMoveDown() {
 
     saveStateForUndo();
 
+    commitQuickEditPosition(selectedQuickEditElement);
     const currentZIndex = parseInt(window.getComputedStyle(selectedQuickEditElement).zIndex) || 0;
     selectedQuickEditElement.style.zIndex = Math.max(0, currentZIndex - 1);
 

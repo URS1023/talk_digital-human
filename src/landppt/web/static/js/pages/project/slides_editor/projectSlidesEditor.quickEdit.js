@@ -87,11 +87,12 @@ function getCleanSlideHtmlForQuickEdit(options = {}) {
     // while switching focus destroys the native text selection in Chromium.
     const clone = slideFrame.contentDocument.documentElement?.cloneNode(true);
     if (!clone) return '';
+    clearQuickImageDecorations(clone);
     clone.querySelectorAll('[data-resize-handle], #quick-edit-styles, #quick-edit-cursor').forEach(node => node.remove());
-    clone.querySelectorAll('.quick-edit-element-selected, .quick-edit-dragging, .quick-edit-highlight, .direct-editing')
+    clone.querySelectorAll('.quick-edit-element-selected, .quick-edit-relative, .quick-edit-dragging, .quick-edit-highlight, .direct-editing')
         .forEach(node => {
             if (node.classList.contains('direct-editing')) node.removeAttribute('contenteditable');
-            node.classList.remove('quick-edit-element-selected', 'quick-edit-dragging', 'quick-edit-highlight', 'direct-editing');
+            node.classList.remove('quick-edit-element-selected', 'quick-edit-relative', 'quick-edit-dragging', 'quick-edit-highlight', 'direct-editing');
             if (!node.className) node.removeAttribute('class');
         });
     if (stripQuickAiIds) clone.querySelectorAll('[data-quick-ai-id]').forEach(node => node.removeAttribute('data-quick-ai-id'));
@@ -133,6 +134,7 @@ function enableQuickEdit() {
 
     // 等待iframe加载完成后初始化可编辑元素
     setTimeout(() => {
+        if (!quickEditMode) return;
         initEditableElements();
         initQuickEditElementSelection();
 
@@ -205,16 +207,7 @@ function disableQuickEdit() {
                 iframeDoc.getElementById('quick-edit-styles')?.remove();
                 iframeDoc.getElementById('quick-edit-cursor')?.remove();
                 // 清理图像选择相关样式
-                const selectableImages = iframeDoc.querySelectorAll('[data-image-selectable]');
-                selectableImages.forEach(element => {
-                    element.removeAttribute('data-image-selectable');
-                    element.style.cursor = '';
-                    element.classList.remove('image-selected', 'image-selectable');
-                    element.style.outline = '';
-                    element.style.outlineOffset = '';
-                    element.style.boxShadow = '';
-                    element.style.transform = '';
-                });
+                clearQuickImageDecorations(iframeDoc);
 
                 // 清理快速编辑事件处理器（包括contextmenu）
                 const allElements = iframeDoc.querySelectorAll('div, p, h1, h2, h3, h4, h5, h6, span, ul, ol, li, table, img, svg');
@@ -246,6 +239,7 @@ function disableQuickEdit() {
 
 // 初始化可编辑元素
 function initEditableElements() {
+    if (!quickEditMode) return;
     const slideFrame = document.getElementById('slideFrame');
     if (!slideFrame || !slideFrame.contentDocument) {
         setTimeout(() => {
@@ -260,7 +254,7 @@ function initEditableElements() {
         if (!iframeDoc.getElementById('quick-edit-cursor')) {
             const style = iframeDoc.createElement('style');
             style.id = 'quick-edit-cursor';
-            style.textContent = '.quick-edit-highlight {cursor:text}';
+            style.textContent = '.quick-edit-highlight {cursor:text} .quick-edit-element-selected.quick-edit-relative {position:relative!important}';
             iframeDoc.head.append(style);
         }
 
@@ -340,7 +334,13 @@ function makeElementDirectlyEditable(element, clickEvent = null) {
 
     if (selectedQuickEditElement === element) {
         removeResizeHandles(element);
-        element.classList.remove('quick-edit-element-selected');
+        element.classList.remove('quick-edit-element-selected', 'quick-edit-relative');
+    }
+    // Commit any earlier formatting before typing can change the pending snapshot.
+    if (typeof saveQuickEditTimeout !== 'undefined' && saveQuickEditTimeout) {
+        clearTimeout(saveQuickEditTimeout);
+        saveQuickEditTimeout = null;
+        doSaveQuickEditChanges();
     }
     // Snapshot only the author's markup, never the editor handles.
     const originalText = element.textContent;

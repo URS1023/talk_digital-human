@@ -272,13 +272,7 @@ function clearImageSelection() {
         try {
             const iframeDoc = slideFrame.contentDocument || slideFrame.contentWindow.document;
             const selectedImages = iframeDoc.querySelectorAll('.image-selected');
-            selectedImages.forEach(img => {
-                img.classList.remove('image-selected');
-                img.style.outline = '';
-                img.style.outlineOffset = '';
-                img.style.boxShadow = '';
-                img.style.transform = '';
-            });
+            selectedImages.forEach(img => img.classList.remove('image-selected'));
         } catch (e) {
             // 清除图像选择状态失败
         }

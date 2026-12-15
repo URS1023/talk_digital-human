@@ -64,25 +64,27 @@ function forceReinitializeIframeJS(iframe) {
 let selectedImageInfo = null;
 let imageSelectionEnabled = false;
 
+// Keep inspection details outside the artwork. A DOM clone carries only the temporary classes.
+const quickImageMetadata = new WeakMap();
+function clearQuickImageDecorations(root) {
+    root.querySelector('#image-selection-styles')?.remove();
+    root.querySelectorAll('.image-selectable, .image-selected').forEach(element => {
+        quickImageMetadata.delete(element);
+        element.classList.remove('image-selected', 'image-selectable');
+        if (!element.classList.length) element.removeAttribute('class');
+        if (element.hasAttribute('data-image-selectable')) {
+            // Clean up slides saved with the former selection markers.
+            for (const name of ['data-image-selectable', 'data-image-type', 'data-image-index']) {
+                element.removeAttribute(name);
+            }
+        }
+    });
+}
+
 // 初始化图像选择功能（仅在快速编辑模式下启用）
 function initializeImageSelection(iframe, iframeWindow, iframeDoc) {
     try {
-        // 移除之前的事件监听器
-        const existingSelectables = iframeDoc.querySelectorAll('[data-image-selectable]');
-        existingSelectables.forEach(element => {
-            element.removeAttribute('data-image-selectable');
-            element.style.cursor = '';
-            element.classList.remove('image-selected', 'image-selectable');
-            // 移除之前添加的事件监听器
-            if (element._imageClickHandler) {
-                element.removeEventListener('click', element._imageClickHandler);
-                element.removeEventListener('mouseenter', element._imageMouseEnterHandler);
-                element.removeEventListener('mouseleave', element._imageMouseLeaveHandler);
-                delete element._imageClickHandler;
-                delete element._imageMouseEnterHandler;
-                delete element._imageMouseLeaveHandler;
-            }
-        });
+        clearQuickImageDecorations(iframeDoc);
 
         // 只在快速编辑模式下启用图像选择功能
         if (!quickEditMode || currentMode !== 'quickedit') {
@@ -145,48 +147,8 @@ function initializeImageSelection(iframe, iframeWindow, iframeDoc) {
 
 // 设置单个元素的图像选择功能（仅用于视觉效果，点击由quick edit selection处理）
 function setupImageSelection(element, index, iframe, type) {
-    element.setAttribute('data-image-selectable', 'true');
-    element.setAttribute('data-image-index', index);
-    element.setAttribute('data-image-type', type);
-    element.style.cursor = 'pointer';
+    quickImageMetadata.set(element, { index: String(index), type });
     element.classList.add('image-selectable');
-
-    // 注意：点击事件由initQuickEditElementSelection中的selectQuickEditElement处理
-    // 这里只添加悬停效果，避免与quick edit selection冲突
-
-    element._imageMouseEnterHandler = function () {
-        // 只在快速编辑模式下显示悬停效果
-        if (!quickEditMode || currentMode !== 'quickedit') {
-            return;
-        }
-        // 如果元素已经被quick edit选中，不改变outline样式
-        if (element.classList.contains('quick-edit-element-selected')) {
-            return;
-        }
-        if (!element.classList.contains('image-selected')) {
-            element.style.outline = '2px dashed #007bff';
-            element.style.outlineOffset = '2px';
-        }
-    };
-
-    element._imageMouseLeaveHandler = function () {
-        // 只在快速编辑模式下处理悬停离开
-        if (!quickEditMode || currentMode !== 'quickedit') {
-            return;
-        }
-        // 如果元素已经被quick edit选中，不改变outline样式
-        if (element.classList.contains('quick-edit-element-selected')) {
-            return;
-        }
-        if (!element.classList.contains('image-selected')) {
-            element.style.outline = '';
-            element.style.outlineOffset = '';
-        }
-    };
-
-    // 只添加悬停事件监听器，不添加点击事件（点击由quick edit处理）
-    element.addEventListener('mouseenter', element._imageMouseEnterHandler);
-    element.addEventListener('mouseleave', element._imageMouseLeaveHandler);
 }
 
 // 添加图像选择相关样式
@@ -197,16 +159,16 @@ function addImageSelectionStyles(iframeDoc) {
         styleElement.id = 'image-selection-styles';
         styleElement.textContent = `
             .image-selectable {
-                transition: all 0.2s ease;
+                cursor: pointer;
             }
-            .image-selectable:hover {
-                transform: scale(1.02);
+            .image-selectable:not(.quick-edit-element-selected):hover {
+                outline: 2px dashed #007bff;
+                outline-offset: 2px;
             }
             .image-selected {
                 outline: 3px solid #007bff !important;
                 outline-offset: 3px !important;
                 box-shadow: 0 0 10px rgba(0, 123, 255, 0.3) !important;
-                transform: scale(1.02) !important;
             }
         `;
         iframeDoc.head.appendChild(styleElement);
@@ -220,13 +182,7 @@ function selectImage(imgElement, iframe) {
 
         // 清除之前的选择
         const previousSelected = iframeDoc.querySelectorAll('.image-selected');
-        previousSelected.forEach(img => {
-            img.classList.remove('image-selected');
-            img.style.outline = '';
-            img.style.outlineOffset = '';
-            img.style.boxShadow = '';
-            img.style.transform = '';
-        });
+        previousSelected.forEach(img => img.classList.remove('image-selected'));
 
         // 选择当前图像
         imgElement.classList.add('image-selected');
@@ -247,10 +203,11 @@ function selectImage(imgElement, iframe) {
 function extractImageInfo(imageElement, iframe) {
     const rect = imageElement.getBoundingClientRect();
     const computedStyle = iframe.contentWindow.getComputedStyle(imageElement);
-    const imageType = imageElement.getAttribute('data-image-type') || 'img';
+    const metadata = quickImageMetadata.get(imageElement);
+    const imageType = metadata?.type || 'img';
 
     let imageInfo = {
-        index: imageElement.getAttribute('data-image-index'),
+        index: metadata?.index ?? null,
         type: imageType,
         className: imageElement.className,
         id: imageElement.id || '',

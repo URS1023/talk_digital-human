@@ -21,6 +21,9 @@ def test_switch_text_without_exiting_or_replacing_newer_writes(ui_page, monkeypa
     expect(title).to_have_class(re.compile("quick-edit-highlight"))
     title.dblclick()
     expect(title).to_be_editable()
+    # A double-click must not schedule the old drag debounce while the user is thinking.
+    page.wait_for_timeout(380)
+    assert not writes and page.evaluate("saveQuickEditTimeout === null")
     title.fill("修改后的标题")
     title.click()
     expect(title).to_be_focused()
@@ -45,7 +48,8 @@ def test_switch_text_without_exiting_or_replacing_newer_writes(ui_page, monkeypa
     assert "修改后的标题" in saved["html_content"] and "修改后的要点" in saved["html_content"]
     assert "background-color" in saved["html_content"]
     assert all(token not in saved["html_content"] for token in
-               ["quick-edit-", "resize-handle", "direct-editing", "contenteditable"])
+               ["quick-edit-", "resize-handle", "direct-editing", "contenteditable", "image-selection-styles",
+                "image-selectable", "position: relative"])
     writes[1].fulfill(json={"success": True})
     second.fill("取消本次修改")
     second.press("Escape")
@@ -70,3 +74,53 @@ def test_explicit_exit_from_canvas_or_toolbar(ui_page):
             page.get_by_role("button", name="退出快速编辑", exact=True).click()
         assert page.evaluate("!quickEditMode && !currentInlineEditor")
     assert not state["errors"]
+
+
+def test_quick_edit_selection_is_transient_and_actual_drag_is_saved(ui_page, monkeypatch):
+    page, load = ui_page
+    monkeypatch.setattr(editor, "HTML", """<html><head><style>.pin{position:absolute;left:84px;top:290px}</style></head>
+        <body style="width:1280px;height:720px;margin:0;padding:60px">
+        <h2 style="font-size:38px">课程标题</h2>
+        <div class="pin" style="width:220px;height:100px;background:teal">保留定位</div>
+        <img width="100" height="100" data-image-index="author" alt="封面图"
+          style="cursor:zoom-in;outline:3px solid red;box-shadow:2px 3px 4px black;transform:rotate(4deg)"
+          src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">
+        </body></html>""")
+    state = editor.setup(page, load)
+    page.get_by_role("button", name="快速编辑", exact=True).click()
+    frame = page.frame_locator("#slideFrame")
+    title = frame.locator("h2")
+    picture = frame.locator("img")
+    pin = frame.locator(".pin")
+    expect(title).to_have_class(re.compile("quick-edit-highlight"))
+    expect(picture).to_have_class(re.compile("image-selectable"))
+    original_image_style = picture.get_attribute("style")
+    picture.hover()
+    pin.click()
+    expect(pin).to_have_css("position", "absolute")
+    expect(pin).to_have_css("left", "84px")
+    title.click()
+    title.click()
+    page.wait_for_timeout(380)
+    assert not state["writes"]
+    clean = page.evaluate("getCleanSlideHtmlForQuickEdit()")
+    assert '<h2 style="font-size:38px">课程标题</h2>' in clean
+    assert 'class="pin" style="width:220px;height:100px;background:teal"' in clean
+    assert 'data-image-index="author"' in clean and original_image_style in clean
+    assert not any(marker in clean for marker in ("quick-edit-", "resize-handle", "image-selectable",
+                                                  "image-selection-styles", "data-image-selectable"))
+    box = title.bounding_box()
+    x, y = box["x"] + 35, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 38, y + 20, steps=5)
+    with page.expect_request("**/slides/0/save") as persisted:
+        page.mouse.up()
+    updated = persisted.value.post_data_json["html_content"]
+    assert "position: relative" in updated and "left:" in updated and "top:" in updated
+    assert original_image_style in updated
+    assert "quick-edit-" not in updated and "resize-handle" not in updated
+    page.get_by_role("button", name="退出快速编辑", exact=True).click()
+    expect(picture).not_to_have_class(re.compile("image-selectable"))
+    assert picture.get_attribute("style") == original_image_style
+    assert len(state["writes"]) == 1 and not state["errors"]
