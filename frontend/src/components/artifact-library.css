@@ -1,0 +1,19 @@
+/* Keep the first delivery action in view on short mobile screens. */
+@media (max-width: 480px) {
+  .artifact-library.settings-stack { gap: 10px; }
+  .artifact-library .ac-module-banner { min-height: 0; padding: 12px; gap: 8px; }
+  .artifact-library .ac-module-banner__lead { gap: 8px; }
+  .artifact-library .ac-module-banner__badge { width: 40px; height: 40px; border-radius: 13px; }
+  .artifact-library .ac-module-banner__copy h1 { margin: 0; font-size: 20px; }
+  .artifact-library .ac-module-banner__copy p { display: none; }
+  .artifact-library .ac-module-banner__actions .ant-btn { padding-inline: 12px; }
+  .artifact-library .artifact-library-notice .ant-typography { font-size: 14px; }
+  .artifact-library .artifact-library-notice .ant-btn { padding-inline: 4px; min-height: 44px; }
+  .artifact-library .artifact-library-file-actions:has(button) {
+    justify-content: flex-end;
+    margin: 0;
+    width: 100%;
+  }
+  .artifact-library .artifact-library-file-actions .ant-btn { min-width: 44px; min-height: 44px; }
+  .artifact-library .artifact-library-toolbar .ant-select { font-size: 14px; }
+}

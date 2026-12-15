@@ -8,6 +8,7 @@ import { ArtifactMediaPreview } from './artifact-media-preview';
 import { modalFocus } from './modal-focus';
 import { MoreMenu } from './more-menu';
 import { YUNZHI_BG, YUNZHI_ICONS, YunzhiIcon } from './yunzhi-assets';
+import './artifact-library.css';
 
 const kinds = [{ value: '', label: '全部类型' }, { value: 'pdf', label: 'PDF' }, { value: 'pptx', label: 'PPTX' }, { value: 'audio', label: '讲解音频' }, { value: 'video', label: '讲解视频' }];
 const icons = { pdf: FilePdfOutlined, pptx: FilePptOutlined, audio: AudioOutlined, video: VideoCameraOutlined };
@@ -76,7 +77,7 @@ export function ArtifactLibrary({ active, projectId: fixedProjectId }: { active:
         <ResourceReturn project={projectId} />
       </div>
     </header>
-    <Flex align="center" gap={8} wrap><Typography.Text type="secondary">仅展示系统已保存的文件。</Typography.Text><Popover title="文件范围" trigger="click" content={<Typography.Paragraph style={{ maxWidth: 240, margin: 0 }}>客户端 PPTX 和 HTML 文件包不会自动入库，请在浏览器下载目录中查找。</Typography.Paragraph>}><Button type="link" size="small">文件范围</Button></Popover></Flex>
+    <Flex className="artifact-library-notice" align="center" gap={8} wrap><Typography.Text type="secondary">仅展示系统已保存的文件。</Typography.Text><Popover title="文件范围" trigger="click" content={<Typography.Paragraph style={{ maxWidth: 240, margin: 0 }}>客户端 PPTX 和 HTML 文件包不会自动入库，请在浏览器下载目录中查找。</Typography.Paragraph>}><Button type="link" size="small">文件范围</Button></Popover></Flex>
     {projectId && <Flex align="center" gap={8} className="artifact-library-scope"><Tag><Typography.Text ellipsis={{ tooltip: project?.title }}>项目：{project?.title || '当前项目'}</Typography.Text></Tag>{!fixedProjectId && <Button type="link" size="small" aria-label="查看所有项目文件" onClick={clearProject}>所有项目</Button>}</Flex>}
     <Card size="small"><div className="artifact-library-toolbar">
       <Input.Search aria-label="搜索导出文件" enterButton={<Button className="artifact-library-search-submit" aria-label="搜索导出文件" icon={<SearchOutlined aria-hidden />} />} placeholder="搜索文件名或项目名称" allowClear maxLength={200} value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} onSearch={value => { setQuery(value); setPage(1); }} />
@@ -107,7 +108,7 @@ export function ArtifactLibrary({ active, projectId: fixedProjectId }: { active:
       </Flex></Card>;
     })}</section>
     {!loading && !error && !files.length && <Card size="small"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={query || category ? '没有匹配的导出文件' : '暂无已保存的导出文件'}>{query || category ? <Button onClick={clear}>清除筛选</Button> : <Button href="/projects">打开项目继续创作</Button>}</Empty></Card>}
-    <Space className="projects-pagination"><Typography.Text type="secondary">共 {total} 个文件</Typography.Text><Pagination current={page} pageSize={20} total={total} showSizeChanger={false} showLessItems disabled={loading} onChange={setPage} /></Space>
+    <Space className="projects-pagination"><Typography.Text type="secondary">共 {total} 个文件</Typography.Text><Pagination current={page} pageSize={20} total={total} showSizeChanger={false} showLessItems responsive disabled={loading} onChange={setPage} /></Space>
     <ArtifactMediaPreview file={preview} close={() => setPreview(null)} afterClose={() => { if (active && previewTrigger.current?.isConnected) previewTrigger.current.focus({ preventScroll: true }); }} />
   </div>;
 }

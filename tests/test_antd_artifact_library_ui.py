@@ -169,10 +169,10 @@ def test_catalogue_lazy_loads_and_stays_inside_viewport(ui_page, width, height):
     output.mkdir(parents=True, exist_ok=True)
     page.evaluate("scrollTo(0,0)")
     if width <= 390:
-        expect(
-            region.locator(".ant-card").first.locator("a[download]")
-        ).to_be_in_viewport()
+        download = region.locator(".ant-card").first.locator("a[download]")
+        expect(download).to_be_in_viewport(ratio=1)
         for target in [
+            download,
             page.get_by_role("button", name="刷新导出文件", exact=True),
             page.get_by_role("button", name="搜索导出文件", exact=True),
         ]:
