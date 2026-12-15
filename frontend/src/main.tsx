@@ -52,9 +52,10 @@ const Home = lazy(sectionLoaders.home);
 const GeneratorChrome = lazy(() => import('./pages/generator-chrome'));
 const Presentation = lazy(() => import('./pages/presentation'));
 const Todo = lazy(() => import('./pages/todo'));
+const CoursewareStudio = lazy(() => import('./pages/courseware-studio'));
 const SlidesEditor = lazy(() => import('./pages/slides-editor'));
 const ErrorPage = lazy(() => import('./pages/error'));
-const pages = { dashboard: Dashboard, settings: Settings, projects: Projects, 'project-detail': ProjectDetail, profile: Profile, credits: Credits, auth: Auth, 'admin-settings': AdminSettings, 'admin-users': AdminUsers, 'admin-credits': AdminCredits, 'admin-community': AdminCommunity, 'admin-ai-providers': AdminAIProviders, 'sponsor-thanks': SponsorThanks, 'image-gallery': ImageGallery, 'image-generation': ImageGeneration, 'banana-slides': BananaSlides, eduslide: EduSlide, 'digital-human': DigitalHuman, distribution: Distribution, templates: Templates, 'template-selection': Templates, 'create-project': CreateProject, research: Research };
+const pages = { 'courseware-studio': CoursewareStudio, dashboard: Dashboard, settings: Settings, projects: Projects, 'project-detail': ProjectDetail, profile: Profile, credits: Credits, auth: Auth, 'admin-settings': AdminSettings, 'admin-users': AdminUsers, 'admin-credits': AdminCredits, 'admin-community': AdminCommunity, 'admin-ai-providers': AdminAIProviders, 'sponsor-thanks': SponsorThanks, 'image-gallery': ImageGallery, 'image-generation': ImageGeneration, 'banana-slides': BananaSlides, eduslide: EduSlide, 'digital-human': DigitalHuman, distribution: Distribution, templates: Templates, 'template-selection': Templates, 'create-project': CreateProject, research: Research };
 
 class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -74,7 +75,7 @@ function LandPPT({ initial }: { initial: ShellData & Record<string, any> }) {
       {Page ? <Page data={data} /> : <Result status="404" title="页面不存在" extra={<Button href="/dashboard">返回首页</Button>} />}
     </Suspense></PageBoundary>;
   }, [view]);
-  return <CreationDraftProvider key={`${data.user?.username || 'guest'}:${!!data.user?.is_admin}`}><NavigationPending.Provider value={pending}>{data.page === 'presentation' ? page : <Shell data={data}>{page}</Shell>}</NavigationPending.Provider></CreationDraftProvider>;
+  return <CreationDraftProvider key={`${data.user?.username || 'guest'}:${!!data.user?.is_admin}`}><NavigationPending.Provider value={pending}>{['presentation', 'courseware-studio'].includes(data.page) ? page : <Shell data={data}>{page}</Shell>}</NavigationPending.Provider></CreationDraftProvider>;
 }
 if (root) {
   const initial = JSON.parse(document.getElementById('antdData')!.textContent!) as ShellData & Record<string, any>;

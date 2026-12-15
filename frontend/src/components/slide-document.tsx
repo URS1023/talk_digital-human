@@ -3,8 +3,8 @@ import './slide-document.css';
 
 // Scale the original document from outside its frame. Application styles never
 // rewrite presentation HTML, and ordinary status updates keep the frame alive.
-export const SlideDocument = memo(function SlideDocument({ html, title, interactive = false, contain = false, onKeyDown }: {
-  html: string; title: string; interactive?: boolean; contain?: boolean;
+export const SlideDocument = memo(function SlideDocument({ html, title, interactive = false, contain = false, sandboxed = false, onKeyDown }: {
+  html: string; title: string; interactive?: boolean; contain?: boolean; sandboxed?: boolean;
   onKeyDown?: (event: KeyboardEvent) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -34,6 +34,6 @@ export const SlideDocument = memo(function SlideDocument({ html, title, interact
     return () => { observer.disconnect(); detach.current(); };
   }, []);
   return <div ref={root} className={`slide-document${contain ? ' is-contained' : ''}${interactive ? ' is-interactive' : ''}`}>
-    <iframe ref={frame} title={title} srcDoc={html} tabIndex={interactive ? 0 : -1} onLoad={loaded} />
+    <iframe sandbox={sandboxed ? '' : undefined} ref={frame} title={title} srcDoc={html} tabIndex={interactive ? 0 : -1} onLoad={loaded} />
   </div>;
 });

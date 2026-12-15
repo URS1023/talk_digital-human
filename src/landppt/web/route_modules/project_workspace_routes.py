@@ -178,10 +178,16 @@ async def edit_project_ppt(
         if not project:
             raise HTTPException(status_code=404, detail="Project not found")
 
+        if request.query_params.get("workspace") == "studio":
+            return _apply_no_store_headers(templates.TemplateResponse(
+                "pages/project/courseware_studio.html", {"request": request, "user": user, "project": project}
+            ))
         if not project.slides_data:
             project.slides_data = []
 
         return await _render_project_workspace(request, project, user)
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error("Error loading project editor for %s: %s", project_id, exc)
         return templates.TemplateResponse("error.html", {"request": request, "error": str(exc)})

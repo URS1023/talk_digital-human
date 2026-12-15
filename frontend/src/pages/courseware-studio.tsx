@@ -1,0 +1,286 @@
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { Alert, App, Button, Empty, Input, Popconfirm, Segmented, Space, Spin, Tag, Tooltip } from 'antd';
+import { ArrowLeftOutlined, CheckOutlined, EditOutlined, HistoryOutlined, RedoOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { request, type ApiData } from '../api';
+import { SlideDocument } from '../components/slide-document';
+import { Figures, NewPages, dragKey, readPicture, type Illustration } from '../components/courseware/materials';
+import './courseware-studio.css';
+
+type Rect = { x: number; y: number; w: number; h: number };
+type Line = Rect & { text: string; confidence: number; suggestion?: string };
+type Slide = { id: string; index: number; kind: string; title: string; script: string; digest: string };
+type Info = { html: string; digest: string; version: number; reference: string; regions: Line[]; history: { version: number; label: string; created: number }[] };
+type Deck = { version: number; title: string; slides: Slide[] };
+type Tool = '校对' | '插图' | '重绘' | '插页' | '历史';
+const fit = (num: number, max = 1) => Math.max(0, Math.min(max, num));
+const position = (r: Rect): CSSProperties => ({ left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%' });
+const boxOnly = ({ x, y, w, h }: Rect) => ({ x: fit(x), y: fit(y), w: fit(w, 1 - fit(x)), h: fit(h, 1 - fit(y)) });
+const modeLabel = (kind: string) => kind === 'mixed' ? '混排' : kind === 'image' ? '图片' : '矢量';
+const slidePath = (base: string, id: string) => base + '/slides/' + encodeURIComponent(id);
+
+function Thumbnail({ slide, base, active, choose }: { slide: Slide; base: string; active: boolean; choose: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [html, setHtml] = useState('');
+  useEffect(() => {
+    const ac = new AbortController();
+    const watch = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      watch.disconnect();
+      void request(slidePath(base, slide.id), 'GET', undefined, ac.signal)
+        .then(r => { if (!ac.signal.aborted) setHtml(r.html); }).catch(() => {});
+    });
+    if (ref.current) watch.observe(ref.current);
+    return () => { ac.abort(); watch.disconnect(); };
+  }, [base, slide.id, slide.digest]);
+  useEffect(() => { if (active) ref.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [active]);
+  return <button ref={ref} type="button" aria-current={active ? 'page' : undefined} onClick={choose}
+    aria-label={'第 ' + (slide.index + 1) + ' 页 ' + slide.title}>
+    <div className="cw-mini">{html && <SlideDocument sandboxed title={'缩略图 ' + (slide.index + 1)} html={html} />}</div>
+    <span><b>{slide.index + 1}</b>{slide.title}</span>
+  </button>;
+}
+
+export default function CoursewareStudio({ data }: { data: ApiData }) {
+  const pid = encodeURIComponent(data.projectId);
+  const base = '/api/courseware/projects/' + pid;
+  const { message } = App.useApp();
+  const [deck, setDeck] = useState<Deck>();
+  const [row, setRow] = useState<Slide>();
+  const [info, setInfo] = useState<Info>();
+  const [tool, setTool] = useState<Tool>('校对');
+  const [busy, setBusy] = useState('正在打开课件');
+  const [error, setError] = useState('');
+  const [script, setScript] = useState('');
+  const [hot, setHot] = useState(-1);
+  const [selected, setSelected] = useState(-1);
+  const [rect, setRect] = useState<Rect>();
+  const [text, setText] = useState('');
+  const [ink, setInk] = useState('#17253c');
+  const [paper, setPaper] = useState('#ffffff');
+  const [picture, setPicture] = useState<Illustration>();
+  const [prompt, setPrompt] = useState('');
+  const [preview, setPreview] = useState('');
+  const [original, setOriginal] = useState(false);
+  const [reference, setReference] = useState('');
+  const canvas = useRef<HTMLDivElement>(null);
+  const drawing = useRef<{ x: number; y: number; before?: Rect; mode: 'draw' | 'move' | 'size' } | null>(null);
+  const guard = useRef(false);
+  const path = row ? slidePath(base, row.id) : '';
+  const scriptDirty = !!row && script !== row.script;
+  const pending = !!(picture || preview || (text && rect && text !== info?.regions[selected]?.text));
+  const dirty = pending || scriptDirty;
+  const reset = () => {
+    setHot(-1); setSelected(-1); setRect(undefined); setPicture(undefined); setText(''); setPreview(''); setOriginal(false);
+  };
+  const discard = () => !dirty || window.confirm('当前讲稿或画面尚未应用，确定放弃这些修改吗？');
+  function go(url: string) { if (!busy && discard()) { guard.current = true; location.assign(url); } }
+  useEffect(() => {
+    const prevent = (event: BeforeUnloadEvent) => {
+      if (!guard.current && dirty) { event.preventDefault(); event.returnValue = ''; }
+    };
+    window.addEventListener('beforeunload', prevent);
+    return () => window.removeEventListener('beforeunload', prevent);
+  }, [dirty]);
+  async function run(label: string, job: () => Promise<void>) {
+    setError(''); setBusy(label);
+    try { await job(); return true; }
+    catch (e) { setError((e as Error).message || '操作未完成，请重试'); return false; }
+    finally { setBusy(''); }
+  }
+  async function load(id?: string, existing?: Deck) {
+    const next = existing || await request(base) as Deck;
+    const current = next.slides.find(slide => slide.id === id) || next.slides[0];
+    if (!current) { setDeck(next); return; }
+    const detail = await request(slidePath(base, current.id)) as Info;
+    if (detail.version !== next.version || detail.digest !== current.digest) throw new Error('编辑期间课件已更新，请重新载入。');
+    setDeck(next); setRow(current); setInfo(detail); setScript(current.script);
+    reset(); setPrompt(''); setReference(detail.reference);
+    const url = new URL(location.href);
+    url.searchParams.set('slide', current.id);
+    history.replaceState(history.state, '', url);
+  }
+  useEffect(() => { void run('正在打开课件', () => load(new URLSearchParams(location.search).get('slide') || undefined)); }, [base]);
+  const switchTo = (next: Tool) => {
+    if (busy || next === tool || (pending && !window.confirm('放弃当前未应用的画面修改吗？'))) return;
+    reset(); setTool(next);
+  };
+  const edit = async (payload: ApiData, note: string) => {
+    if (!row || !info || busy) return false;
+    return run(note, async () => {
+      await request(path, 'PATCH', { version: info.version, digest: info.digest, ...(scriptDirty ? { script } : {}), ...payload });
+      await load(row.id); message.success('已保存到课件');
+    });
+  };
+  const insert = async (values: ApiData) => {
+    if (busy || !info || !discard()) return false;
+    return run('正在插入页面', async () => {
+      const result = await request(base + '/slides', 'POST', { ...values, after: row?.id, version: info.version });
+      await load(result.slide_id);
+      message.success('已插入 ' + result.inserted.length + ' 页');
+    });
+  };
+  function chooseLine(line: Line, i: number) {
+    if (busy) return;
+    setSelected(i); setText(line.text); setRect(boxOnly(line));
+    document.getElementById('cw-line-' + i)?.scrollIntoView({ block: 'nearest' });
+  }
+  function pick(pic: Illustration, x = .5, y = .5) {
+    reset(); setTool('插图'); setPicture(pic);
+    setRect({ x: fit(x - .19, .62), y: fit(y - .19, .62), w: .38, h: .38 });
+  }
+  function point(e: { clientX: number; clientY: number }) {
+    const b = canvas.current!.getBoundingClientRect();
+    return { x: fit((e.clientX - b.left) / b.width), y: fit((e.clientY - b.top) / b.height) };
+  }
+  const pointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (busy || preview || e.button !== 0 || (e.target as Element).closest('.cw-hit')) return;
+    const grip = (e.target as Element).closest('[data-grip]')?.getAttribute('data-grip');
+    if (!grip && tool !== '重绘' && tool !== '校对') return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drawing.current = { ...point(e), before: rect, mode: grip === 'size' ? 'size' : grip ? 'move' : 'draw' };
+    if (!grip) { setRect(undefined); setText(''); setSelected(-1); }
+  };
+  const pointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const drag = drawing.current;
+    if (!drag) return;
+    const { x, y } = point(e);
+    const r = drag.before;
+    if (r && drag.mode === 'move') setRect({ ...r, x: fit(r.x + x - drag.x, 1 - r.w), y: fit(r.y + y - drag.y, 1 - r.h) });
+    else if (r && drag.mode === 'size') setRect({ ...r, w: fit(Math.max(.01, x - r.x), 1 - r.x), h: fit(Math.max(.01, y - r.y), 1 - r.y) });
+    else setRect({ x: Math.min(x, drag.x), y: Math.min(y, drag.y), w: Math.abs(x - drag.x), h: Math.abs(y - drag.y) });
+  };
+  const finish = () => { drawing.current = null; setRect(r => r && r.w > .004 && r.h > .004 ? r : undefined); };
+  const editorUrl = '/projects/' + pid + '/edit?slide=' + encodeURIComponent(row?.id || '');
+  const active = hot >= 0 ? hot : selected;
+  const line = info?.regions[selected];
+  const match = line?.suggestion || (line && reference.split(/[\n。！？]/).map(s => s.trim()).find(s => s.length > 1 && s !== line.text && s.includes(line.text)));
+  const saving = !!busy;
+  const notice = error && <Alert type="error" showIcon title={error} action={<Button size="small" onClick={() => {
+    if (discard()) void run('正在载入课件', () => load(row?.id));
+  }}>重新载入</Button>} />;
+  return <section className="cw-studio">
+    <header className="cw-head">
+      <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => go('/projects')}>我的课件</Button>
+      <div className="cw-title"><strong>{data.title}</strong><small>精修与混排 {deck && ' · v' + deck.version}{dirty && ' · 待应用'}</small></div>
+      <Space wrap size={6}>
+        <Button onClick={() => go(editorUrl)} disabled={saving} icon={<EditOutlined />}>编辑与导出</Button>
+        <Button disabled={!row || saving} icon={<VideoCameraOutlined />} onClick={() => go('/digital-human?tab=video&source=landppt&project=' + pid)}>制作视频</Button>
+        <Button type="primary" disabled={!row || saving} onClick={() => go('/distribution?kind=landppt&id=' + pid)}>发布</Button>
+      </Space>
+    </header>
+    {notice}
+    {!row || !info || !deck ? <div className="cw-empty">{busy ? <Spin description={busy} /> : <Empty description={error || '课件还没有页面，请先完成生成'}><Button onClick={() => go(editorUrl)}>返回编辑器</Button></Empty>}</div> :
+    <div className="cw-layout">
+      <aside className="cw-rail" aria-label="课件页面">
+        {deck.slides.map(slide => <Thumbnail key={slide.id} slide={slide} base={base} active={slide.id === row.id}
+          choose={() => { if (!saving && slide.id !== row.id && discard()) void run('正在切换页面', () => load(slide.id, deck)); }} />)}
+      </aside>
+      <main className="cw-work">
+        <div className="cw-context"><Tag color="blue">{modeLabel(row.kind)}</Tag>
+          <b>{row.index + 1} / {deck.slides.length}　{row.title}</b>
+          <Button type="text" size="small" icon={<HistoryOutlined />} onClick={() => switchTo('历史')}>版本</Button>
+        </div>
+        <div className="cw-canvas-wrap">
+          <div className="cw-canvas" ref={canvas} data-drawing={tool === '重绘' || tool === '校对' || !!picture}
+            onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={finish} onPointerCancel={finish}
+            onDragOver={e => { if (!busy && (e.dataTransfer.types.includes(dragKey) || e.dataTransfer.types.includes('Files'))) e.preventDefault(); }}
+            onDrop={e => {
+              e.preventDefault(); if (busy) return;
+              const p = point(e);
+              const item = e.dataTransfer.getData(dragKey);
+              if (item) {
+                try {
+                  const pic = JSON.parse(item);
+                  if (String(pic.url).startsWith('/api/eduslide/projects/')) pick(pic, p.x, p.y);
+                } catch { message.error('无法读取插图'); }
+              } else if (e.dataTransfer.files[0]) {
+                void readPicture(e.dataTransfer.files[0]).then(image => pick({ image, url: image }, p.x, p.y)).catch(e => message.error(e.message));
+              }
+            }}>
+            {preview && !original ? <img src={preview} alt="重绘预览" /> : <SlideDocument html={info.html} title="精修画布" sandboxed />}
+            {tool === '校对' && info.regions.map((r, i) => <button type="button" key={i} title={r.text} aria-label={'定位 ' + r.text}
+              className={'cw-hit' + (active === i ? ' is-active' : '')} style={position(r)}
+              onMouseEnter={() => setHot(i)} onMouseLeave={() => setHot(-1)} onClick={() => chooseLine(r, i)} />)}
+            {rect && !preview && <div className="cw-box" style={position(rect)} data-grip="move">
+              {picture && <img src={picture.url} alt="待插入图片" draggable={false} />}
+              {tool === '校对' && text && text !== line?.text && <span style={{ color: ink, background: paper,
+                fontSize: Math.min(rect.h * 56.25 * .88, rect.w * 100 / text.length) + 'cqw' }}>{text}</span>}
+              <i data-grip="size" />
+            </div>}
+            {saving && <div className="cw-busy" role="status"><Spin />{busy}</div>}
+          </div>
+        </div>
+        <div className="cw-script">
+          <div className="cw-context"><b>本页讲稿</b><small>{script.length} 字</small>
+            <Button size="small" type="primary" disabled={!scriptDirty || pending || saving} onClick={() => void edit({ script }, '保存讲稿')}>保存讲稿</Button></div>
+          <Input.TextArea aria-label="本页讲稿" disabled={saving} value={script} onChange={e => setScript(e.target.value)}
+            autoSize={{ minRows: 2, maxRows: 5 }} maxLength={40000} variant="borderless" placeholder="输入本页讲解内容，制片和互动发布都会沿用。" />
+        </div>
+      </main>
+      <aside className="cw-panel" aria-label="精修工具">
+        <Segmented block aria-label="精修工具" options={['校对', '插图', '重绘', '插页', '历史']} value={tool} onChange={v => switchTo(v as Tool)} />
+        <div className="cw-panel-scroll">
+        {tool === '校对' && <div className="cw-tools">
+          <Space wrap><Button type="primary" icon={<RedoOutlined />} loading={saving} onClick={() => {
+            if (pending && !window.confirm('放弃当前校对并重新识别吗？')) return;
+            void run('正在本地识别文字', async () => {
+              const result = await request(path + '/recognize', 'POST', { version: info.version, digest: info.digest });
+              setInfo({ ...info, regions: result.regions, version: result.version }); setDeck({ ...deck, version: result.version });
+              reset(); message.success('识别完成，共 ' + result.regions.length + ' 行');
+            });
+          }}>{info.regions.length ? '重新识别' : '识别本页文字'}</Button><small>本地 OCR</small></Space>
+          <p>点击文字定位。也可以在画面上直接框出需要改字的区域。</p>
+          {rect && <div className="cw-tools cw-card">
+            <Input.TextArea aria-label="校对文字" maxLength={500} autoSize={{ minRows: 1, maxRows: 5 }} value={text} onChange={e => setText(e.target.value)} placeholder="输入正确文字" />
+            {match && <button type="button" className="cw-suggestion" onClick={() => setText(match)}>采用原文 · {match}</button>}
+            <Space wrap><label>文字 <input type="color" value={ink} onChange={e => setInk(e.target.value)} /></label>
+              <label>底色 <input type="color" value={paper} onChange={e => setPaper(e.target.value)} /></label></Space>
+            <Space><Button type="primary" disabled={!text.trim() || saving} onClick={() => void edit({ layer: { text, rect, color: ink, background: paper } }, '保存校对')}>应用校对</Button>
+              <Button onClick={reset}>取消</Button></Space>
+            <small>校对会添加可编辑的文字层。复杂背景可使用框选重绘。</small>
+          </div>}
+          <details><summary>查看原文与大纲</summary><Input.TextArea readOnly value={reference} rows={5} />
+            {rect && <Button size="small" onClick={() => {
+              const area = document.querySelector<HTMLTextAreaElement>('.cw-tools details textarea');
+              const segment = area?.value.slice(area.selectionStart, area.selectionEnd);
+              if (segment) setText(segment.slice(0, 500)); else message.info('请先在原文中选择文字');
+            }}>采用选中的原文</Button>}</details>
+          <h3>页面文字 · {info.regions.length} 行</h3>
+          {info.regions.map((r, i) => <button key={i} type="button" id={'cw-line-' + i} className={'cw-line' + (active === i ? ' is-active' : '')}
+            onMouseEnter={() => setHot(i)} onMouseLeave={() => setHot(-1)} onFocus={() => setHot(i)} onBlur={() => setHot(-1)} onClick={() => chooseLine(r, i)}>
+            <span>{r.text}</span><small>{r.confidence < .9 ? '待核对' : Math.round(r.confidence * 100) + '%'}</small></button>)}
+        </div>}
+        {tool === '插图' && <>
+          {picture && rect && <div className="cw-tools cw-card"><p>拖动画面中的插图，拖动右下角调整大小。</p>
+            <Space><Button type="primary" disabled={saving} onClick={() => void edit({ layer: { rect, image: picture.image,
+              book_id: picture.book_id, figure_id: picture.figure_id } }, '保存插图')}>应用插图</Button><Button onClick={reset}>取消</Button></Space></div>}
+          <Figures pick={pick} busy={saving} />
+        </>}
+        {tool === '插页' && <NewPages busy={saving} insert={insert} />}
+        {tool === '重绘' && <div className="cw-tools">
+          <h3>{rect ? '框选局部重绘' : '整页重绘'}</h3><p>在画面上拖动选择范围。留空时重绘整页。确认应用后，本页会转成图片，可从历史恢复。</p>
+          <Input.TextArea value={prompt} onChange={e => setPrompt(e.target.value)} rows={5} maxLength={3000} placeholder="描述要修改的内容、布局或文字" />
+          {rect && <Button disabled={saving || !!preview} onClick={reset}>清除选区</Button>}
+          {!preview ? <><Button type="primary" disabled={!prompt.trim()} loading={saving} onClick={() => void run('正在生成预览', async () => {
+            const result = await request(path + '/redraw', 'POST', { version: info.version, digest: info.digest, prompt, rect });
+            setPreview(result.preview);
+          })}>生成重绘预览</Button><small>会将本页发送到已配置的绘图服务，可能产生费用。</small></> :
+          <><Button onClick={() => setOriginal(v => !v)}>{original ? '查看重绘效果' : '对比原页'}</Button>
+            <Button type="primary" disabled={saving} icon={<CheckOutlined />} onClick={() => void edit({ replacement: preview }, '正在替换画面')}>应用这一版</Button>
+            <Button onClick={() => { setPreview(''); setOriginal(false); }}>放弃预览</Button></>}
+        </div>}
+        {tool === '历史' && <div className="cw-tools"><h3>本页版本</h3>
+          <p>恢复画面、讲稿和标点。当前版本会保留，可随时恢复。</p>
+          {!info.history.length && <Empty description="还没有精修记录" />}
+          {info.history.map((rev, i) => <div className="cw-card" key={rev.version}>
+            <strong>v{rev.version} · {rev.label}前</strong><p>{new Date(rev.created * 1000).toLocaleString()}</p>
+            <Popconfirm title="恢复这一版的画面与讲稿？" description="未保存的讲稿将丢失。" onConfirm={() => void edit({ restore: rev.version }, '正在恢复')}>
+              <Button disabled={saving} size="small">{i === 0 ? '撤销上次修改' : '恢复此版本'}</Button>
+            </Popconfirm>
+          </div>)}
+        </div>}
+        </div>
+      </aside>
+    </div>}
+  </section>;
+}

@@ -232,10 +232,12 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    // 确保第一张幻灯片被选中
+    // Returning from proofreading must keep the same page after insertions.
     if (hasSlidesData && slidesData.length > 0) {
-        selectSlide(0);
-        setSingleSlideSelection(0);
+        const requested = new URLSearchParams(location.search).get('slide');
+        const startAt = requested ? Math.max(0, slidesData.findIndex(row => row.slide_id === requested)) : 0;
+        selectSlide(startAt);
+        setSingleSlideSelection(startAt);
     } else {
         updateSelectedSlidesUI();
     }

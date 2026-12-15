@@ -230,8 +230,16 @@ export default function SlidesEditor({ data }: { data: ApiData }) {
   useEffect(() => () => { previousToasts.current.forEach((_, key) => notification.destroy(key)); }, [notification]);
   const save = () => { void controller.save(); };
   const call = (name: string, ...args: unknown[]) => controller.call(name, ...args);
+  const openStudio = async () => {
+    if ((state.documentDirty || state.mode !== 'preview') && await controller.save() === false) return;
+    const url = new URL('/projects/' + encodeURIComponent(String(data.projectId)) + '/edit', location.origin);
+    url.searchParams.set('workspace', 'studio');
+    const slide = state.documentPages?.[state.current]?.slideId;
+    if (slide) url.searchParams.set('slide', slide);
+    location.assign(url);
+  };
   const toolbar = <div className="editor-ant-toolbar" role="toolbar" aria-label="幻灯片编辑工具">
-    <div className="editor-ant-view"><Segmented aria-label="编辑视图" value={state.mode === 'quickedit' ? 'preview' : state.mode} options={[
+    <div className="editor-ant-view"><Button type="primary" disabled={!state.count || saving || state.documentSaving} onClick={() => void openStudio()}>精修与混排</Button><Segmented aria-label="编辑视图" value={state.mode === 'quickedit' ? 'preview' : state.mode} options={[
       { value: 'preview', label: '预览', title: '预览', icon: <EyeOutlined aria-hidden /> }, { value: 'edit', label: '代码', title: '代码', icon: <CodeOutlined aria-hidden /> }, { value: 'split', label: '分屏', title: '分屏', icon: <SplitCellsOutlined aria-hidden /> },
     ]} onChange={mode => { setContinuous(false); call('setMode', mode); }} /><Button aria-pressed={continuous} title="连续预览" icon={<ColumnHeightOutlined aria-hidden />} onClick={() => { setContinuous(value => !value); call('setMode', 'preview'); }}>连续预览</Button><Button disabled={!state.count} type={state.mode === 'quickedit' ? 'primary' : 'default'} title={state.svg ? '编辑 SVG' : '快速编辑'} icon={<EditOutlined aria-hidden />} onClick={() => { setContinuous(false); call('toggleQuickEditMode'); }}>{state.svg ? '编辑 SVG' : '快速编辑'}</Button>{state.packageContent && <Button onClick={() => controller.call('openPackageEditor')}>内容与版式</Button>}</div>
     <Space wrap size={8} className="editor-ant-actions"><Button disabled={!state.count} title="放映" icon={<PlayCircleOutlined aria-hidden />} onClick={() => controller.call('startSlideshow')}>放映</Button><Button type="primary" disabled={!state.count || textPanel && !state.documentDirty} loading={saving || state.documentSaving} icon={<SaveOutlined aria-hidden />} onClick={save}>{state.documentPanel === 'outline' ? '保存大纲' : state.documentPanel === 'speech' ? '保存讲稿' : '保存'}</Button><Button disabled={!state.count} title="AI 编辑" icon={<RobotOutlined aria-hidden />} onClick={() => controller.call('openAIEditSidebar')}>AI 编辑</Button>
