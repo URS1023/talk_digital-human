@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict, List, Literal
+from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -157,52 +157,42 @@ async def web_dashboard(
         return templates.TemplateResponse("error.html", {"request": request, "error": str(exc)})
 
 
+LIBRARY_PAGES = {
+    "courseware": "常规课件", "images": "2K 图像课件", "imports": "导入课件", "lessons": "教材课件",
+    "textbooks": "我的教材", "videos": "我的视频", "favorites": "我的收藏", "all": "全部作品",
+}
+LEGACY_LIBRARY_TABS = {"vector": "courseware", "banana": "images", "pptx": "imports",
+                       **{slug: slug for slug in LIBRARY_PAGES}}
+
+
 @router.get("/projects", response_class=HTMLResponse)
 async def web_projects_list(
     request: Request,
-    page: int = 1,
-    status: str | None = None,
-    user: User = Depends(get_current_user_required),
-    search: str | None = None,
     favorite: bool = False,
-    sort: Literal["updated", "pinned"] = "pinned",
+    user: User = Depends(get_current_user_required),
 ):
-    """项目列表页。"""
-    try:
-        search = (search or "").strip()
-        projects_response = await ppt_service.project_manager.list_projects(
-            page=page,
-            page_size=10,
-            status=status,
-            user_id=user.id,
-            **({"search": search} if search else {}),
-            **({"favorite": True} if favorite else {}),
-            **({"sort": sort} if sort != "updated" else {}),
-        )
-        last_page = max(1, (projects_response.total + 9) // 10)
-        # The cross-type catalogue clamps its own pages after adding image, video and book favourites.
-        if favorite and page > last_page and request.query_params.get("tab") != "favorites":
-            # Removing the final favorite on a page must not leave an empty,
-            # out-of-range page; preserve every committed filter in the URL.
-            return RedirectResponse(
-                str(request.url.include_query_params(page=last_page)), status_code=303
-            )
-        return templates.TemplateResponse(
-            "pages/project/projects_list.html",
-            {
-                "request": request,
-                "projects": projects_response.projects,
-                "total": projects_response.total,
-                "page": projects_response.page,
-                "page_size": projects_response.page_size,
-                "status_filter": status,
-                "search_query": search,
-                "favorite_filter": favorite,
-                "sort_order": sort,
-            },
-        )
-    except Exception as exc:
-        return templates.TemplateResponse("error.html", {"request": request, "error": str(exc)})
+    """作品库只提供分组入口。旧收藏、分类和搜索链接保留查询条件。"""
+    params = request.query_params
+    if any(key in params for key in ("tab", "favorite", "page", "sort", "search", "status", "folder")):
+        target = LEGACY_LIBRARY_TABS.get(params.get("tab"), "favorites" if favorite else "all")
+        url = request.url.replace(path=f"/library/{target}").remove_query_params(["tab", "favorite"])
+        return RedirectResponse(url.path + ("?" + url.query if url.query else ""), status_code=303)
+    return templates.TemplateResponse("pages/project/projects_list.html", {"request": request})
+
+
+@router.get("/library/{collection}", response_class=HTMLResponse)
+async def web_library_collection(
+    request: Request,
+    collection: str,
+    user: User = Depends(get_current_user_required),
+):
+    """分页、权限和分类均由统一作品 API 处理，避免先加载无关的课件列表。"""
+    if collection not in LIBRARY_PAGES:
+        raise HTTPException(status_code=404, detail="没有这个作品分类")
+    return templates.TemplateResponse(
+        "pages/project/projects_list.html",
+        {"request": request, "collection": collection, "collection_title": LIBRARY_PAGES[collection]},
+    )
 
 
 @router.post("/projects/create", response_class=HTMLResponse)

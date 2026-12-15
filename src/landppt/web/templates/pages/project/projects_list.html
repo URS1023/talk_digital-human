@@ -1,17 +1,6 @@
 {% extends "antd_base.html" %}
-{% block title %}作品库 · 云智课件{% endblock %}
+{% block title %}{{ collection_title | default('作品库') }} · 云智课件{% endblock %}
 {% block page_data %}
-"page": "projects",
-"currentPage": {{ page }}, "pageSize": {{ page_size }}, "total": {{ total }}, "statusFilter": {{ status_filter | tojson }},
-"searchQuery": {{ (search_query | default('', true)) | tojson }},
-"favoriteFilter": {{ (favorite_filter | default(false)) | tojson }},
-"sortOrder": {{ (sort_order | default('pinned')) | tojson }},
-"projects": [{% for project in projects %}{
-    "project_id": {{ project.project_id | tojson }}, "title": {{ project.title | tojson }}, "topic": {{ project.topic | tojson }},
-    "scenario": {{ project.scenario | tojson }}, "status": {{ project.status | tojson }},
-    "cover_url": {{ (project.cover_url | default(none)) | tojson }},
-    "is_favorite": {{ (project.is_favorite | default(false)) | tojson }}, "is_pinned": {{ (project.is_pinned | default(false)) | tojson }},
-    "updated": {{ (project.updated_at | strftime('%m-%d %H:%M')) | tojson }},
-    "progress": {{ (project.todo_board.overall_progress if project.todo_board else none) | tojson }}
-}{% if not loop.last %},{% endif %}{% endfor %}]
+"page": {{ (("library-" ~ collection) if collection else "projects") | tojson }},
+"pageSize": 12
 {% endblock %}

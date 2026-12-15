@@ -363,41 +363,44 @@ def test_api_list_filters_use_authenticated_owner_and_keep_update_default(monkey
     assert client.get("/api/projects?sort=arbitrary").status_code == 422
 
 
-def test_web_favorite_query_preserves_scope_and_clamps_empty_last_page(monkeypatch):
+def test_legacy_library_links_keep_cross_type_filters_and_page(monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
     from fastapi import Response
-    from landppt.api.models import ProjectListResponse
     from landppt.auth.middleware import get_current_user_required
     from landppt.web.route_modules import project_lifecycle_routes as routes
 
-    manager = SimpleNamespace(
-        list_projects=AsyncMock(
-            return_value=ProjectListResponse(
-                projects=[], total=10, page=2, page_size=10
-            )
-        )
-    )
-    monkeypatch.setattr(routes, "ppt_service", SimpleNamespace(project_manager=manager))
     app = FastAPI()
     app.include_router(routes.router)
     app.dependency_overrides[get_current_user_required] = lambda: SimpleNamespace(id=17)
-    response = TestClient(app).get(
-        "/projects?favorite=true&search=Research&status=draft&sort=updated&page=2",
-        follow_redirects=False,
-    )
-    assert response.status_code == 303
-    assert response.headers["location"].endswith(
-        "favorite=true&search=Research&status=draft&sort=updated&page=1"
-    )
-    manager.list_projects.assert_awaited_once_with(
-        page=2,
-        page_size=10,
-        status="draft",
-        search="Research",
-        favorite=True,
-        user_id=17,
-    )
+    rendered = []
 
-    # Additional textbook/image/video favourites can fill an otherwise empty vector page.
-    monkeypatch.setattr(routes.templates, "TemplateResponse", lambda *_args: Response(status_code=200))
-    mixed = TestClient(app).get("/projects?favorite=true&tab=favorites&page=2", follow_redirects=False)
-    assert mixed.status_code == 200
+    def render(template, data):
+        rendered.append((template, data.get("collection")))
+        return Response(status_code=200)
+
+    monkeypatch.setattr(routes.templates, "TemplateResponse", render)
+    client = TestClient(app)
+    assert client.get("/projects").status_code == 200
+    assert rendered[-1] == ("pages/project/projects_list.html", None)
+    for query, page in [
+        ("favorite=true", "favorites"), ("tab=favorites&favorite=true", "favorites"),
+        ("tab=banana", "images"), ("tab=vector", "courseware"), ("tab=videos", "videos"),
+        ("tab=textbooks", "textbooks"), ("tab=all", "all"), ("tab=unknown", "all"), ("", "all"),
+    ]:
+        # Clamp only after applying cross-type filters in /api/workspace/assets.
+        response = client.get(
+            f"/projects?{query}&search=Research%20%26%20PPT&status=draft&sort=updated&page=2&folder=notes",
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        location = urlsplit(response.headers["location"])
+        assert location.path == f"/library/{page}" and not location.netloc
+        assert parse_qs(location.query) == {
+            "search": ["Research & PPT"], "status": ["draft"], "sort": ["updated"],
+            "page": ["2"], "folder": ["notes"],
+        }
+    for page in routes.LIBRARY_PAGES:
+        assert client.get(f"/library/{page}").status_code == 200
+        assert rendered[-1] == ("pages/project/projects_list.html", page)
+    assert client.get("/library/not-a-real-page").status_code == 404
