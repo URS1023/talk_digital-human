@@ -7,7 +7,7 @@ import time
 import uuid
 from typing import Any, Dict, Optional
 
-from sqlalchemy import Boolean, Float, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, LargeBinary, Boolean, Float, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database.models import Base
@@ -77,3 +77,31 @@ class CoursewareSharePolicy(Base):
             "pointer_shape": self.pointer_shape or "hand",
             "updated_at": self.updated_at,
         }
+
+
+class PublishedEdition(Base):
+    """Freeze each public channel independently. Its token can rotate without changing content."""
+
+    __tablename__ = "courseware_published_editions"
+
+    policy_id: Mapped[str] = mapped_column(
+        ForeignKey("courseware_share_policies.id", ondelete="CASCADE"), primary_key=True
+    )
+    channel: Mapped[str] = mapped_column(String(8), primary_key=True)
+    published_at: Mapped[float] = mapped_column(Float, default=time.time, nullable=False)
+    page_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    content: Mapped[Dict[str, Any]] = mapped_column(JSON, nullable=False, deferred=True)
+
+
+class PublishedMedia(Base):
+    """Selected assets only. Addressed by public page order, never by original file path."""
+
+    __tablename__ = "courseware_published_media"
+
+    policy_id: Mapped[str] = mapped_column(
+        ForeignKey("courseware_share_policies.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8), primary_key=True)
+    mime: Mapped[str] = mapped_column(String(32), nullable=False)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)

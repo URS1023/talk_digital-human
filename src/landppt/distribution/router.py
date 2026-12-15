@@ -15,13 +15,12 @@ from sqlalchemy.orm import selectinload
 
 from ..auth.middleware import get_current_user_required
 from ..banana_slides.models import BananaProject
-from ..banana_slides.service import resolve_project_file as resolve_banana_file
 from ..database.database import SessionLocal
-from ..database.models import Project, SpeechScript, User
+from ..database.models import Project, User
 from ..digital_human.models import DigitalHumanJob
-from ..digital_human.pointer import build_pointer_actions
 from ..web.route_modules.support import templates
-from .models import CoursewareSharePolicy, generate_share_token
+from .models import CoursewareSharePolicy, PublishedEdition, PublishedMedia, generate_share_token
+from . import editions
 from .share_pages import (
     render_public_ppt_share_html,
     render_public_video_share_html,
@@ -48,6 +47,8 @@ class PolicyUpdateBody(BaseModel):
     watermark_size: Optional[int] = Field(default=None, ge=14, le=42)
     share_ppt_enabled: Optional[bool] = None
     share_video_enabled: Optional[bool] = None
+    republish_ppt: bool = False
+    republish_video: bool = False
     rotate_ppt_token: bool = False
     rotate_video_token: bool = False
     pointer_enabled: Optional[bool] = None
@@ -152,7 +153,7 @@ def _verify_owner_target(db, user_id: int, target_kind: str, target_id: str) -> 
         )
         if not job:
             raise HTTPException(status_code=404, detail="找不到该数字人视频任务")
-        vpath = Path(job.output_path) if job.output_path else None
+        vpath = Path(job.output_path) if job.status == "completed" and job.output_path else None
         if vpath and not vpath.is_file():
             vpath = None
         return (job.title or "数字人讲解视频"), vpath
@@ -161,113 +162,25 @@ def _verify_owner_target(db, user_id: int, target_kind: str, target_id: str) -> 
 
 
 def _resolve_public_ppt_payload(db, policy: CoursewareSharePolicy) -> Dict[str, Any]:
-    """Assemble read-only slides + narration scripts + Smart Pointer trajectories for `/s/ppt/{token}`."""
-    kind = policy.target_kind
-    target_id = policy.target_id
-    owner_id = policy.user_id
-    title = "云智课件 · 只读互动演播"
-    slides: List[Dict[str, Any]] = []
-
-    # If a video policy points back to a LandPPT or Banana source project, share its slide deck
-    if kind == "video":
-        job = (
-            db.execute(
-                select(DigitalHumanJob).where(DigitalHumanJob.id == target_id, DigitalHumanJob.user_id == owner_id)
-            )
-            .scalars()
-            .first()
+    edition = db.get(PublishedEdition, (policy.id, "ppt")) if policy.id else None
+    if edition:
+        editions.verify_target(db, policy)
+        content = edition.content
+    elif policy.id and policy.share_ppt_enabled:
+        # Existing links from before edition storage are pinned on first access.
+        content = editions.publish(db, policy, "ppt").content
+        db.commit()
+    else:
+        content = editions.assemble(db, policy)
+    title = content["title"]
+    slides = []
+    for index, item in enumerate(content["slides"]):
+        slide = dict(item)
+        image = slide.pop("image", False)
+        slide["image_url"] = (
+            f"/api/public/share/ppt/{policy.share_ppt_token}/slide/{index}.png" if image else None
         )
-        if job:
-            title = job.title or title
-            if job.source_type in {"landppt", "banana"} and job.source_project_id:
-                kind = job.source_type
-                target_id = job.source_project_id
-            else:
-                for idx, pg in enumerate(job.get_pages()):
-                    script = str(pg.get("script") or "").strip()
-                    slides.append(
-                        {
-                            "index": idx,
-                            "title": pg.get("title") or f"第 {idx + 1} 页",
-                            "html": f"<html><body style='margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:64px;background:linear-gradient(135deg,#eef2ff,#f8fafc);font-family:PingFang SC,Microsoft YaHei,sans-serif;color:#0f172a;'><h1 style='margin:0 0 18px;font-size:44px;'>{pg.get('title') or f'第 {idx + 1} 页'}</h1><p style='font-size:22px;line-height:1.7;color:#334155;max-width:960px;text-align:center;'>{script}</p></body></html>",
-                            "image_url": None,
-                            "script": script,
-                            "actions": build_pointer_actions(script),
-                        }
-                    )
-
-    if kind == "landppt":
-        proj = (
-            db.execute(
-                select(Project)
-                .options(selectinload(Project.slides))
-                .where(Project.project_id == target_id, Project.user_id == owner_id)
-            )
-            .scalars()
-            .first()
-        )
-        if not proj:
-            raise HTTPException(status_code=404, detail="分享课件不存在")
-        title = proj.title or proj.topic or title
-        scripts = (
-            db.execute(
-                select(SpeechScript)
-                .where(SpeechScript.project_id == target_id)
-                .order_by(SpeechScript.created_at.desc())
-            )
-            .scalars()
-            .all()
-        )
-        script_map: Dict[int, str] = {}
-        for sc in scripts:
-            if sc.slide_index not in script_map and sc.script_content:
-                script_map[sc.slide_index] = sc.script_content.strip()
-
-        ordered = sorted(proj.slides or [], key=lambda s: s.slide_index)
-        for idx, sl in enumerate(ordered):
-            script = (
-                script_map.get(sl.slide_index)
-                or script_map.get(idx)
-                or script_map.get(idx + 1)
-                or ""
-            )
-            slides.append(
-                {
-                    "index": idx,
-                    "title": sl.title or f"第 {idx + 1} 页",
-                    "html": sl.html_content or "",
-                    "image_url": None,
-                    "script": script,
-                    "actions": build_pointer_actions(script or sl.title or ""),
-                }
-            )
-    elif kind == "banana":
-        proj = (
-            db.execute(
-                select(BananaProject)
-                .options(selectinload(BananaProject.pages))
-                .where(BananaProject.id == target_id, BananaProject.user_id == owner_id)
-            )
-            .scalars()
-            .first()
-        )
-        if not proj:
-            raise HTTPException(status_code=404, detail="分享 2K 课件不存在")
-        title = proj.title or title
-        for idx, pg in enumerate(proj.pages or []):
-            if not pg.current_image_path:
-                continue
-            script = (pg.description_text or "").strip() or "。".join(pg.get_outline_points())
-            slides.append(
-                {
-                    "index": idx,
-                    "title": pg.title or f"第 {idx + 1} 页",
-                    "html": None,
-                    "image_url": f"/api/public/share/ppt/{policy.share_ppt_token}/slide/{idx}.png",
-                    "script": script,
-                    "actions": build_pointer_actions(script or pg.title or ""),
-                }
-            )
+        slides.append(slide)
 
     style = _style_from_policy(policy)
     return {
@@ -292,9 +205,14 @@ def _resolve_public_ppt_payload(db, policy: CoursewareSharePolicy) -> Dict[str, 
 
 
 def _resolve_public_video_target(db, policy: CoursewareSharePolicy) -> Tuple[str, Path]:
+    pinned = editions.resolved_video(db, policy)
+    if pinned:
+        return pinned
     title, vpath = _verify_owner_target(db, policy.user_id, policy.target_kind, policy.target_id)
     if not vpath or not vpath.is_file():
         raise HTTPException(status_code=404, detail="该作品尚未生成可播放的数字人讲解视频")
+    editions.publish(db, policy, "video", video_path=vpath)
+    db.commit()
     return title, vpath
 
 
@@ -328,7 +246,12 @@ async def list_distribution_targets(
                 .scalars()
                 .all()
             )
-            policy_map = {(p.target_kind, p.target_id): p.to_dict() for p in policies}
+            published = {}
+            for edition in db.scalars(select(PublishedEdition).join(CoursewareSharePolicy).where(
+                CoursewareSharePolicy.user_id == user.id
+            )):
+                published.setdefault(edition.policy_id, []).append(edition)
+            policy_map = {(p.target_kind, p.target_id): editions.describe(p, published.get(p.id, [])) for p in policies}
 
             completed_jobs = (
                 db.execute(
@@ -454,7 +377,9 @@ async def get_distribution_policy(
             return {
                 "title": title,
                 "has_video": vpath is not None,
-                "policy": row.to_dict() if row else _default_policy_dict(target_kind, target_id),
+                "policy": editions.describe(row, db.scalars(select(PublishedEdition).where(
+                    PublishedEdition.policy_id == row.id
+                ))) if row else _default_policy_dict(target_kind, target_id),
             }
 
     data = await asyncio.to_thread(_load)
@@ -506,17 +431,24 @@ async def update_distribution_policy(
             if body.pointer_shape is not None:
                 row.pointer_shape = body.pointer_shape
 
-            if body.share_ppt_enabled is not None:
-                row.share_ppt_enabled = bool(body.share_ppt_enabled)
-            if body.rotate_ppt_token or (row.share_ppt_enabled and not row.share_ppt_token):
-                row.share_ppt_token = generate_share_token()
-
-            if body.share_video_enabled is not None:
-                if body.share_video_enabled and vpath is None:
-                    raise HTTPException(status_code=422, detail="该作品尚未生成数字人讲解视频，请先在数字人专区合成成片。")
-                row.share_video_enabled = bool(body.share_video_enabled)
-            if body.rotate_video_token or (row.share_video_enabled and not row.share_video_token):
-                row.share_video_token = generate_share_token()
+            for channel in ("ppt", "video"):
+                flag, token = f"share_{channel}_enabled", f"share_{channel}_token"
+                change = getattr(body, flag)
+                refresh = getattr(body, f"republish_{channel}")
+                rotate = getattr(body, f"rotate_{channel}_token")
+                active = bool(getattr(row, flag))
+                if change is False:
+                    setattr(row, flag, False)
+                    setattr(row, token, None)
+                    editions.revoke(db, row, channel)
+                    continue
+                if (rotate or refresh) and not (active or change):
+                    raise HTTPException(409, "分享已关闭，请先开启相应链接")
+                if (change and not active) or refresh:
+                    editions.publish(db, row, channel, video_path=vpath)
+                    setattr(row, flag, True)
+                if rotate or (getattr(row, flag) and not getattr(row, token)):
+                    setattr(row, token, generate_share_token())
 
             row.updated_at = time.time()
             db.commit()
@@ -524,7 +456,9 @@ async def update_distribution_policy(
             return {
                 "title": title,
                 "has_video": vpath is not None,
-                "policy": row.to_dict(),
+                "policy": editions.describe(row, db.scalars(select(PublishedEdition).where(
+                    PublishedEdition.policy_id == row.id
+                ))),
             }
 
     data = await asyncio.to_thread(_save)
@@ -575,7 +509,8 @@ async def public_ppt_share_page(token: str):
 
 
 @router.get("/api/public/share/ppt/{token}")
-async def public_ppt_share_json(token: str):
+async def public_ppt_share_json(token: str, response: Response):
+    response.headers.update(NO_STORE)
     def _load() -> Dict[str, Any]:
         with SessionLocal() as db:
             policy = (
@@ -635,35 +570,11 @@ async def public_ppt_share_slide_image(token: str, slide_index: int):
             if not policy:
                 raise HTTPException(status_code=404, detail="分享已关闭")
 
-            target_kind = policy.target_kind
-            target_id = policy.target_id
-            if target_kind == "video":
-                job = db.execute(select(DigitalHumanJob).where(DigitalHumanJob.id == target_id)).scalars().first()
-                if job and job.source_type == "banana" and job.source_project_id:
-                    target_kind = "banana"
-                    target_id = job.source_project_id
-
-            if target_kind != "banana":
-                raise HTTPException(status_code=404, detail="该课件不包含 PNG 图像页")
-
-            proj = (
-                db.execute(
-                    select(BananaProject)
-                    .options(selectinload(BananaProject.pages))
-                    .where(BananaProject.id == target_id, BananaProject.user_id == policy.user_id)
-                )
-                .scalars()
-                .first()
-            )
-            if not proj:
-                raise HTTPException(status_code=404, detail="课件不存在")
-            pages = list(proj.pages or [])
-            if slide_index < 0 or slide_index >= len(pages) or not pages[slide_index].current_image_path:
-                raise HTTPException(status_code=404, detail="页面图片不存在")
-            img_path = resolve_banana_file(policy.user_id, proj.id, pages[slide_index].current_image_path)
-            if not img_path.is_file():
-                raise HTTPException(status_code=404, detail="页面文件不存在")
-            return apply_watermark_to_image_bytes(img_path.read_bytes(), _style_from_policy(policy))
+            editions.verify_target(db, policy)
+            media = db.get(PublishedMedia, (policy.id, slide_index, "image"))
+            if not media:
+                raise HTTPException(404, "该发布版本没有此图片")
+            return apply_watermark_to_image_bytes(media.content, _style_from_policy(policy))
 
     raw = await asyncio.to_thread(_load)
     return Response(content=raw, media_type="image/png", headers=NO_STORE)

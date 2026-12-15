@@ -1,0 +1,132 @@
+"""A public edition must preserve the author's selection, even after edits."""
+
+from __future__ import annotations
+
+import io
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from landppt.auth.middleware import get_current_user_required
+from landppt.banana_slides.models import BananaPage, BananaProject
+from landppt.database.models import Base, Project, SlideData, SpeechScript, User
+from landppt.digital_human.models import DigitalHumanJob
+from landppt.distribution import router as routes
+from landppt.distribution.models import PublishedMedia
+
+
+@pytest.fixture
+def studio(tmp_path, monkeypatch):
+    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(routes, "SessionLocal", sessions)
+    monkeypatch.setenv("LANDPPT_BANANA_SLIDES_DIR", str(tmp_path / "images"))
+    with sessions.begin() as db:
+        db.add(User(id=1, username="test-user", password_hash="disabled"))
+        db.add(Project(project_id="deck", user_id=1, title="教材", scenario="general", topic="教材"))
+        db.add(BananaProject(id="visual", user_id=1, title="绘本"))
+        db.flush()
+        for index in range(3):
+            db.add(SlideData(project_id="deck", slide_index=index, slide_id=f"page-{index}",
+                             title=f"页 {index}", html_content=f"<h1>内容 {index}</h1>", content_type="body"))
+            db.add(SpeechScript(project_id="deck", slide_index=index, slide_title=f"页 {index}",
+                                script_content=f"原稿 {index}", generation_type="single", tone="professional",
+                                target_audience="general", language_complexity="medium", speaking_pace="normal"))
+            png = tmp_path / "images" / "1" / "visual" / f"{index}.png"
+            png.parent.mkdir(parents=True, exist_ok=True)
+            Image.new("RGB", (80, 60), (index * 70, 0, 0)).save(png)
+            db.add(BananaPage(id=f"page-{index}", order_index=index, project_id="visual",
+                              title=f"图 {index}", current_image_path=png.name))
+        for kind, pid in [("landppt", "deck"), ("banana", "visual")]:
+            output = tmp_path / pid / "final.mp4"
+            output.parent.mkdir()
+            output.write_bytes(b"test")
+            db.add(DigitalHumanJob(
+                id=f"job-{pid}", user_id=1, source_type=kind, source_project_id=pid, title="选页视频",
+                status="completed", avatar_id="fast2d:girl", voice_id="voice", tts_model_id="qwen3",
+                pages_json=json.dumps([{"slide_id": "page-1", "position": 1, "slide_index": 1,
+                                        "title": "第 2 页", "script": "成片改稿", "waypoints": [
+                                            {"x": .76, "y": .3, "at": 0}]}]),
+                finished_count=1, total_count=1, output_path=str(output),
+            ))
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[get_current_user_required] = lambda: SimpleNamespace(id=1)
+    with TestClient(app) as client:
+        yield client, sessions
+    engine.dispose()
+
+
+@pytest.mark.parametrize("source", ["deck", "visual"])
+def test_video_editions_never_republish_unselected_pages(studio, tmp_path, source):
+    client, sessions = studio
+    url = f"/api/distribution/policy/video/job-{source}"
+    response = client.put(url, json={"share_ppt_enabled": True, "watermark_enabled": False})
+    assert response.status_code == 200
+    policy = response.json()["policy"]
+    assert policy["ppt_page_count"] == 1 and policy["ppt_published_at"]
+    endpoint = "/api/public/share/ppt/" + policy["share_ppt_token"]
+    with sessions.begin() as db:
+        page = db.query(SlideData).filter_by(slide_id="page-1").one()
+        page.html_content = "<p>更新后不应发布</p>"
+        page.slide_index = 4
+        (tmp_path / "images" / "1" / "visual" / "1.png").write_bytes(b"changed")
+    data = client.get(endpoint)
+    assert data.headers["cache-control"] == "private, no-store"
+    slides = data.json()["slides"]
+    assert len(slides) == 1 and slides[0]["script"] == "成片改稿"
+    assert slides[0]["actions"][0]["x"] == .76
+    assert client.get(endpoint + "/slide/1.png").status_code == 404
+    if source == "deck":
+        assert slides[0]["html"] == "<h1>内容 1</h1>"
+    else:
+        png = client.get(slides[0]["image_url"])
+        assert Image.open(io.BytesIO(png.content)).getpixel((1, 1)) == (70, 0, 0)
+    rotated = client.put(url, json={"rotate_ppt_token": True}).json()["policy"]
+    assert client.get(endpoint).status_code == 404
+    assert rotated["ppt_published_at"] == policy["ppt_published_at"]
+    assert client.put(url, json={"share_ppt_enabled": False}).status_code == 200
+    assert client.get(rotated["share_ppt_url"]).status_code == 404
+    with sessions() as db:
+        assert db.query(PublishedMedia).count() == 0
+
+
+def test_stale_id_cannot_switch_to_another_page_by_position(studio):
+    client, sessions = studio
+    with sessions.begin() as db:
+        db.query(SlideData).filter_by(slide_id="page-1").update({"slide_id": "replaced"})
+    result = client.put("/api/distribution/policy/video/job-deck", json={"share_ppt_enabled": True})
+    assert result.status_code == 409
+    assert not client.get("/api/distribution/policy/video/job-deck").json()["policy"]["share_ppt_enabled"]
+
+
+def test_edits_and_new_videos_do_not_silently_change_a_live_link(studio, tmp_path):
+    client, sessions = studio
+    endpoint = "/api/distribution/policy/landppt/deck"
+    policy = client.put(endpoint, json={
+        "share_ppt_enabled": True, "share_video_enabled": True, "watermark_enabled": False,
+    }).json()["policy"]
+    url = "/api/public/share/ppt/" + policy["share_ppt_token"]
+    with sessions.begin() as db:
+        db.query(SlideData).filter_by(slide_id="page-0").update({"html_content": "修改后"})
+        other = tmp_path / "new.mp4"
+        other.write_bytes(b"new")
+        db.add(DigitalHumanJob(
+            id="newer", user_id=1, source_type="landppt", source_project_id="deck", title="新版",
+            status="completed", avatar_id="fast2d:girl", voice_id="voice", tts_model_id="qwen3",
+            output_path=str(other),
+        ))
+    assert client.get(url).json()["slides"][0]["html"] == "<h1>内容 0</h1>"
+    stream = "/api/public/share/video/" + policy["share_video_token"] + "/stream"
+    assert client.get(stream).content == b"test"
+    assert client.put(endpoint, json={"republish_ppt": True, "republish_video": True}).status_code == 200
+    assert client.get(url).json()["slides"][0]["html"] == "修改后"
+    assert client.get(stream).content == b"new"
