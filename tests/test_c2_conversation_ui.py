@@ -434,3 +434,147 @@ def test_unreadable_or_oversized_images_do_not_block_the_next_upload(ui_page):
     expect(page.locator("#aiUploadedImages img")).to_have_count(1)
     assert len(uploads) == 1 and svg in uploads[0]
     assert not state["errors"]
+
+
+def test_gallery_picker_reopen_search_and_late_response_keep_one_selection(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    queries, pending, sent = [], [], []
+    first = {"image_id": "poster", "title": "海报 <2026> & 原稿", "filename": "poster.webp"}
+    second = {"image_id": "illustration", "title": "示意图", "filename": "chart.png"}
+
+    def gallery(route):
+        params = parse_qs(urlsplit(route.request.url).query)
+        search = params.get("search", [""])[0]
+        queries.append((search, int(params["per_page"][0])))
+        if search == "旧":
+            pending.append(route)
+            return
+        if search == "问题":
+            route.fulfill(status=503, json={"detail": "服务忙"})
+            return
+        rows = [second] if search == "新" else [] if search == "无" else [first, second]
+        route.fulfill(json={"success": True, "images": rows, "pagination": {
+            "current_page": 1, "total_pages": 1, "total_count": len(rows),
+        }})
+
+    def complete(route):
+        sent.append(route.request.post_data_json)
+        result = {"type": "run_finished", "status": "completed", "summary": "已完成素材审查"}
+        route.fulfill(content_type="text/event-stream", body="data: " + json.dumps(result) + "\n\n")
+
+    page.route("**/api/image/gallery/list?*", gallery)
+    page.route("**/api/image/thumbnail/*", lambda r: r.fulfill(body=b"", status=404))
+    page.route("**/api/image/view/*", lambda r: r.fulfill(body=b"", status=404))
+    page.route("**/slide-edit-agent/stream", complete)
+    for attempt in range(3):
+        page.evaluate("showImageLibrary()")
+        overlay = page.locator(".editor-ant-dialog:visible")
+        expect(overlay.locator("#imageLibraryGrid .image-library-item")).to_have_count(2)
+        if attempt < 2:
+            page.keyboard.press("Escape")
+            expect(overlay).to_have_count(0)
+
+    assert queries == [("", 24)] * 3
+    pick = overlay.get_by_role("button", name=first["title"], exact=True)
+    expect(pick).to_be_visible()
+    pick.focus()
+    page.keyboard.press("Space")
+    expect(pick).to_have_attribute("aria-pressed", "true")
+    search = overlay.get_by_role("textbox", name="搜索图片...")
+    with page.expect_request("**/api/image/gallery/list?*"):
+        search.fill("旧")
+    with page.expect_response("**/api/image/gallery/list?*"):
+        search.fill("新")
+    expect(overlay.locator(".image-library-item")).to_have_count(1)
+    assert len(pending) == 1 and queries[3:] == [("旧", 24), ("新", 24)]
+    pending[0].fulfill(json={"success": True, "images": [first]})
+    expect(overlay.get_by_role("button", name="示意图", exact=True)).to_be_visible()
+    search.fill("无")
+    expect(overlay.get_by_text("没有匹配的图片", exact=True)).to_be_visible()
+    expect(overlay.locator(".image-library-item:visible")).to_have_count(0)
+    search.fill("问题")
+    expect(overlay.get_by_text("图床暂时不可用，请重试", exact=True)).to_be_visible()
+    search.fill("")
+    expect(pick).to_have_attribute("aria-pressed", "true")
+    expect(overlay.locator("#imageLibraryEmpty")).to_be_hidden()
+    overlay.get_by_role("button", name="确认选择 (1)", exact=True).click()
+    expect(overlay).to_have_count(0)
+    expect(page.locator("#aiUploadedImages img")).to_have_attribute("alt", first["title"])
+    field = page.get_by_role("textbox", name="AI 编辑指令")
+    field.fill("检查这张海报")
+    with page.expect_response("**/slide-edit-agent/stream"):
+        field.press("Enter")
+    assert sent[0]["images"][0]["url"] == "/api/image/view/poster"
+    assert sent[0]["images"][0]["name"] == first["title"]
+    assert not state["errors"]
+
+
+def test_gallery_picker_limits_references_and_converts_owned_vector(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    rows = [dict(image_id=f"ref-{i}", title=f"插画 {i}", filename=f"sample-{i}.svg" if not i else f"sample-{i}.webp")
+            for i in range(11)]
+    page.route("**/api/image/gallery/list?*", lambda r: r.fulfill(json={"success": True, "images": rows}))
+    requests = []
+
+    def read(route):
+        requests.append(route.request.url)
+        route.fulfill(content_type="image/svg+xml",
+                      body='<svg xmlns="http://www.w3.org/2000/svg" width="5" height="4"><circle r="3"/></svg>')
+
+    page.route("**/api/image/download/*", read)
+    page.evaluate("showImageLibrary()")
+    overlay = page.locator(".editor-ant-dialog:visible")
+    for row in rows:
+        overlay.get_by_role("button", name=row["title"], exact=True).click()
+    expect(overlay.get_by_role("button", name="插画 10", exact=True)).to_have_attribute("aria-pressed", "false")
+    overlay.get_by_role("button", name="确认选择 (10)", exact=True).click()
+    expect(page.locator("#aiUploadedImages img")).to_have_count(10)
+    prepared = page.evaluate("getAllUploadedImages()")
+    assert prepared[0]["url"].startswith("data:image/png;base64,")
+    assert prepared[-1]["url"] == "/api/image/view/ref-9"
+    assert len(requests) == 1 and requests[0].endswith("/api/image/download/ref-0")
+    assert not state["errors"]
+
+
+def test_gallery_picker_keeps_checks_across_pages_and_retries_on_a_small_phone(ui_page):
+    page, load = ui_page
+    page.set_viewport_size({"width": 320, "height": 568})
+    state = setup(page, load)
+    history_routes(page)
+    reads = []
+
+    def serve(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        number = int(query["page"][0])
+        reads.append(number)
+        if reads == [1, 2]:
+            return route.fulfill(status=503, json={"detail": "稍后再试"})
+        rows = [dict(image_id=str(n), title=f"第 {n} 张课件插图", filename=f"figure-{n}.webp")
+                for n in (range(1, 25) if number == 1 else [25])]
+        route.fulfill(json={"success": True, "images": rows,
+                            "pagination": {"current_page": number, "total_pages": 2, "total_count": 25}})
+
+    page.route("**/api/image/gallery/list?*", serve)
+    page.evaluate("showImageLibrary()")
+    dialog = page.locator(".editor-ant-dialog:visible")
+    first = dialog.get_by_role("button", name="第 1 张课件插图", exact=True)
+    first.click()
+    dialog.get_by_role("button", name="下一页", exact=True).click()
+    expect(dialog.get_by_text("图床暂时不可用，请重试", exact=True)).to_be_visible()
+    dialog.get_by_role("button", name="重试", exact=True).click()
+    last = dialog.get_by_role("button", name="第 25 张课件插图", exact=True)
+    last.click()
+    expect(dialog.get_by_role("button", name="下一页", exact=True)).to_be_disabled()
+    dialog.get_by_role("button", name="上一页", exact=True).click()
+    expect(first).to_have_attribute("aria-pressed", "true")
+    expect(dialog.get_by_role("button", name="上一页", exact=True)).to_be_disabled()
+    assert reads == [1, 2, 2, 1]
+    assert dialog.locator(".image-library-content").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+    dialog.get_by_role("button", name="确认选择 (2)", exact=True).click()
+    expect(page.locator("#aiUploadedImages img")).to_have_count(2)
+    assert page.evaluate("getAllUploadedImages().map(i => i.url)") == ["/api/image/view/1", "/api/image/view/25"]
+    assert not state["errors"]

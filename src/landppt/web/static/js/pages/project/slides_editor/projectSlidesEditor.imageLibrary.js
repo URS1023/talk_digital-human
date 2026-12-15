@@ -21,8 +21,13 @@
             showImageLibrary();
         }
 
+        const editorLibraryPageSize = 24;
+        let editorLibraryRequest;
+        let editorLibraryOwner;
+
         // 图床选择器相关函数
         function showImageLibrary() {
+            editorLibraryOwner = visibleChat?.composer;
             const overlay = document.getElementById('imageLibraryOverlay');
             const loading = document.getElementById('imageLibraryLoading');
             const grid = document.getElementById('imageLibraryGrid');
@@ -46,6 +51,9 @@
         }
 
         function closeImageLibrary() {
+            editorLibraryRequest?.abort();
+            editorLibraryRequest = null;
+            editorLibraryOwner = null;
             const overlay = document.getElementById('imageLibraryOverlay');
             overlay.style.display = 'none';
             selectedLibraryImages = [];
@@ -61,7 +69,6 @@
                 clearBtn.style.display = 'none';
             }
             currentSearchTerm = '';
-            filteredLibraryImages = [];
 
             // 重置分页状态
             currentPage = 1;
@@ -71,214 +78,157 @@
         }
 
         async function loadLibraryImages(searchTerm = '', page = 1) {
+            editorLibraryRequest?.abort();
+            const controller = editorLibraryRequest = new AbortController();
+            const params = new URLSearchParams({
+                page, per_page: editorLibraryPageSize, category: '', search: searchTerm, sort: 'created_desc',
+            });
+            const loading = document.getElementById('imageLibraryLoading');
+            const grid = document.getElementById('imageLibraryGrid');
+            const empty = document.getElementById('imageLibraryEmpty');
+            loading.style.display = 'block';
+            loading.textContent = '正在加载图片…';
+            grid.style.display = empty.style.display = 'none';
+            hidePaginationUI();
             try {
-                // 使用与pages/image/image_gallery.html相同的API端点
-                const params = new URLSearchParams({
-                    page: page,
-                    per_page: perPage,
-                    category: '', // 不限制分类
-                    search: searchTerm,
-                    sort: 'created_desc'
-                });
-
-                const response = await fetch(`/api/image/gallery/list?${params}`);
+                const response = await fetch('/api/image/gallery/list?' + params, { signal: controller.signal });
                 const result = await response.json();
-
-                const loading = document.getElementById('imageLibraryLoading');
-                const grid = document.getElementById('imageLibraryGrid');
-                const empty = document.getElementById('imageLibraryEmpty');
-
-                loading.style.display = 'none';
-
-                if (result.success && result.images && result.images.length > 0) {
-                    libraryImages = result.images;
-                    filteredLibraryImages = libraryImages;
-
-                    // 更新分页信息
-                    if (result.pagination) {
-                        currentPage = result.pagination.current_page;
-                        totalPages = result.pagination.total_pages;
-                        totalCount = result.pagination.total_count;
-                        updatePaginationUI();
-                    }
-
-                    renderLibraryImages();
+                if (controller.signal.aborted) return;
+                if (!response.ok || !result.success || !Array.isArray(result.images)) throw new Error();
+                const libraryImages = result.images.filter(image => image.image_id || image.id)
+                    .map(image => ({ ...image, image_id: image.image_id || image.id }));
+                currentPage = result.pagination?.current_page || page;
+                totalPages = result.pagination?.total_pages || 1;
+                totalCount = result.pagination?.total_count ?? libraryImages.length;
+                if (totalPages > 1) updatePaginationUI();
+                if (libraryImages.length) {
+                    renderLibraryImages(libraryImages);
                     grid.style.display = 'grid';
                 } else {
+                    empty.textContent = searchTerm ? '没有匹配的图片' : '图床里还没有图片，请先从本地上传';
                     empty.style.display = 'block';
-                    hidePaginationUI();
                 }
             } catch (error) {
-                const loading = document.getElementById('imageLibraryLoading');
-                const empty = document.getElementById('imageLibraryEmpty');
-
-                loading.style.display = 'none';
+                if (controller.signal.aborted) return;
+                empty.replaceChildren();
+                const text = document.createElement('p');
+                text.textContent = '图床暂时不可用，请重试';
+                const retry = document.createElement('button');
+                retry.type = 'button';
+                retry.textContent = '重试';
+                retry.addEventListener('click', () => loadLibraryImages(searchTerm, page));
+                empty.append(text, retry);
                 empty.style.display = 'block';
-                empty.innerHTML = `
-                    <i class="fas fa-exclamation-triangle"></i>
-                `;
-                showNotification('加载图床图片失败', 'error');
+            } finally {
+                if (!controller.signal.aborted) loading.style.display = 'none';
             }
         }
 
-        function renderLibraryImages() {
+        function renderLibraryImages(images) {
             const grid = document.getElementById('imageLibraryGrid');
-            grid.innerHTML = '';
-
-            filteredLibraryImages.forEach(image => {
-                const item = document.createElement('div');
+            grid.replaceChildren();
+            images.forEach(image => {
+                const name = image.title || image.filename || '未命名图片';
+                const item = document.createElement('button');
+                item.type = 'button';
                 item.className = 'image-library-item';
                 item.dataset.imageId = image.image_id;
+                item.setAttribute('aria-label', name);
+                const selected = selectedLibraryImages.some(row => row.image_id === image.image_id);
+                item.classList.toggle('selected', selected);
+                item.setAttribute('aria-pressed', String(selected));
 
-                // 构建图片URL
-                const imageUrl = `/api/image/view/${image.image_id}`;
-
-                // 格式化文件大小 - 检查多个可能的位置
-                let fileSize = '未知大小';
-                if (image.file_size && image.file_size > 0) {
-                    // 直接从根级别获取file_size
-                    fileSize = formatFileSize(image.file_size);
-                } else if (image.metadata) {
-                    // 从metadata中获取
-                    if (image.metadata.file_size && image.metadata.file_size > 0) {
-                        fileSize = formatFileSize(image.metadata.file_size);
-                    } else if (image.metadata.size && image.metadata.size > 0) {
-                        fileSize = formatFileSize(image.metadata.size);
-                    }
-                }
-
-                item.innerHTML = `
-                    <img src="${imageUrl}" alt="${image.title || '未命名图片'}" loading="lazy" onerror="this.src='data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTUwIiBoZWlnaHQ9IjE1MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZjBmMGYwIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCwgc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMiIgZmlsbD0iIzk5OSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPuWbvueJh+WKoOi9veWksei0pTwvdGV4dD48L3N2Zz4='">
-                    <div class="image-info">
-                        <div>${image.title || '未命名图片'}</div>
-                        <div>${fileSize}</div>
-                    </div>
-                    <div class="selection-indicator">
-                        <i class="fas fa-check"></i>
-                    </div>
-                `;
-
+                const preview = new Image();
+                preview.alt = '';
+                preview.loading = 'lazy';
+                preview.onerror = () => {
+                    preview.onerror = null;
+                    preview.src = '/static/images/placeholder.svg';
+                };
+                preview.src = '/api/image/thumbnail/' + encodeURIComponent(image.image_id);
+                const info = document.createElement('span');
+                info.className = 'image-info';
+                info.textContent = name;
+                info.title = name;
+                const check = document.createElement('span');
+                check.className = 'selection-indicator';
+                check.setAttribute('aria-hidden', 'true');
+                check.textContent = '✓';
+                const size = image.file_size || image.metadata?.file_size || image.metadata?.size;
+                if (size) item.title = name + ' · ' + formatFileSize(size);
+                item.append(preview, info, check);
                 item.addEventListener('click', () => toggleImageSelection(image, item));
                 grid.appendChild(item);
             });
         }
 
         function toggleImageSelection(image, element) {
-            const imageId = image.image_id;
-            const index = selectedLibraryImages.findIndex(img => img.image_id === imageId);
-
+            const index = selectedLibraryImages.findIndex(row => row.image_id === image.image_id);
             if (index === -1) {
-                // 添加到选择列表
+                const current = editorLibraryOwner?.images || [];
+                if (current.some(row => row.id === image.image_id)) {
+                    return showNotification('该图片已在当前对话中', 'info');
+                }
+                if (current.length + selectedLibraryImages.length >= 10) {
+                    return showNotification('一次最多附带 10 张参考图', 'warning');
+                }
                 selectedLibraryImages.push(image);
-                element.classList.add('selected');
             } else {
-                // 从选择列表移除
                 selectedLibraryImages.splice(index, 1);
-                element.classList.remove('selected');
             }
-
+            element.classList.toggle('selected', index === -1);
+            element.setAttribute('aria-pressed', String(index === -1));
             updateSelectionCount();
         }
 
         function updateSelectionCount() {
-            const countSpan = document.getElementById('selectedCount');
-            const confirmBtn = document.getElementById('confirmSelectionBtn');
-
-            countSpan.textContent = selectedLibraryImages.length;
-            confirmBtn.disabled = selectedLibraryImages.length === 0;
+            document.getElementById('selectedCount').textContent = selectedLibraryImages.length;
+            document.getElementById('confirmSelectionBtn').disabled = selectedLibraryImages.length === 0;
         }
 
         async function confirmImageSelection() {
-            if (selectedLibraryImages.length === 0) return;
-            const target = uploadedImages;
-
-            let addedCount = 0;
-
-            // 显示处理进度
-            showNotification('正在处理选择的图片...', 'info');
-
-            // 逐个处理选择的图片，获取完整信息
-            for (const image of selectedLibraryImages) {
-                try {
-                    // 获取图片的完整信息和绝对URL
-                    const imageInfo = await getImageCompleteInfo(image.image_id);
-
-                    const imageData = {
-                        id: image.image_id,
-                        name: imageInfo.name || image.title || '未命名图片',
-                        size: imageInfo.size || 0,
-                        url: imageInfo.absoluteUrl,
-                        file: null // 从图床选择的图片没有file对象
-                    };
-
-                    // 检查是否已经存在
-                    const exists = target.find(img => img.id === imageData.id);
-                    if (!exists) {
-                        target.push(imageData);
-                        addedCount++;
-                    }
-                } catch (error) {
-                    // 如果获取详细信息失败，使用基本信息
-                    const imageData = {
-                        id: image.image_id,
-                        name: image.title || '未命名图片',
-                        size: image.file_size || (image.metadata && image.metadata.file_size) || 0,
-                        url: `${window.location.origin}/api/image/view/${image.image_id}`,
-                        file: null
-                    };
-
-                    const exists = target.find(img => img.id === imageData.id);
-                    if (!exists) {
-                        target.push(imageData);
-                        addedCount++;
-                    }
-                }
-            }
-
-            if (target === uploadedImages) renderUploadedImages();
+            const composer = editorLibraryOwner;
+            if (!composer || composer.uploading || !selectedLibraryImages.length) return;
+            const selection = [...selectedLibraryImages];
             closeImageLibrary();
-
-            if (addedCount > 0) {
-                showNotification(`已添加 ${addedCount} 张图片`, 'success');
-            } else {
-                showNotification('所选图片已存在，未添加新图片', 'info');
-            }
-        }
-
-        // 获取图片的完整信息，包括绝对URL
-        async function getImageCompleteInfo(imageId) {
+            composer.uploading = true;
+            if (visibleChat?.composer === composer) showUploadProgress(true);
+            let added = 0;
             try {
-                const response = await fetch(`/api/image/${imageId}/info`);
-                const result = await response.json();
-
-                if (result.success && result.image_info) {
-                    return {
-                        name: result.image_info.title || result.image_info.filename,
-                        size: result.image_info.file_size || 0,
-                        absoluteUrl: result.image_info.absolute_url
-                    };
-                } else {
-                    throw new Error('获取图片信息失败');
-                }
-            } catch (error) {
-                // 如果专用接口失败，尝试使用详情接口
-                try {
-                    const detailResponse = await fetch(`/api/image/detail/${imageId}`);
-                    const detailResult = await detailResponse.json();
-
-                    if (detailResult.success && detailResult.image) {
-                        const image = detailResult.image;
-                        return {
-                            name: image.title || image.filename,
-                            size: (image.metadata && image.metadata.file_size) ? image.metadata.file_size : 0,
-                            absoluteUrl: `${window.location.origin}/api/image/view/${imageId}`
-                        };
+                for (const image of selection) {
+                    const id = image.image_id;
+                    if (composer.images.length >= 10 || composer.images.some(row => row.id === id)) continue;
+                    const name = image.title || image.filename || '未命名图片';
+                    const safeId = encodeURIComponent(id);
+                    const reference = { id, name, size: image.file_size || image.metadata?.file_size || 0,
+                        url: '/api/image/view/' + safeId };
+                    // Only formats unsupported by the vision provider need a
+                    // client-side raster copy. Other originals are resolved by owner on send.
+                    if (/\.(svg|bmp)$/i.test(image.filename || name)) {
+                        try {
+                            const response = await fetch('/api/image/download/' + safeId);
+                            if (!response.ok) throw new Error();
+                            const blob = await response.blob();
+                            if (blob.size > 10 * 1024 * 1024) throw new Error();
+                            const type = /\.svg$/i.test(image.filename || name) ? 'image/svg+xml' : 'image/bmp';
+                            reference.dataUrl = await editorReferenceData(blob.slice(0, blob.size, type));
+                        } catch (error) {
+                            if (visibleChat?.composer === composer) {
+                                showNotification('无法读取图片“' + name + '”，请检查原图或改用 PNG', 'error');
+                            }
+                            continue;
+                        }
                     }
-                } catch (detailError) {
-                    // 获取图片详情也失败
+                    composer.images.push(reference);
+                    added++;
                 }
-
-                throw error;
+            } finally {
+                composer.uploading = false;
+                if (visibleChat?.composer === composer) {
+                    showUploadProgress(false);
+                    renderUploadedImages();
+                    if (added) showNotification('已添加 ' + added + ' 张图片', 'success');
+                }
             }
         }
 
@@ -326,36 +276,19 @@
             const searchInput = document.getElementById('imageLibrarySearchInput');
             const clearBtn = document.getElementById('imageLibrarySearchClear');
 
-            if (!searchInput) return;
-
-            // 搜索输入事件
-            searchInput.addEventListener('input', function (e) {
-                const searchTerm = e.target.value.trim();
-                currentSearchTerm = searchTerm;
-
-                if (searchTerm) {
-                    clearBtn.style.display = 'block';
-                    // 搜索时重置到第一页
-                    loadLibraryImages(searchTerm, 1);
-                } else {
-                    clearBtn.style.display = 'none';
-                    // 清空搜索时重置到第一页
-                    loadLibraryImages('', 1);
-                }
+            if (!searchInput || searchInput.dataset.searchBound) return;
+            searchInput.dataset.searchBound = '1';
+            searchInput.addEventListener('input', () => {
+                const search = searchInput.value.trim();
+                if (currentSearchTerm === search) return;
+                currentSearchTerm = search;
+                clearBtn.style.display = search ? 'block' : 'none';
+                loadLibraryImages(search, 1);
             });
-
-            // 回车键搜索
-            searchInput.addEventListener('keydown', function (e) {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    const searchTerm = e.target.value.trim();
-                    currentSearchTerm = searchTerm;
-                    loadLibraryImages(searchTerm, 1);
-                }
+            searchInput.addEventListener('keydown', event => {
+                if (event.key === 'Enter') event.preventDefault();
             });
         }
-
-
 
         function clearImageLibrarySearch() {
             const searchInput = document.getElementById('imageLibrarySearchInput');

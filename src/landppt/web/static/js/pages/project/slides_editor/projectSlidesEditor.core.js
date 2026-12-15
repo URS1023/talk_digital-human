@@ -243,17 +243,14 @@ window.uploadedImages = uploadedImages;
 let isImageUploadExpanded = false;
 let currentPreviewImage = null; // 当前预览的图片信息
 let selectedLibraryImages = []; // 从图床选择的图片
-let libraryImages = []; // 图床中的所有图片
 
 // 视觉模式相关变量
 const visionModeEnabled = true;
 document.getElementById('aiVisionToggleBtn')?.remove();
-let filteredLibraryImages = []; // 搜索过滤后的图片
 let currentSearchTerm = ''; // 当前搜索关键词
 let currentPage = 1; // 当前页码
 let totalPages = 1; // 总页数
 let totalCount = 0; // 总图片数
-let perPage = 1000; // 每页显示数量（设置为大值以获取所有图片）
 
 // CodeMirror编辑器相关变量
 let codeMirrorEditor = null;
