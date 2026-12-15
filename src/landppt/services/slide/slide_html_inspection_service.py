@@ -39,8 +39,134 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from .slide_html_validation_service import SlideHtmlValidationService
 
+_COMPONENT = re.compile(r"(?:^|[-_\s])(?:card|item|feature|panel|tile|step|point|box|column|block)(?:$|[-_\s\d])", re.I)
+_HEADING = re.compile(r"(?:^|[-_\s])(?:title|heading|headline|label)(?:$|[-_\s])", re.I)
+_INVISIBLE = re.compile(r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?![.\d]))", re.I)
+
+
+class _DuplicateDetector:
+    """Find similar visible text across independent components on a single slide."""
+
+    def _classes(self, tag):
+        return " ".join(tag.get("class") or [])
+
+    def _component(self, tag):
+        return (tag.name in ("article", "li", "section") or tag.get("role") == "listitem"
+                or tag.has_attr("data-component") or bool(_COMPONENT.search(self._classes(tag))))
+
+    def _heading(self, tag):
+        return tag.name in ("h1", "h2", "h3", "h4", "h5", "h6", "dt") or bool(_HEADING.search(self._classes(tag)))
+
+    def _dom_path(self, node):
+        path = []
+        while node and node.name not in ("[document]", "html", "body") and len(path) < 6:
+            position = 1 + sum(1 for _ in node.find_previous_siblings(node.name))
+            item = f"{node.name}:nth-of-type({position})"
+            if node.get("id") and re.fullmatch(r"[^\W\d][\w-]*", str(node["id"])):
+                path.append("#" + str(node["id"])[:80])
+                break
+            names = [name for name in node.get("class", []) if re.fullmatch(r"[^\W\d][\w-]*", name)]
+            if names:
+                item = node.name + "." + names[0][:48] + item[len(node.name):]
+            path.append(item)
+            node = node.parent
+        return " > ".join(reversed(path))
+
+    def _text_similarity(self, left, right):
+        from difflib import SequenceMatcher
+
+        if left == right:
+            return 1.0
+        if 2 * min(len(left), len(right)) < .85 * (len(left) + len(right)):
+            return 0.0
+        # Character pairs work for both Chinese and languages with word boundaries.
+        for value in (left, right):
+            if value not in self._pairs:
+                self._pairs[value] = {value[i:i+2] for i in range(len(value)-1)}
+        a, b = self._pairs[left], self._pairs[right]
+        jaccard = len(a & b) / len(a | b)
+        if jaccard >= .85 or jaccard < .4 or max(len(left), len(right)) > 400:
+            return jaccard
+        # A one-character change in a short Chinese heading affects two adjacent pairs.
+        matcher = SequenceMatcher(None, left, right, autojunk=False)
+        return matcher.ratio() if matcher.quick_ratio() >= .85 else jaccard
+
+    def inspect(self, soup):
+        import unicodedata
+
+        def excluded(tag):
+            return (tag.name in {"script", "style", "noscript", "template", "footer", "nav", "head", "defs"}
+                    or tag.has_attr("hidden") or str(tag.get("aria-hidden", "")).lower() == "true"
+                    or _INVISIBLE.search(tag.get("style") or ""))
+
+        self._pairs = {}
+        candidates = []
+        roots = set()
+        # Inspect rendered text only. Avoid matching a parent against its own child,
+        # or reporting the same repeated pair once per nested formatting element.
+        for tag in soup.find_all(True):
+            if len(candidates) >= 180:
+                break
+            is_component = self._component(tag)
+            heading = self._heading(tag)
+            if not (heading or is_component or tag.name in ("p", "dd", "text", "blockquote") or
+                    (tag.name == "div" and not tag.find(["div", "p", "article", "section", "ul", "ol"]))):
+                continue
+            if any(excluded(node) for node in (tag, *tag.parents)):
+                continue
+            parent = next((node for node in tag.parents if self._component(node)
+                           and (node.name != "section" or _COMPONENT.search(self._classes(node)))), None)
+            root = tag if is_component else (parent or tag)
+            parts = []
+            for string in tag.find_all(string=True):
+                if type(string).__name__ != "NavigableString":
+                    continue
+                ancestors = []
+                for ancestor in string.parents:
+                    if ancestor is tag:
+                        break
+                    ancestors.append(ancestor)
+                if any(excluded(node) or (is_component and (self._heading(node) or self._component(node))) for node in ancestors):
+                    continue
+                parts.append(str(string))
+            visible = " ".join(" ".join(parts).split())
+            normalized = "".join(c for c in unicodedata.normalize("NFKC", visible).casefold() if c.isalnum())
+            if len(normalized) < 12 or len(normalized) > 4096:
+                continue
+            field = "title" if heading else "body"
+            token = (id(root), field, normalized)
+            if token in roots:
+                continue
+            roots.add(token)
+            candidates.append((root, tag, field, normalized, visible[:96]))
+
+        issues, pairs = [], set()
+        for i, (root, node, field, text, preview) in enumerate(candidates):
+            for other_root, other, other_field, other_text, other_preview in candidates[:i]:
+                pair = (id(other_root), id(root))
+                if field != other_field or root is other_root or pair in pairs:
+                    continue
+                if any(parent is node for parent in other.parents) or any(parent is other for parent in node.parents):
+                    continue
+                similarity = self._text_similarity(text, other_text)
+                if similarity < .85:
+                    continue
+                paths = [self._dom_path(other), self._dom_path(node)]
+                pairs.add(pair)
+                issues.append({
+                    "code": "duplicate_component_content", "severity": "medium", "field": field,
+                    "similarity": round(similarity, 4),
+                    "dom": [{"selector": paths[0], "text": other_preview}, {"selector": paths[1], "text": preview}],
+                    "summary": f"{'标题' if field == 'title' else '正文'}「{preview}」与另一组件高度重复（{similarity:.0%}）",
+                })
+                if len(issues) >= 20:
+                    return issues
+                break
+        return issues
+
+
 class SlideHtmlInspectionService:
-    """Extracted logic from SlideHtmlValidationService."""
+    """Inspect document structure and flag repairable content without altering HTML."""
 
     def __init__(self, service: 'SlideHtmlValidationService'):
         self._service = service
@@ -99,7 +225,8 @@ class SlideHtmlInspectionService:
                     """
         from bs4 import BeautifulSoup, MarkupResemblesLocatorWarning
         import warnings
-        validation_result = {'is_complete': False, 'errors': [], 'warnings': [], 'missing_elements': []}
+        validation_result = {'is_complete': False, 'errors': [], 'warnings': [], 'missing_elements': [],
+                             'issues': [], 'needs_repair': False}
         if not html_content or not html_content.strip():
             validation_result['errors'].append('HTML内容为空或仅包含空白字符')
             return validation_result
@@ -125,6 +252,14 @@ class SlideHtmlInspectionService:
             text_content = soup.get_text()
             if '<' in text_content or '>' in text_content:
                 validation_result['warnings'].append("文本内容中可能包含未转义的特殊字符（'<'或'>'）")
+            issues = _DuplicateDetector().inspect(soup)
+            validation_result['issues'] = issues
+            validation_result['needs_repair'] = bool(issues)
+            for issue in issues:
+                selectors = " / ".join(item["selector"] for item in issue["dom"])
+                validation_result['warnings'].append(
+                    f"{issue['code']}: {issue['summary']} [{selectors}]"
+                )
         except Exception as e:
             validation_result['errors'].append(f'BeautifulSoup解析过程中发生意外错误: {e}')
         validation_result['is_complete'] = len(validation_result['errors']) == 0
