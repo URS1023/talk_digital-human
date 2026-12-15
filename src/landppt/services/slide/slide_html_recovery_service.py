@@ -34,6 +34,8 @@ from ..image.image_service import ImageService
 from ..image.adapters.ppt_prompt_adapter import PPTSlideContext
 from ...utils.thread_pool import run_blocking_io, to_thread
 from .composition_planning_service import guidance_fingerprint
+from .generation_timing import measure_model_attempt
+from ...ai.streaming_completion import _is_fallback_eligible
 
 
 logger = logging.getLogger(__name__)
@@ -74,7 +76,8 @@ class SlideHtmlRecoveryService:
                     attempt + 1, composition_in_prompt,
                     guidance_fingerprint(brief) if composition_in_prompt else "none",
                 )
-                response = await self._text_completion_for_role('slide_generation', prompt=retry_context, system_prompt=system_prompt, temperature=max(0.1, ai_config.temperature), stream_response=True)
+                with measure_model_attempt():
+                    response = await self._text_completion_for_role('slide_generation', prompt=retry_context, system_prompt=system_prompt, temperature=max(0.1, ai_config.temperature), stream_response=True)
                 logger.info(
                     "Slide completion page=%s attempt=%s model=%s finish_reason=%s usage=%s",
                     page_number, attempt + 1, getattr(response, "model", None),
@@ -133,6 +136,9 @@ class SlideHtmlRecoveryService:
                         logger.info(f'✅ HTML is valid with only missing element warnings for slide {page_number}')
                         return await self._apply_auto_layout_repair(html_content, slide_data, page_number, total_pages)
             except Exception as e:
+                if not _is_fallback_eligible(e):
+                    logger.warning("Skipping retries on provider refusal for slide %d", page_number)
+                    break
                 error_msg = str(e)
                 logger.error(f'Error in HTML generation attempt {attempt + 1} for slide {page_number}: {error_msg}')
                 if 'Expecting value' in error_msg or 'JSON' in error_msg:

@@ -193,3 +193,88 @@ async def test_existing_and_failed_pages_keep_skip_and_retry_rules(monkeypatch):
     assert saved[3]["generation_failed"] is True
     assert saved[3]["generation_error"] == "boom"
     assert events[-1]["partial"] is True and events[-1]["failed_pages"] == [4]
+
+
+@pytest.mark.asyncio
+async def test_page_timings_are_isolated_and_save_failure_is_not_claimed_as_success(monkeypatch):
+    from landppt.services.slide.generation_timing import measure_model_attempt
+
+    async def generate(slide, requirements, system, page, *args):
+        for _ in range(2 if page == 2 else 1):
+            with measure_model_attempt():
+                await asyncio.sleep(.002)
+        return "<html>private content</html>"
+
+    service, _, db = _make_service(monkeypatch, ["a", "b", "c"], generate)
+    db.save_single_slide = AsyncMock(side_effect=lambda pid, idx, data, **kwargs: idx != 2)
+    events = [_parse(e) async for e in service._generate_slides_streaming_impl("project")]
+    finish = events[-1]
+    assert finish["partial"] and finish["failed_pages"] == [3] and finish["succeeded"] == 2
+    timing = finish["timing"]
+    assert timing["retries"] == 1
+    assert [len(p["attempts_ms"]) for p in timing["pages"]] == [1, 2, 1]
+    assert 0 < timing["first_page_ms"] <= timing["generation_total_ms"]
+    assert timing["pages"][-1]["failed"]
+    assert "private content" not in json.dumps(timing)
+    assert db.update_stage_status.await_args_list[-1].args[-1]["timing"] == timing
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [1, 2, 3])
+async def test_initial_design_work_is_bounded_and_cached_before_pages(limit):
+    from landppt.services.slide.creative_design_service import CreativeDesignService
+
+    owner = SimpleNamespace(
+        user_id=None, get_selected_global_template=AsyncMock(return_value={"html_template": "sample"}),
+        _get_user_generation_config=AsyncMock(return_value={
+            "enable_parallel_generation": limit > 1, "parallel_slides_count": limit,
+            "enable_per_slide_creative_guidance": False,
+        }),
+    )
+    design = CreativeDesignService(owner)
+    running = peak = 0
+
+    async def plan(*args, **kwargs):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(.002)
+        running -= 1
+        return "shared"
+
+    design._get_or_extract_style_genes = plan
+    design._get_or_generate_global_constitution = plan
+    design._composition_planner.get_or_generate = plan
+    design._get_or_generate_page_creative_briefs = AsyncMock()
+    requirements = {}
+    await design._prepare_project_creative_guidance("id", {}, requirements)
+    assert peak == limit
+    assert requirements["_cached_selected_global_template"]["html_template"] == "sample"
+    assert design._get_or_generate_page_creative_briefs.await_args.kwargs["global_constitution"] == "shared"
+
+
+@pytest.mark.asyncio
+async def test_batch_content_limits_concurrency_and_does_not_replay_completed_calls():
+    from landppt.services.slide.slide_content_service import SlideContentService
+
+    running, peak, calls = 0, 0, []
+
+    async def content(title, *args):
+        nonlocal running, peak
+        calls.append(title)
+        running += 1
+        peak = max(running, peak)
+        await asyncio.sleep(.002)
+        running -= 1
+        if title == "3":
+            raise RuntimeError("unavailable")
+        return title
+
+    owner = SimpleNamespace(_get_user_generation_config=AsyncMock(return_value={
+        "enable_parallel_generation": True, "parallel_slides_count": 2,
+    }))
+    service = SlideContentService(owner)
+    service.generate_slide_content = content
+    result = await service.generate_slides_parallel([{"title": str(i)} for i in range(12)], "general", "deck")
+    assert peak == 2 and calls == [str(i) for i in range(12)]
+    assert result[:3] == ["0", "1", "2"] and result[4:] == [str(i) for i in range(4, 12)]

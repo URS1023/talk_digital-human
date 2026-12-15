@@ -32,6 +32,9 @@ from .svg_page.render_mode import (
 )
 from .svg_page.sanitize import SvgSanitizeError
 from .svg_page.shell import build_slide_html
+from .generation_timing import measure_model_attempt
+from ...ai.streaming_completion import _is_fallback_eligible
+
 
 logger = logging.getLogger(__name__)
 
@@ -186,13 +189,14 @@ class SlideSvgPageService:
             }
             attempt_started = time.monotonic()
             try:
-                response = await self._text_completion_for_role(
-                    "slide_generation",
-                    prompt=request_prompt,
-                    system_prompt=svg_system_prompt,
-                    temperature=temperature,
-                    stream_response=True,
-                )
+                with measure_model_attempt():
+                    response = await self._text_completion_for_role(
+                        "slide_generation",
+                        prompt=request_prompt,
+                        system_prompt=svg_system_prompt,
+                        temperature=temperature,
+                        stream_response=True,
+                    )
             except Exception as exc:  # noqa: BLE001
                 record["error"] = f"model:{exc}"
                 record["elapsed"] = round(time.monotonic() - attempt_started, 2)
@@ -203,6 +207,8 @@ class SlideSvgPageService:
                     attempt,
                     exc,
                 )
+                if not _is_fallback_eligible(exc):
+                    break
                 continue
 
             record["model"] = getattr(response, "model", None)

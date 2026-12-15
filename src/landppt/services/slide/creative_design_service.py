@@ -11,6 +11,7 @@ from ..prompt_asset_service import materialize_base64_image_data_urls_for_prompt
 from ..prompts import prompts_manager
 from ..prompts.prompt_utils import should_include_page_numbers
 from ..video_explainer import is_video_explainer
+from .generation_timing import generation_limit
 from .composition_planning_service import (
     CompositionPlanningService, guidance_fingerprint, outline_design_data,
 )
@@ -429,6 +430,8 @@ class CreativeDesignService:
         if not template_html and project_id:
             try:
                 selected_template = await self.get_selected_global_template(project_id)
+                if isinstance(confirmed_requirements, dict):
+                    confirmed_requirements["_cached_selected_global_template"] = selected_template
                 if selected_template:
                     template_html = selected_template.get("html_template", "") or ""
             except Exception as exc:
@@ -443,19 +446,27 @@ class CreativeDesignService:
         )
 
         first_slide = (all_slides[0] if all_slides else slide_data) or {}
-        if template_html:
-            await self._get_or_extract_style_genes(project_id, template_html, 1)
+        # These three plans consume the same immutable inputs. Only per-type briefs depend
+        # on the completed visual specification. Honor the same cap as page generation.
+        limit = asyncio.Semaphore(generation_limit(generation_config))
 
-        global_constitution = await self._get_or_generate_global_constitution(
-            project_id,
-            confirmed_requirements=confirmed_requirements,
-            template_html=template_html,
-            total_pages=total_pages,
-            first_slide_data=first_slide,
-        )
-        await self._composition_planner.get_or_generate(
-            project_id, confirmed_requirements, all_slides, total_pages, template_html,
-        )
+        async def plan(fn, *args, **kwargs):
+            async with limit:
+                return await fn(*args, **kwargs)
+
+        async with asyncio.TaskGroup() as group:
+            if template_html:
+                group.create_task(plan(self._get_or_extract_style_genes, project_id, template_html, 1))
+            constitution = group.create_task(plan(
+                self._get_or_generate_global_constitution, project_id,
+                confirmed_requirements=confirmed_requirements, template_html=template_html,
+                total_pages=total_pages, first_slide_data=first_slide,
+            ))
+            group.create_task(plan(
+                self._composition_planner.get_or_generate, project_id,
+                confirmed_requirements, all_slides, total_pages, template_html,
+            ))
+        global_constitution = constitution.result()
         if enable_per_slide_guidance:
             slides_list = all_slides or ([slide_data] if slide_data else [])
             warmup_count = min(max(prewarm_slide_guides, 0), len(slides_list))

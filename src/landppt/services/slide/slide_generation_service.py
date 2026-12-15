@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from ...core.config import app_config
 from .svg_page.render_mode import attach_render_mode
+from .generation_timing import elapsed_ms, generation_limit, measure_page
 
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,7 @@ class SlideGenerationService:
                 db_manager_status = None
                 cache = None
 
+                run_started = time.perf_counter()
                 project = await self.project_manager.get_project(project_id)
                 if project and (getattr(project, "project_metadata", None) or {}).get("generation_mode") == "package":
                     from .package_generation.workflow import PackageWorkflow
@@ -248,6 +250,9 @@ class SlideGenerationService:
 
                 # 页面绘制方式来自项目元数据；以运行时键注入，不改变创意指导的缓存指纹。
                 render_mode = attach_render_mode(confirmed_requirements, project)
+                # The in-memory project retains its render mode. Copies used for this run
+                # own transient template caches, which should never change saved requirements.
+                confirmed_requirements = dict(confirmed_requirements)
                 logger.info("Slide render mode for project %s: %s", project_id, render_mode)
 
                 # 确保我们有有效的大纲和slides数据
@@ -276,6 +281,9 @@ class SlideGenerationService:
                 # reported as successes.
                 failed_slide_indices: set[int] = set()
                 ppt_creation_started_at = time.time()
+                timings = {"load_outline_ms": elapsed_ms(run_started), "design_ms": 0,
+                           "first_page_ms": None, "pages": [], "merge_ms": 0}
+                dispatch_started = time.perf_counter()
                 credits_provider_name: str | None = None
                 credits_reference_id: str | None = None
                 credits_expected_new_slides = 0
@@ -417,11 +425,8 @@ class SlideGenerationService:
 
                 # 队列并发生成：始终保持最多 N 页在生成，任一页完成立即补位下一页。
                 user_gen_config = await self._get_user_generation_config()
-                parallel_enabled = user_gen_config["enable_parallel_generation"]
-                max_in_flight = (
-                    max(1, int(user_gen_config["parallel_slides_count"]))
-                    if parallel_enabled else 1
-                )
+                max_in_flight = generation_limit(user_gen_config)
+                timings["parallel_limit"] = max_in_flight
                 design_context_prepared = False
                 logger.info("📦 页面队列生成，最多同时生成 %d 页", max_in_flight)
                 logger.info("创意指导模式：统一使用全局规则与页面类型指导")
@@ -478,14 +483,20 @@ class SlideGenerationService:
                 async def generate_page(idx: int, slide: Dict[str, Any]):
                     # Only produce HTML here; shared project state is updated by the
                     # dispatcher loop so concurrent pages never race on it.
-                    try:
-                        html_content = await self._generate_single_slide_html_with_prompts(
-                            slide, confirmed_requirements, system_prompt,
-                            idx + 1, len(slides), slides, project.slides_data, project_id
-                        )
-                        return html_content, None
-                    except Exception as error:
-                        return None, error
+                    started = time.perf_counter()
+                    page = {"number": idx + 1, "queued_ms": elapsed_ms(dispatch_started)}
+                    with measure_page() as calls:
+                        try:
+                            html_content = await self._generate_single_slide_html_with_prompts(
+                                slide, confirmed_requirements, system_prompt,
+                                idx + 1, len(slides), slides, project.slides_data, project_id
+                            )
+                            return html_content, None, page
+                        except Exception as error:
+                            return None, error, page
+                        finally:
+                            page["generation_ms"] = elapsed_ms(started)
+                            page["attempts_ms"] = calls
 
                 pending_indices = deque(range(len(slides)))
                 in_flight: Dict["asyncio.Task", int] = {}
@@ -523,6 +534,7 @@ class SlideGenerationService:
                                 continue
 
                             if not design_context_prepared:
+                                design_started = time.perf_counter()
                                 await self._prepare_project_creative_guidance(
                                     project_id=project_id,
                                     slide_data=slides[0],
@@ -532,6 +544,8 @@ class SlideGenerationService:
                                     prewarm_slide_guides=0,
                                     async_prewarm_remaining_slide_guides=True,
                                 )
+                                timings["design_ms"] = elapsed_ms(design_started)
+                                dispatch_started = time.perf_counter()
                                 design_context_prepared = True
 
                             progress_data = {
@@ -557,7 +571,7 @@ class SlideGenerationService:
                         )
                         for task in sorted(done, key=lambda t: in_flight[t]):
                             idx = in_flight.pop(task)
-                            html_content, error = task.result()
+                            html_content, error, page = task.result()
                             if error:
                                 logger.error(f"❌ 第{idx+1}页生成失败: {error}")
                             slide_data = self._build_generated_slide_record(
@@ -571,6 +585,7 @@ class SlideGenerationService:
                                 project.slides_data.append(None)
                             project.slides_data[idx] = slide_data
 
+                            save_started = time.perf_counter()
                             # 保存到数据库（重连/跟随模式依赖已保存的页面）
                             try:
                                 from ..db_project_manager import DatabaseProjectManager
@@ -579,12 +594,24 @@ class SlideGenerationService:
                                     failed_slide_indices.add(idx)
                                 else:
                                     generated_slide_indices.add(idx)
-                                await DatabaseProjectManager().save_single_slide(
+                                saved = await DatabaseProjectManager().save_single_slide(
                                     project_id, idx, slide_data, skip_if_user_edited=True
                                 )
+                                if saved is False:
+                                    raise RuntimeError("页面写入失败")
                                 logger.info(f"💾 第{idx+1}页已保存到数据库")
                             except Exception as save_error:
                                 logger.error(f"保存第{idx+1}页失败: {save_error}")
+                                failed_slide_indices.add(idx)
+                                generated_slide_indices.discard(idx)
+                                slide_data["generation_failed"] = True
+                                slide_data["generation_error"] = "页面保存失败，请重试此页。"
+
+                            page["save_ms"] = elapsed_ms(save_started)
+                            page["failed"] = idx in failed_slide_indices
+                            if timings["first_page_ms"] is None and not page["failed"]:
+                                timings["first_page_ms"] = elapsed_ms(run_started)
+                            timings["pages"].append(page)
 
                             yield f"data: {json.dumps({'type': 'slide', 'slide_data': slide_data})}\n\n"
                             processed_slide_indices.add(idx)
@@ -619,10 +646,16 @@ class SlideGenerationService:
                     yield f"data: {json.dumps({'type': 'error', 'message': cancel_message})}\n\n"
                     return
 
+                merge_started = time.perf_counter()
                 # Generate combined HTML
                 project.slides_html = self._combine_slides_to_full_html(
                     project.slides_data, outline.get('title', project.title)
                 )
+                timings["merge_ms"] = elapsed_ms(merge_started)
+                timings["pages"].sort(key=lambda item: item["number"])
+                timings["retries"] = sum(max(0, len(item["attempts_ms"]) - 1) for item in timings["pages"])
+                timings["skipped"] = len(slides) - len(timings["pages"])
+                timings["generation_total_ms"] = elapsed_ms(run_started)
                 # Only claim completion when every page actually rendered. A partially
                 # failed run stays in_progress so the user can retry: the good pages
                 # are skipped and the flagged failures regenerate.
@@ -654,6 +687,7 @@ class SlideGenerationService:
                             {
                                 "slides_count": len(slides),
                                 "failed_pages": failed_pages,
+                                "timing": timings,
                                 "succeeded_count": len(slides) - len(failed_pages),
                                 "message": f"以下页面生成失败：{failed_pages}",
                                 "failed_at": time.time(),
@@ -669,7 +703,7 @@ class SlideGenerationService:
                             "ppt_creation",
                             "completed",
                             100.0,
-                            {"slides_count": len(slides), "completed_at": time.time()}
+                            {"slides_count": len(slides), "completed_at": time.time(), "timing": timings}
                         )
                         logger.info(f"Successfully updated PPT creation stage to completed for project {project_id}")
 
@@ -753,6 +787,8 @@ class SlideGenerationService:
                         'total': len(slides),
                         'message': f'✅ PPT制作完成！成功生成 {len(slides)} 页幻灯片',
                     }
+                complete_response["timing"] = timings
+                logger.info("Slide generation timing project=%s data=%s", project_id, json.dumps(timings))
                 yield f"data: {json.dumps(complete_response)}\n\n"
 
             except Exception as e:

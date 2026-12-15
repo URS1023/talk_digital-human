@@ -25,6 +25,7 @@ from ...ai import get_ai_provider, get_role_provider, AIMessage, MessageRole
 from ...ai.base import TextContent, ImageContent
 from ...core.config import ai_config, app_config
 from ..runtime.ai_execution import ExecutionContext, scoped_ai_conversation
+from .generation_timing import generation_limit
 from ..prompts import prompts_manager
 from ..research.enhanced_research_service import EnhancedResearchService
 from ..research.enhanced_report_generator import EnhancedReportGenerator
@@ -62,39 +63,24 @@ class SlideContentService:
                     生成的幻灯片内容列表
                 """
         try:
-            if not ai_config.enable_parallel_generation:
-                results = []
-                for req in slide_requests:
-                    content = await self.generate_slide_content(req.get('slide_title', req.get('title', '')), scenario, topic, language)
-                    results.append(content)
-                return results
-            tasks = []
-            for req in slide_requests:
-                task = self.generate_slide_content(req.get('slide_title', req.get('title', '')), scenario, topic, language)
-                tasks.append(task)
-            results = await asyncio.gather(*tasks, return_exceptions=True)
-            processed_results = []
-            for i, result in enumerate(results):
-                if isinstance(result, Exception):
-                    logger.error(f'生成第 {i + 1} 个幻灯片时出错: {str(result)}')
-                    slide_title = slide_requests[i].get('slide_title', slide_requests[i].get('title', ''))
-                    processed_results.append(f'• {slide_title}的相关内容\n• 详细说明和分析\n• 实际应用案例')
-                else:
-                    processed_results.append(result)
-            logger.info(f'并行生成完成：成功生成 {len([r for r in results if not isinstance(r, Exception)])} / {len(results)} 个幻灯片')
-            return processed_results
-        except Exception as e:
-            logger.error(f'并行生成幻灯片失败: {str(e)}')
-            results = []
-            for req in slide_requests:
+            config = await self._get_user_generation_config()
+        except (AttributeError, TypeError):
+            config = {"enable_parallel_generation": ai_config.enable_parallel_generation,
+                      "parallel_slides_count": ai_config.parallel_slides_count}
+        slots = asyncio.Semaphore(generation_limit(config))
+
+        async def generate(index, request):
+            title = request.get("slide_title", request.get("title", ""))
+            async with slots:
                 try:
-                    content = await self.generate_slide_content(req.get('slide_title', req.get('title', '')), scenario, topic, language)
-                    results.append(content)
-                except Exception as slide_error:
-                    logger.error(f'生成幻灯片失败: {str(slide_error)}')
-                    slide_title = req.get('slide_title', req.get('title', ''))
-                    results.append(f'• {slide_title}的相关内容\n• 详细说明和分析\n• 实际应用案例')
-            return results
+                    return await self.generate_slide_content(title, scenario, topic, language)
+                except Exception as exc:
+                    logger.warning("Slide content generation failed for page %s (%s)", index + 1, type(exc).__name__)
+                    return f"• {title}的相关内容\n• 详细说明和分析\n• 实际应用案例"
+
+        # Gather in input order. Each failed page is handled in its own task, so successful
+        # pages are never sent to the model a second time after an unrelated failure.
+        return await asyncio.gather(*(generate(i, row) for i, row in enumerate(slide_requests)))
 
     @scoped_ai_conversation("slide-generation")
     async def generate_slide_content(self, slide_title: str, scenario: str, topic: str, language: str='zh') -> str:

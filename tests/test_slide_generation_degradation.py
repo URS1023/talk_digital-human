@@ -267,3 +267,19 @@ async def test_composition_submission_log_checks_real_html_prompt(
         assert "执行" in actual_prompt
         assert "attached=True brief_fingerprint=" in caplog.text
     assert "执行" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 403, 429])
+async def test_do_not_resubmit_a_refused_page_five_times(status):
+    error = RuntimeError("provider refused this request")
+    error.status_code = status
+    owner = SimpleNamespace(
+        _text_completion_for_role=AsyncMock(side_effect=error),
+        _apply_auto_layout_repair=AsyncMock(side_effect=lambda html, *args: html),
+    )
+    owner._generate_fallback_slide_html = SlideDocumentService(owner)._generate_fallback_slide_html
+    slide = {"title": "测试", "content_points": ["内容"]}
+    await SlideHtmlRecoveryService(owner)._generate_html_with_retry("test", "system", slide, 1, 1, 5)
+    assert owner._text_completion_for_role.await_count == 1
+    assert slide["_generation_degraded"]
