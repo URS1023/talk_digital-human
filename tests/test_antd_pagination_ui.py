@@ -9,6 +9,7 @@ from test_app_ui import browser, ui_page  # noqa: F401
 from test_antd_images_ui import image_api
 from test_antd_templates_ui import template_api, management
 from test_antd_admin_management_ui import USERS
+from test_library_pages_ui import asset, response
 
 
 @pytest.mark.parametrize("width", [320, 390, 600, 1024])
@@ -22,12 +23,18 @@ def test_large_page_counts_fit_and_next_page_remains_clickable(
     page, load = ui_page
     page.set_viewport_size(dict(width=width, height=844))
     if scene == "projects":
+        def projects(route):
+            query = parse_qs(urlsplit(route.request.url).query)
+            number, size = int(query["page"][0]), int(query["page_size"][0])
+            assert query["tab"] == ["decks"] and size == 12
+            assert query["search"] == ["report"] and query["status"] == ["completed"]
+            rows = [asset("landppt", f"report-{number}-{index}") for index in range(size)]
+            route.fulfill(json=dict(response(rows), page=number, total=page_count * size))
+
+        page.route("**/api/workspace/assets?*", projects)
         load(
             "pages/project/projects_list.html",
-            path="/projects?search=report&status=completed",
-            total=page_count * 20,
-            search_query="report",
-            status_filter="completed",
+            path="/projects?collection=decks&search=report&status=completed",
         )
     elif scene in {"templates", "packages"}:
         state = template_api(page)
@@ -78,6 +85,9 @@ def test_large_page_counts_fit_and_next_page_remains_clickable(
         )
         query = parse_qs(urlsplit(page.url).query)
         assert query["search"] == ["report"] and query["status"] == ["completed"]
+        assert query["collection"] == ["decks"]
+        expect(pagination.locator(".ant-pagination-item-active")).to_have_text("2")
+        expect(page.locator(".cw-asset .project-title").first).to_have_text("report-2-0")
     else:
         expect(pagination.locator(".ant-pagination-item-active")).to_have_text("2")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
