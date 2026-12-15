@@ -232,3 +232,44 @@
   border: 1px solid var(--lp-border);
   font-size: 12px;
 }
+
+.dh-current-job {
+  border-color: var(--lp-accent);
+  box-shadow: 0 0 0 2px var(--lp-accent-bg);
+}
+.dh-custom-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
+  gap: 16px;
+}
+.dh-custom-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--lp-border);
+}
+.dh-custom-row strong {
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+.dh-custom-row img {
+  width: 48px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.dh-video-layout > .ant-card {
+  min-width: 0;
+}
+@media (max-width: 740px) {
+  .dh-video-layout > .ant-card > .ant-card-head .ant-card-head-wrapper {
+    flex-wrap: wrap;
+    padding-block: 12px;
+    gap: 8px;
+  }
+  .dh-video-layout > .ant-card > .ant-card-body {
+    padding: 12px;
+  }
+}

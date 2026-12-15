@@ -58,6 +58,7 @@ interface DHModelsPayload {
 }
 
 interface DHAvatarItem {
+  owned?: boolean;
   id: string;
   name: string;
   gender: string;
@@ -68,6 +69,7 @@ interface DHAvatarItem {
 }
 
 interface DHVoiceItem {
+  owned?: boolean;
   id: string;
   name: string;
   gender?: string;
@@ -84,7 +86,12 @@ interface PPTSourceProject {
   updated_at: number;
 }
 
+type StudioTab = 'avatars' | 'voices' | 'custom' | 'video' | 'models';
+type SourceMode = 'landppt' | 'banana' | 'custom';
+type Waypoint = { x: number; y: number; at: number };
+
 interface DraftSlideScript {
+  waypoints?: Waypoint[];
   key: string;
   slide_index?: number;
   slide_id?: string;
@@ -94,6 +101,9 @@ interface DraftSlideScript {
 }
 
 interface DHJobPage {
+  slide_id?: string;
+  script?: string;
+  waypoints?: Waypoint[];
   position: number;
   slide_index?: number;
   title: string;
@@ -105,13 +115,16 @@ interface DHJobPage {
 
 interface DHJobItem {
   id: string;
-  source_type: string;
+  source_type: SourceMode;
   source_project_id?: string | null;
   title: string;
   status: string;
   avatar_id: string;
   voice_id: string;
   options?: {
+    speech_rate?: number;
+    background?: 'green' | 'original';
+    subtitles?: boolean;
     presenter_mode?: 'realtime_dh' | 'fast_2d' | string;
     fast_2d_avatar?: string;
     pointer_enabled?: boolean;
@@ -179,7 +192,15 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
   const { message } = App.useApp();
   const admin = _data?.user?.is_admin === true;
 
-  const [activeTab, setActiveTab] = useState<'models' | 'avatars' | 'voices' | 'video'>('avatars');
+  const entry = useMemo(() => new URLSearchParams(window.location.search), []);
+  const initialTab = entry.get('tab') as StudioTab;
+  const [activeTab, setActiveTab] = useState<StudioTab>(
+    ['video', 'voices', 'avatars', 'custom', ...(admin ? ['models'] : [])].includes(initialTab) ? initialTab : 'avatars',
+  );
+  const [focusedJobId, setFocusedJobId] = useState(entry.get('job') || '');
+  const [sourceError, setSourceError] = useState('');
+  const [sourceLoading, setSourceLoading] = useState(false);
+  const sourceRequest = useRef<AbortController | null>(null);
   const [loading, setLoading] = useState(true);
   const [modelsInfo, setModelsInfo] = useState<DHModelsPayload | null>(null);
   const [avatars, setAvatars] = useState<DHAvatarItem[]>([]);
@@ -231,12 +252,13 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
   const [busyAction, setBusyAction] = useState('');
 
   // Video Generation state
-  const [sourceMode, setSourceMode] = useState<'landppt' | 'banana' | 'custom'>('landppt');
-  const [pickedProjectId, setPickedProjectId] = useState<string>('');
+  const [sourceMode, setSourceMode] = useState<SourceMode>(
+    entry.get('source') === 'banana' ? 'banana' : entry.get('source') === 'custom' ? 'custom' : 'landppt',
+  );
+  const [pickedProjectId, setPickedProjectId] = useState(entry.get('project') || '');
   const [videoTitle, setVideoTitle] = useState('数字人讲解视频');
-  const [draftPages, setDraftPages] = useState<DraftSlideScript[]>([
-    { key: 'custom-1', title: '开场讲解', script: '', selected: true },
-  ]);
+  const [draftPages, setDraftPages] = useState<DraftSlideScript[]>(sourceMode === 'custom'
+    ? [{ key: 'custom-1', title: '开场讲解', script: '', selected: true }] : []);
   const [chosenAvatarId, setChosenAvatarId] = useState('');
   const [chosenVoiceId, setChosenVoiceId] = useState('');
   const [presenterMode, setPresenterMode] = useState<'realtime_dh' | 'fast_2d'>('realtime_dh');
@@ -264,17 +286,25 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
     };
   }, []);
 
+  const fetchJobs = useCallback(async () => {
+    const { jobs: recent = [] } = await request('/api/digital-human/jobs');
+    if (!focusedJobId) return recent;
+    const first = recent.find((job: DHJobItem) => job.id === focusedJobId)
+      || (await request(`/api/digital-human/jobs/${encodeURIComponent(focusedJobId)}`).catch(() => ({} as ApiData))).job;
+    return first ? [first, ...recent.filter((job: DHJobItem) => job.id !== focusedJobId)] : recent;
+  }, [focusedJobId]);
+
   const refreshAll = useCallback(async () => {
     setLoading(true);
     try {
       const [modelsRes, srcRes, jobsRes] = await Promise.all([
         request('/api/digital-human/models'),
         request('/api/digital-human/sources'),
-        request('/api/digital-human/jobs'),
+        fetchJobs(),
       ]);
       setModelsInfo(modelsRes as DHModelsPayload);
       setSources({ landppt: srcRes.landppt || [], banana: srcRes.banana || [] });
-      setJobs(jobsRes.jobs || []);
+      setJobs(jobsRes);
 
       if (modelsRes.online) {
         const [avRes, voRes] = await Promise.all([
@@ -304,7 +334,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
     } finally {
       setLoading(false);
     }
-  }, [message]);
+  }, [message, fetchJobs]);
 
   useEffect(() => {
     void refreshAll();
@@ -317,8 +347,8 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
     let stopped = false;
     const timer = window.setInterval(async () => {
       try {
-        const res = await request('/api/digital-human/jobs');
-        if (!stopped) setJobs(res.jobs || []);
+        const recent = await fetchJobs();
+        if (!stopped) setJobs(recent);
       } catch {
         /* ignore transient polling error */
       }
@@ -327,33 +357,94 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [hasRunningJobs]);
+  }, [hasRunningJobs, fetchJobs]);
 
-  // Load slides when user picks a LandPPT or Banana Slides project
-  const loadSourceSlides = useCallback(
-    async (mode: 'landppt' | 'banana', projectId: string) => {
-      if (!projectId) return;
-      setBusyAction('load-slides');
-      try {
-        const res = await request(`/api/digital-human/sources/${mode}/${encodeURIComponent(projectId)}/slides`);
-        setVideoTitle(res.title || '数字人讲解视频');
-        const loaded: DraftSlideScript[] = (res.slides || []).map((s: any, idx: number) => ({
-          key: `${mode}-${projectId}-${idx}`,
-          slide_index: s.slide_index,
-          slide_id: s.slide_id,
-          title: s.title || `第 ${idx + 1} 页`,
-          script: s.script || '',
-          selected: true,
-        }));
-        setDraftPages(loaded.length ? loaded : [{ key: 'empty', title: '第 1 页', script: '', selected: true }]);
-      } catch (err) {
-        message.error((err as Error).message || '读取 PPT 页面失败');
-      } finally {
-        setBusyAction('');
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', activeTab);
+    for (const [key, value] of [['source', sourceMode], ['project', pickedProjectId], ['job', focusedJobId]]) {
+      if (value && (activeTab === 'video' || pickedProjectId || focusedJobId)) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    window.history.replaceState(window.history.state, '', url);
+    window.dispatchEvent(new Event('digital-human-tab'));
+  }, [activeTab, sourceMode, pickedProjectId, focusedJobId]);
+
+  const loadDraft = useCallback(async (mode: SourceMode, projectId: string, jobId = '') => {
+    sourceRequest.current?.abort();
+    const controller = new AbortController();
+    sourceRequest.current = controller;
+    setSourceLoading(true);
+    setSourceError('');
+    setDraftPages([]);
+    setVideoTitle('数字人讲解视频');
+    setFocusedJobId(jobId);
+    setPickedProjectId(projectId);
+    setSourceMode(mode);
+    try {
+      if (jobId) {
+        const result = await request(`/api/digital-human/jobs/${encodeURIComponent(jobId)}`, 'GET', undefined, controller.signal);
+        if (controller.signal.aborted) return;
+        const job: DHJobItem = result.job;
+        setSourceMode(job.source_type);
+        setPickedProjectId(job.source_project_id || '');
+        setVideoTitle(job.title);
+        setDraftPages(job.pages.map(page => ({
+          key: `${job.id}-${page.position}`, slide_id: page.slide_id, slide_index: page.slide_index,
+          title: page.title, script: page.script || '', waypoints: page.waypoints, selected: true,
+        })));
+        const options = job.options || {};
+        setPresenterMode(options.presenter_mode === 'fast_2d' ? 'fast_2d' : 'realtime_dh');
+        if (options.fast_2d_avatar) setFast2dAvatar(options.fast_2d_avatar as typeof fast2dAvatar);
+        if (job.avatar_id && options.presenter_mode !== 'fast_2d') setChosenAvatarId(job.avatar_id);
+        setChosenVoiceId(job.voice_id);
+        setSpeechRate(options.speech_rate || 1);
+        setBackgroundMode(options.background || 'original');
+        setBurnSubtitles(options.subtitles ?? true);
+        setPointerEnabled(Boolean(options.pointer_enabled));
+        setPointerShape((options.pointer_shape || 'hand') as typeof pointerShape);
+        setPointerColor((options.pointer_color || 'auto') as typeof pointerColor);
+      } else if (mode === 'custom') {
+        setDraftPages([{ key: 'custom-1', title: '片段 1', script: '', selected: true }]);
+      } else if (projectId) {
+        const result = await request(`/api/digital-human/sources/${mode}/${encodeURIComponent(projectId)}/slides`,
+          'GET', undefined, controller.signal);
+        if (controller.signal.aborted) return;
+        setVideoTitle(result.title || '数字人讲解视频');
+        setDraftPages((result.slides || []).map((slide: DraftSlideScript) => ({
+          ...slide, key: `${mode}-${projectId}-${slide.slide_id}`, selected: true,
+        })));
+        if (!result.slides?.length) setSourceError('这份课件还没有可用页面，请先回到编辑器完成制作。');
       }
-    },
-    [message],
-  );
+    } catch (err) {
+      if (!controller.signal.aborted) setSourceError((err as Error).message || '无法读取作品，请检查访问权限。');
+    } finally {
+      if (!controller.signal.aborted) setSourceLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const mode = entry.get('source');
+    const projectId = entry.get('project') || '';
+    const jobId = entry.get('job') || '';
+    if (projectId || jobId) void loadDraft(mode === 'banana' ? 'banana' : 'landppt', projectId, jobId);
+    return () => sourceRequest.current?.abort();
+  }, [entry, loadDraft]);
+
+  const useAvatar = (avatar: DHAvatarItem) => {
+    setChosenAvatarId(avatar.id);
+    setPresenterMode('realtime_dh');
+    setBackgroundMode(avatar.green_screen ? 'green' : 'original');
+    if (avatar.default_voice_id && voices.some(voice => voice.id === avatar.default_voice_id)) {
+      setChosenVoiceId(avatar.default_voice_id);
+    }
+    setActiveTab('video');
+  };
+
+  const useVoice = (voice: DHVoiceItem) => {
+    setChosenVoiceId(voice.id);
+    setActiveTab('video');
+  };
 
   // ------------------------------------------------------------------
   // Popup Preview Handlers (Video / Image / Audio)
@@ -623,10 +714,12 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
           slide_id: p.slide_id,
           title: p.title,
           script: p.script.trim(),
+          waypoints: p.waypoints,
         })),
       });
       setJobs(prev => [res.job, ...prev]);
-      message.success(presenterMode === 'fast_2d' ? '极速 2D 讲解视频任务已提交' : '数字人讲解视频任务已提交');
+      setFocusedJobId(res.job.id);
+      message.success(presenterMode === 'fast_2d' ? '轻量 2D 讲解视频任务已提交' : '数字人讲解视频任务已提交');
     } catch (err) {
       message.error((err as Error).message || '提交任务失败');
     } finally {
@@ -639,6 +732,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
       if (action === 'delete') {
         await request(`/api/digital-human/jobs/${encodeURIComponent(jobId)}`, 'DELETE');
         setJobs(prev => prev.filter(j => j.id !== jobId));
+        if (focusedJobId === jobId) setFocusedJobId('');
         message.success('任务已删除');
       } else {
         const res = await request(`/api/digital-human/jobs/${encodeURIComponent(jobId)}/${action}`, 'POST', {});
@@ -654,6 +748,11 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
   // Derived data & renders
   // ------------------------------------------------------------------
 
+  const customAvatars = avatars.filter(avatar => avatar.owned);
+  const customVoices = voices.filter(voice => voice.owned);
+  const editorUrl = pickedProjectId && sourceMode !== 'custom'
+    ? (sourceMode === 'banana' ? `/banana-slides?project=${encodeURIComponent(pickedProjectId)}`
+      : `/projects/${encodeURIComponent(pickedProjectId)}/edit`) : '';
   const mimoModel = modelsInfo?.models.find(m => m.provider === MIMO_PROVIDER);
   const allAvatarsSelected = avatars.length > 0 && selectedAvatarIds.length === avatars.length;
   const someAvatarsSelected = selectedAvatarIds.length > 0 && selectedAvatarIds.length < avatars.length;
@@ -666,9 +765,9 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
             <VideoCameraOutlined />
           </span>
           <div>
-            <h1>数字人专区</h1>
+            <h1>{activeTab === 'video' ? '视频制片' : '数字人专区'}</h1>
             <p className="dh-sub">
-              选择讲师与声音，用课件制作讲解视频，或定制自己的形象和音色。
+              {activeTab === 'video' ? '按页校对讲稿与指针，选择讲师后生成讲解视频。' : '选择讲师与声音，或定制自己的形象和音色。'}
             </p>
           </div>
         </div>
@@ -698,7 +797,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
 
       <Tabs
         activeKey={activeTab}
-        onChange={k => setActiveTab(k as 'models' | 'avatars' | 'voices' | 'video')}
+        onChange={k => setActiveTab(k as StudioTab)}
         items={[
           ...(admin ? [{
             key: 'models',
@@ -831,7 +930,8 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                             <div className="dh-avatar-desc" title={avatar.description || ''}>
                               {avatar.description || '点击预览查看素材或进入配置'}
                             </div>
-                            <Space size={8}>
+                            <Space size={6} wrap>
+                              <Button size="small" type="primary" onClick={() => useAvatar(avatar)}>用于制片</Button>
                               <Button size="small" icon={<EyeOutlined />} onClick={() => openAvatarPreview(avatar)}>
                                 预览
                               </Button>
@@ -880,6 +980,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                               {voice.language && <Tag>{LANG_LABEL[voice.language] || voice.language}</Tag>}
                               {voice.gender && <Tag>{voice.gender}</Tag>}
                             </Space>
+                            <Button size="small" type="primary" onClick={() => useVoice(voice)}>用于制片</Button>
                             <Button size="small" icon={<SoundOutlined />} onClick={() => void openVoiceAudition(voice)}>
                               试听
                             </Button>
@@ -893,8 +994,42 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
             ),
           },
           {
+            key: 'custom',
+            label: '我的定制',
+            children: (
+              <div className="dh-custom-grid">
+                <Card title="我的形象" extra={<Button onClick={() => setUploadAvatarOpen(true)}>上传形象</Button>}>
+                  {!customAvatars.length && <Empty description="还没有定制形象，可上传已获授权的照片或视频。" />}
+                  {customAvatars.map(avatar => (
+                    <div className="dh-custom-row" key={avatar.id}>
+                      <img alt="" src={`/api/digital-human/avatars/${encodeURIComponent(avatar.id)}/preview`} />
+                      <strong>{avatar.name}</strong>
+                      <Space wrap>
+                        <Button size="small" onClick={() => openAvatarPreview(avatar)}>预览</Button>
+                        <Button size="small" onClick={() => openConfigureAvatar(avatar)}>设置</Button>
+                        <Button size="small" type="primary" onClick={() => useAvatar(avatar)}>用于制片</Button>
+                      </Space>
+                    </div>
+                  ))}
+                </Card>
+                <Card title="我的音色" extra={<Button onClick={() => setUploadVoiceOpen(true)}>定制声音</Button>}>
+                  {!customVoices.length && <Empty description="上传本人或已获授权的录音，制作个人音色。" />}
+                  {customVoices.map(voice => (
+                    <div className="dh-custom-row" key={voice.id}>
+                      <AudioOutlined /><strong>{voice.name}</strong>
+                      <Space wrap>
+                        <Button size="small" onClick={() => void openVoiceAudition(voice)}>试听</Button>
+                        <Button size="small" type="primary" onClick={() => useVoice(voice)}>用于制片</Button>
+                      </Space>
+                    </div>
+                  ))}
+                </Card>
+              </div>
+            ),
+          },
+          {
             key: 'video',
-            label: `数字人视频生成 (${jobs.length})`,
+            label: '视频制片',
             children: (
               <div className="dh-video-layout">
                 {/* Left: Source + Script + Generation Settings */}
@@ -904,15 +1039,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                     <Segmented
                       size="small"
                       value={sourceMode}
-                      onChange={v => {
-                        const mode = v as 'landppt' | 'banana' | 'custom';
-                        setSourceMode(mode);
-                        setPickedProjectId('');
-                        if (mode === 'custom') {
-                          setVideoTitle('数字人讲解视频');
-                          setDraftPages([{ key: 'custom-1', title: '片段 1', script: '', selected: true }]);
-                        }
-                      }}
+                      onChange={v => void loadDraft(v as SourceMode, '')}
                       options={[
                         { label: '可编辑课件', value: 'landppt' },
                         { label: '图像 PPT', value: 'banana' },
@@ -925,19 +1052,18 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                     {sourceMode !== 'custom' && (
                       <Space wrap style={{ width: '100%' }}>
                         <Select
-                          style={{ minWidth: 300, flex: 1 }}
-                          placeholder={sourceMode === 'landppt' ? '选择一个 可编辑课件…' : '选择一个图像课件…'}
+                          style={{ width: 'min(300px, 66vw)' }}
+                          placeholder={sourceMode === 'landppt' ? '选择一份可编辑课件…' : '选择一个图像课件…'}
                           value={pickedProjectId || undefined}
-                          loading={busyAction === 'load-slides'}
-                          onChange={id => {
-                            setPickedProjectId(id);
-                            void loadSourceSlides(sourceMode, id);
-                          }}
+                          showSearch={{ optionFilterProp: 'label' }}
+                          loading={sourceLoading}
+                          onChange={id => void loadDraft(sourceMode, id)}
                           options={(sourceMode === 'landppt' ? sources.landppt : sources.banana).map(p => ({
                             value: p.id,
                             label: `${p.title}（${p.slide_count} 页）`,
                           }))}
                         />
+                        {editorUrl && <Button href={editorUrl}>返回课件编辑</Button>}
                         {draftPages.length > 1 && (
                           <Space size={6}>
                             <Button
@@ -957,6 +1083,13 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                       </Space>
                     )}
 
+                    {sourceLoading && <Spin tip="正在读取作品…"><div style={{ height: 60 }} /></Spin>}
+                    {sourceError && <Alert type="warning" showIcon title={sourceError} action={
+                      <Button size="small" onClick={() => void loadDraft(sourceMode, pickedProjectId, focusedJobId)}>重试</Button>
+                    } />}
+                    {focusedJobId && !sourceLoading && !sourceError && <Alert type="info" showIcon
+                      title="正在使用这条任务的选页与讲稿，再次生成会保留原视频。"
+                      action={editorUrl ? <Button size="small" onClick={() => void loadDraft(sourceMode, pickedProjectId)}>载入当前课件</Button> : undefined} />}
                     <Input addonBefore="视频标题" value={videoTitle} onChange={e => setVideoTitle(e.target.value)} />
 
                     <div>
@@ -992,7 +1125,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                                 }
                               >
                                 <strong>
-                                  P{idx + 1} · {pg.title}
+                                  第 {(pg.slide_index ?? idx) + 1} 页 · {pg.title}
                                 </strong>
                               </Checkbox>
                               {sourceMode === 'custom' && draftPages.length > 1 && (
@@ -1020,7 +1153,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                       </div>
                     </div>
 
-                    <Card size="small" title="讲解设置（双轨数字人 + 智能手势指针）">
+                    <Card size="small" title="讲师与讲解设置">
                       <Space orientation="vertical" size={12} style={{ width: '100%' }}>
                         <Space wrap align="center" style={{ justifyContent: 'space-between', width: '100%' }}>
                           <Segmented
@@ -1061,7 +1194,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                             </div>
                           ) : (
                             <div style={{ minWidth: 210, flex: 1 }}>
-                              <div style={{ fontSize: 12, marginBottom: 4 }}>极速 2D 讲师形象</div>
+                              <div style={{ fontSize: 12, marginBottom: 4 }}>轻量 2D 讲师形象</div>
                               <Select
                                 style={{ width: '100%' }}
                                 value={fast2dAvatar}
@@ -1156,7 +1289,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                             type="primary"
                             icon={<PlayCircleOutlined />}
                             loading={busyAction === 'submit-job'}
-                            disabled={!chosenVoiceId || (presenterMode === 'realtime_dh' && !chosenAvatarId)}
+                            disabled={sourceLoading || !!sourceError || !draftPages.some(page => page.selected) || !chosenVoiceId || (presenterMode === 'realtime_dh' && !chosenAvatarId)}
                             onClick={() => void handleSubmitVideoJob()}
                           >
                             {presenterMode === 'fast_2d' ? '生成 2D 讲解视频' : '生成数字人讲解视频'}
@@ -1171,7 +1304,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
 
                 {/* Right: Jobs & Output Playback */}
                 <Card
-                  title={`视频任务记录 (${jobs.length})`}
+                  title="最近的视频任务"
                   extra={
                     <Button size="small" icon={<ReloadOutlined />} onClick={() => void refreshAll()}>
                       刷新
@@ -1188,12 +1321,13 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                         return (
                           <Card
                             key={job.id}
+                            className={focusedJobId === job.id ? 'dh-current-job' : undefined}
                             size="small"
                             title={
                               <Space size={6} wrap>
                                 <span>{job.title}</span>
                                 <Tag color={job.options?.presenter_mode === 'fast_2d' ? 'cyan' : 'purple'} style={{ margin: 0 }}>
-                                  {job.options?.presenter_mode === 'fast_2d' ? '极速 2D' : '真人演播室'}
+                                  {job.options?.presenter_mode === 'fast_2d' ? '轻量 2D' : '真人演播室'}
                                 </Tag>
                                 {job.options?.pointer_enabled && (
                                   <Tag color="geekblue" style={{ margin: 0 }}>
@@ -1241,6 +1375,9 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                             </div>
 
                             <Space wrap size={8} style={{ marginTop: 10 }}>
+                              <Button size="small" onClick={() => void loadDraft(job.source_type, job.source_project_id || '', job.id)}>
+                                复用选页与讲稿
+                              </Button>
                               {job.video_url && (
                                 <>
                                   <Button
@@ -1259,13 +1396,13 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                                     icon={<ShareAltOutlined />}
                                     href={`/distribution?kind=video&id=${encodeURIComponent(job.id)}`}
                                   >
-                                    水印与双链
+                                    分享与水印
                                   </Button>
                                 </>
                               )}
-                              {(job.status === 'failed' || job.status === 'partial') && (
+                              {(job.status === 'failed' || job.status === 'partial' || job.status === 'cancelled') && (
                                 <Button size="small" icon={<ReloadOutlined />} onClick={() => void handleJobAction(job.id, 'retry')}>
-                                  重试失败页
+                                  继续未完成页
                                 </Button>
                               )}
                               {jobActive(job) && !job.cancel_requested && (

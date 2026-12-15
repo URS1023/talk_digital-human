@@ -13,10 +13,10 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from ..banana_slides.models import BananaProject
+from ..banana_slides.models import BananaPage, BananaProject
 from ..banana_slides.service import resolve_project_file as resolve_banana_file
 from ..database.database import SessionLocal
 from ..database.models import Project, SlideData, SpeechScript
@@ -143,6 +143,8 @@ class DigitalHumanService:
         with SessionLocal() as db:
             owned = self._owned_ids(db, user_id, kind)
             items = filter_library_items(studio, kind, owned)
+            for item in items:
+                item["owned"] = item["id"] in owned
             if kind != "avatars":
                 return items
             rows = (
@@ -366,52 +368,32 @@ class DigitalHumanService:
 
     def list_ppt_sources(self, user_id: int) -> Dict[str, List[Dict[str, Any]]]:
         with SessionLocal() as db:
-            lp_projects = (
-                db.execute(
-                    select(Project)
-                    .options(selectinload(Project.slides))
-                    .where(Project.user_id == user_id)
-                    .order_by(Project.updated_at.desc())
-                    .limit(50)
-                )
-                .scalars()
-                .all()
+            vectors = db.execute(
+                select(Project.project_id, Project.title, Project.topic, Project.updated_at, func.count(SlideData.id))
+                .join(SlideData, SlideData.project_id == Project.project_id)
+                .where(Project.user_id == user_id)
+                .group_by(Project.project_id, Project.title, Project.topic, Project.updated_at)
+                .order_by(Project.updated_at.desc())
             )
-            landppt_list = [
-                {
-                    "source_type": "landppt",
-                    "id": p.project_id,
-                    "title": p.title or p.topic or "未命名 PPT",
-                    "slide_count": len(p.slides or []),
-                    "updated_at": p.updated_at,
-                }
-                for p in lp_projects
-                if p.slides
-            ]
-
-            banana_projects = (
-                db.execute(
-                    select(BananaProject)
-                    .options(selectinload(BananaProject.pages))
-                    .where(BananaProject.user_id == user_id)
-                    .order_by(BananaProject.updated_at.desc())
-                    .limit(50)
-                )
-                .scalars()
-                .all()
+            images = db.execute(
+                select(BananaProject.id, BananaProject.title, BananaProject.updated_at, func.count(BananaPage.id))
+                .join(BananaPage, BananaPage.project_id == BananaProject.id)
+                .where(BananaProject.user_id == user_id, BananaPage.current_image_path != "")
+                .group_by(BananaProject.id, BananaProject.title, BananaProject.updated_at)
+                .order_by(BananaProject.updated_at.desc())
             )
-            banana_list = [
-                {
-                    "source_type": "banana",
-                    "id": p.id,
-                    "title": p.title or "未命名图像 PPT",
-                    "slide_count": sum(1 for pg in (p.pages or []) if pg.current_image_path),
-                    "updated_at": p.updated_at,
-                }
-                for p in banana_projects
-                if any(pg.current_image_path for pg in (p.pages or []))
-            ]
-        return {"landppt": landppt_list, "banana": banana_list}
+            return {
+                "landppt": [
+                    dict(source_type="landppt", id=key, title=title or topic or "未命名课件",
+                         slide_count=count, updated_at=updated)
+                    for key, title, topic, updated, count in vectors
+                ],
+                "banana": [
+                    dict(source_type="banana", id=key, title=title or "未命名图像课件",
+                         slide_count=count, updated_at=updated)
+                    for key, title, updated, count in images
+                ],
+            }
 
     def get_source_slides(self, user_id: int, source_type: str, project_id: str) -> Dict[str, Any]:
         with SessionLocal() as db:
@@ -419,43 +401,38 @@ class DigitalHumanService:
                 proj = (
                     db.execute(
                         select(Project)
-                        .options(selectinload(Project.slides))
+                        .options(selectinload(Project.slides).defer(SlideData.html_content))
                         .where(Project.project_id == project_id, Project.user_id == user_id)
                     )
                     .scalars()
                     .first()
                 )
                 if not proj:
-                    raise DigitalHumanError(404, "project_missing", "找不到该 LandPPT 项目")
+                    raise DigitalHumanError(404, "project_missing", "该课件不存在或你没有访问权限")
                 scripts = (
                     db.execute(
                         select(SpeechScript)
                         .where(SpeechScript.project_id == project_id)
-                        .order_by(SpeechScript.created_at.desc())
+                        .order_by(SpeechScript.updated_at.desc(), SpeechScript.id.desc())
                     )
                     .scalars()
                     .all()
                 )
                 script_map: Dict[int, str] = {}
                 for sc in scripts:
-                    if sc.slide_index not in script_map and sc.script_content:
+                    if sc.slide_index not in script_map:
                         script_map[sc.slide_index] = sc.script_content.strip()
 
                 ordered = sorted(proj.slides or [], key=lambda s: s.slide_index)
                 slides = []
                 for idx, sl in enumerate(ordered):
-                    fallback_script = (
-                        script_map.get(sl.slide_index)
-                        or script_map.get(idx)
-                        or script_map.get(idx + 1)
-                        or ""
-                    )
                     slides.append(
                         {
-                            "slide_index": idx,
+                            "slide_index": sl.slide_index,
                             "slide_id": sl.slide_id,
                             "title": sl.title or f"第 {idx + 1} 页",
-                            "script": fallback_script,
+                            "script": script_map.get(sl.slide_index, ""),
+                            "waypoints": (sl.slide_metadata or {}).get("pointer_waypoints"),
                         }
                     )
                 return {"title": proj.title or proj.topic or "PPT 讲解", "slides": slides}
@@ -471,7 +448,7 @@ class DigitalHumanService:
                     .first()
                 )
                 if not proj:
-                    raise DigitalHumanError(404, "project_missing", "找不到该图像 PPT 项目")
+                    raise DigitalHumanError(404, "project_missing", "该图像课件不存在或你没有访问权限")
                 slides = []
                 for idx, pg in enumerate(proj.pages or []):
                     if not pg.current_image_path:
@@ -540,7 +517,10 @@ class DigitalHumanService:
                 job.status = "failed"
                 job.error_message = "服务重启中断了视频生成任务，点击「重试」可继续完成未生成的页面。"
                 db.commit()
-            return job.to_dict()
+            result = job.to_dict()
+            for page, stored in zip(result["pages"], job.get_pages()):
+                page.update({key: stored.get(key) for key in ("slide_id", "script", "waypoints")})
+            return result
 
     def create_job(self, user_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
         check_ffmpeg_tools()
@@ -551,6 +531,24 @@ class DigitalHumanService:
         raw_pages = payload.get("pages") or []
         if not isinstance(raw_pages, list) or not raw_pages:
             raise DigitalHumanError(422, "empty_pages", "请至少选择或填写 1 段讲解文案。")
+
+        source_project_id = str(payload.get("source_project_id") or "").strip() or None
+        if source_type == "custom":
+            source_project_id = None
+        elif not source_project_id:
+            raise DigitalHumanError(422, "missing_source", "请先选择课件。")
+        else:
+            source = self.get_source_slides(user_id, source_type, source_project_id)
+            by_id = {row["slide_id"]: row for row in source["slides"]}
+            by_index = {row["slide_index"]: row for row in source["slides"]}
+            for item in raw_pages:
+                key, index = item.get("slide_id"), item.get("slide_index")
+                match = by_id.get(key) if key else by_index.get(index)
+                if match is None or (index is not None and match["slide_index"] != index):
+                    raise DigitalHumanError(409, "stale_slide", "课件页面已调整或移除，请重新载入并检查选页。")
+                item.update(slide_id=match["slide_id"], slide_index=match["slide_index"])
+                if item.get("waypoints") is None:
+                    item["waypoints"] = match.get("waypoints")
 
         pages_spec: List[Dict[str, Any]] = []
         for idx, item in enumerate(raw_pages, start=1):
@@ -599,7 +597,6 @@ class DigitalHumanService:
             "pointer_color": str(payload.get("pointer_color") or "auto").strip(),
         }
         title = str(payload.get("title") or "数字人讲解视频").strip()[:200]
-        source_project_id = str(payload.get("source_project_id") or "").strip() or None
 
         job = DigitalHumanJob(
             user_id=user_id,
@@ -789,7 +786,7 @@ class DigitalHumanService:
                     return None
                 ordered = sorted(proj.slides or [], key=lambda s: s.slide_index)
                 target = next((s for s in ordered if s.slide_id == page_spec.get("slide_id")), None)
-                if target is None and isinstance(page_spec.get("slide_index"), int):
+                if target is None and not page_spec.get("slide_id") and isinstance(page_spec.get("slide_index"), int):
                     idx = page_spec["slide_index"]
                     if 0 <= idx < len(ordered):
                         target = ordered[idx]
@@ -848,6 +845,8 @@ class DigitalHumanService:
                         return
                     try:
                         slide_png = self._load_slide_png(user_id, source_type, source_project_id, page)
+                        if source_type != "custom" and not slide_png:
+                            raise DigitalHumanError(409, "slide_missing", "课件画面已移除，请检查来源后重试。")
                         if options.get("presenter_mode") == "fast_2d":
                             page["status"] = "rendering"
                             page["detail"] = "正在用 Qwen3/MiMo 合成语音并极速渲染 2D 头像 + 智能小手…"

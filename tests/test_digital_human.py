@@ -613,6 +613,8 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
             assert ok_up.status_code == 201
             uploaded_id = ok_up.json()["item"]["id"]
 
+            uploaded = client.get("/api/digital-human/avatars").json()["items"]
+            assert [row["id"] for row in uploaded if row["owned"]] == [uploaded_id]
             del_resp = client.request("DELETE", "/api/digital-human/avatars", json={"ids": [uploaded_id]})
             assert del_resp.status_code == 200
             assert del_resp.json()["removed"] == 1
@@ -638,6 +640,15 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
             slides_data = slides_resp.json()["slides"]
             assert len(slides_data) == 2
             assert "封面页的默认讲稿" in slides_data[0]["script"]
+
+            assert slides_data[1]["script"] == ""
+            for page_id, page_index in [("no-longer-there", 0), ("sl-1", 1)]:
+                stale = client.post("/api/digital-human/jobs", json={
+                    "source_type": "landppt", "source_project_id": seed_project_id,
+                    "voice_id": "voice-mimo-1", "avatar_id": "avatar-preset-video",
+                    "pages": [{"slide_id": page_id, "slide_index": page_index, "script": "原文"}],
+                })
+                assert stale.status_code == 409
 
             # 8. Create 2-page video job -> page 1 succeeds, page 2 fails once -> retry finishes cleanly!
             create_resp = client.post(
@@ -671,6 +682,8 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
                 time.sleep(0.2)
             assert job_state["status"] == "partial"
             assert job_state["finished"] == 1
+            assert job_state["pages"][1]["slide_id"] == "sl-2"
+            assert job_state["pages"][1]["script"] == "第二页讲解测试。"
             assert job_state["pages"][0]["status"] == "completed"
             assert job_state["pages"][1]["status"] == "failed"
 
