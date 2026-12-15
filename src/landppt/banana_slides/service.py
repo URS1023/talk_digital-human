@@ -1,4 +1,4 @@
-"""End-to-end orchestration service for the standalone Banana Slides module."""
+"""Image generation and original artwork for a courseware project."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import delete, inspect, select
 from sqlalchemy.orm import selectinload
 
 from ..ai.base import AIMessage, MessageRole
@@ -196,7 +196,7 @@ class BananaTaskState:
 
 
 class BananaSlidesService:
-    """Self-contained service powering the standalone Banana Slides workspace."""
+    """Manage visual source material while keeping the courseware identity stable."""
 
     def __init__(self) -> None:
         self._tasks: Dict[str, BananaTaskState] = {}  # project_id -> latest task
@@ -343,9 +343,44 @@ class BananaSlidesService:
         return await self.get_project(user_id, project_id)
 
     async def delete_project(self, user_id: int, project_id: str) -> None:
-        self.cancel_project_task(user_id, project_id)
+        from ..courseware.service import project_key
+        from ..database.models import Project, SlideData
+        from ..digital_human.models import DigitalHumanJob
+        from ..distribution.models import CoursewareSharePolicy, PublishedEdition, PublishedMedia
+        from ..workspace_hub.assets import WorkspacePlacement
+
         async with AsyncSessionLocal() as session:
             project = await self._load_project(session, user_id, project_id)
+            task = self.get_latest_task(user_id, project_id)
+            if task and task["status"] == "running":
+                raise ValueError("请先停止绘图任务，再删除原稿")
+            connection = await session.connection()
+            tables = await connection.run_sync(lambda sync: set(inspect(sync).get_table_names()))
+            if DigitalHumanJob.__tablename__ in tables and await session.scalar(select(DigitalHumanJob.id).filter_by(
+                user_id=user_id, source_type="banana", source_project_id=project_id
+            ).where(DigitalHumanJob.status.in_(("queued", "running", "processing"))).limit(1)):
+                raise ValueError("原稿正在用于视频制作，请等待任务完成")
+            pid = project_key(user_id, "banana", project_id)
+            linked = await session.scalar(select(Project.id).filter_by(user_id=user_id, project_id=pid))
+            referenced = await session.scalar(
+                select(SlideData.id).join(Project, Project.project_id == SlideData.project_id).where(
+                    Project.user_id == user_id, SlideData.slide_metadata["source_kind"].as_string() == "banana",
+                    SlideData.slide_metadata["source_id"].as_string() == project_id,
+                ).limit(1)
+            )
+            if linked or referenced:
+                raise ValueError("原稿仍有关联课件。为保留原图版本，请先解除课件中的引用。")
+            policies = select(CoursewareSharePolicy.id).filter_by(
+                user_id=user_id, target_kind="banana", target_id=project_id)
+            if CoursewareSharePolicy.__tablename__ in tables:
+                for model in (PublishedMedia, PublishedEdition):
+                    if model.__tablename__ in tables:
+                        await session.execute(delete(model).where(model.policy_id.in_(policies)))
+                await session.execute(delete(CoursewareSharePolicy).filter_by(
+                    user_id=user_id, target_kind="banana", target_id=project_id))
+            if WorkspacePlacement.__tablename__ in tables:
+                await session.execute(delete(WorkspacePlacement).filter_by(
+                    user_id=user_id, kind="banana", asset_id=project_id))
             await session.delete(project)
             await session.commit()
 

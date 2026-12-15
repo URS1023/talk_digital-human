@@ -1,5 +1,7 @@
 {% extends "antd_base.html" %}
-{% block title %}图像课件 · 云智课件{% endblock %}
+{% block title %}{{ artwork.title }} · 视觉原稿 · 云智课件{% endblock %}
 {% block page_data %}
-"page": "banana-slides"
+"page": "banana-slides",
+"artwork": {{ artwork | tojson }},
+"linkedProject": {{ (linked_project | default(none)) | tojson }}
 {% endblock %}

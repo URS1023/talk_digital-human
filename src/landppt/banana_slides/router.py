@@ -1,18 +1,21 @@
-"""FastAPI routes (web page + API endpoints) for the standalone Banana Slides module."""
+"""Authenticated courseware artwork pages and image generation endpoints."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 from typing import Any, Dict, List, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from ..auth.middleware import get_current_user_required
-from ..database.models import User
+from ..courseware.service import project_key
+from ..database.database import AsyncSessionLocal
+from ..database.models import Project, User
 from ..web.route_modules.support import _apply_no_store_headers, templates
 from .gpt_image_client import GPTImageClientError
 from .service import banana_slides_service, resolve_project_file
@@ -117,7 +120,7 @@ def _handle_service_error(exc: Exception) -> HTTPException:
 
 
 # ------------------------------------------------------------------
-# Web Shell Entry Page
+# Artwork is a creation stage. Existing converted decks open in their own editor.
 # ------------------------------------------------------------------
 
 
@@ -126,10 +129,33 @@ async def banana_slides_page(
     request: Request,
     user: User = Depends(get_current_user_required),
 ):
+    query = request.query_params
+    project_id = query.get("project", "").strip()
+    path = "/courseware/artwork/" + quote(project_id, safe="") if project_id else "/library/images"
+    params = [(key, value) for key, value in query.multi_items() if key != "project"]
+    return RedirectResponse(path + ("?" + urlencode(params) if params else ""), status_code=303)
+
+
+@router.get("/courseware/artwork/{source_id}", response_class=HTMLResponse)
+async def courseware_artwork_page(
+    request: Request,
+    source_id: str,
+    user: User = Depends(get_current_user_required),
+):
+    try:
+        artwork = await banana_slides_service.get_project(user.id, source_id)
+    except KeyError as exc:
+        raise HTTPException(404, "没有找到这份原稿") from exc
+
+    pid = project_key(user.id, "banana", source_id)
+    async with AsyncSessionLocal() as db:
+        linked = await db.scalar(select(Project.project_id).filter_by(user_id=user.id, project_id=pid))
+    if linked and request.query_params.get("source") != "1":
+        return _apply_no_store_headers(RedirectResponse(f"/projects/{linked}/edit", status_code=303))
+
     response = templates.TemplateResponse(
-        request,
-        "pages/banana_slides/index.html",
-        {"user": user},
+        request, "pages/banana_slides/index.html",
+        {"user": user, "artwork": artwork, "linked_project": linked},
     )
     return _apply_no_store_headers(response)
 

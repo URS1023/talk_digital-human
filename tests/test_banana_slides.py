@@ -317,9 +317,9 @@ def test_banana_slides_http_routes_and_auth(tmp_path: Path, monkeypatch):
         with TestClient(app) as client:
             client.cookies.set("session_id", session_id)
 
-            page_resp = client.get("/banana-slides")
-            assert page_resp.status_code == 200
-            assert '"page": "banana-slides"' in page_resp.text
+            page_resp = client.get("/banana-slides", follow_redirects=False)
+            assert page_resp.status_code == 303
+            assert page_resp.headers["location"] == "/library/images"
 
             status_resp = client.get("/api/banana-slides/status")
             assert status_resp.status_code == 200
@@ -341,6 +341,17 @@ def test_banana_slides_http_routes_and_auth(tmp_path: Path, monkeypatch):
             )
             assert create_resp.status_code == 200
             project_id = create_resp.json()["project"]["id"]
+
+            artwork = f"/courseware/artwork/{project_id}"
+            bookmark = client.get(f"/banana-slides?project={project_id}&source=1&page=p", follow_redirects=False)
+            assert bookmark.status_code == 303
+            assert bookmark.headers["location"] == f"{artwork}?source=1&page=p"
+            assert client.get("/courseware/artwork/missing").status_code == 404
+            page_resp = client.get(artwork)
+            assert page_resp.status_code == 200
+            assert '"page": "banana-slides"' in page_resp.text
+            assert project_id in page_resp.text
+            assert "no-store" in page_resp.headers["cache-control"]
 
             add_page_resp = client.post(
                 f"/api/banana-slides/projects/{project_id}/pages",
@@ -377,8 +388,37 @@ def test_banana_slides_http_routes_and_auth(tmp_path: Path, monkeypatch):
             assert pdf_resp.status_code == 200
             assert pdf_resp.content.startswith(b"%PDF-")
 
+            # The first deliberate conversion creates the editable deck. Old bookmarks
+            # open it directly. Maintenance stays on the exact original page.
+            conversion = client.post(f"/api/courseware/from-image/{project_id}")
+            assert conversion.status_code == 200
+            pid = conversion.json()["project_id"]
+            entry = client.get(artwork, follow_redirects=False)
+            assert entry.status_code == 303
+            assert entry.headers["location"] == f"/projects/{pid}/edit"
+            original = client.get(f"{artwork}?source=1&page={page_id}")
+            assert original.status_code == 200 and pid in original.text
+            assert client.delete(f"/api/banana-slides/projects/{project_id}").status_code == 400
+            assert client.get(img_url).status_code == 200
+
+            from landppt.services.db_project_manager import DatabaseProjectManager
+            from landppt.distribution.models import CoursewareSharePolicy, PublishedEdition
+
+            assert asyncio.run(DatabaseProjectManager().delete_project(pid, user_id=user.id))
+            with SessionLocal() as db:
+                policy = CoursewareSharePolicy(user_id=user.id, target_kind="banana", target_id=project_id,
+                                               share_ppt_enabled=True, share_ppt_token=project_id)
+                db.add(policy)
+                db.flush()
+                policy_id = policy.id
+                db.add(PublishedEdition(policy_id=policy_id, channel="ppt", content={}))
+                db.commit()
             del_resp = client.delete(f"/api/banana-slides/projects/{project_id}")
             assert del_resp.status_code == 200
+            assert client.get(artwork).status_code == 404
+            with SessionLocal() as db:
+                assert db.get(CoursewareSharePolicy, policy_id) is None
+                assert db.get(PublishedEdition, (policy_id, "ppt")) is None
     finally:
         from landppt.database.models import UserSession
 
