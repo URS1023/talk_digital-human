@@ -4,6 +4,7 @@ import { ArrowLeftOutlined, CheckOutlined, DownloadOutlined, EditOutlined, MoreO
 import { request, type ApiData } from '../api';
 import { asRect, asRegion, centeredRegion, cropRegion, RegionMaskOverlay } from '../components/region-mask-overlay';
 import { fitPicture } from '../components/region-editor';
+import { GalleryPicker } from '../components/gallery-picker';
 import { SlideDocument } from '../components/slide-document';
 import { Figures, NewPages, dragKey, readPicture, type Illustration } from '../components/courseware/materials';
 import PageTools, { type PageTool } from '../components/courseware/page-tools';
@@ -330,6 +331,9 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
           {picture && rect && <div className="cw-tools cw-card"><p>拖动画面中的插图，拖动右下角调整大小。</p>
             <Space><Button type="primary" disabled={saving} onClick={() => void edit({ layer: { rect, image: picture.image,
               book_id: picture.book_id, figure_id: picture.figure_id } }, '保存插图')}>应用插图</Button><Button onClick={reset}>取消</Button></Space></div>}
+          <GalleryPicker disabled={saving} onPick={async file => {
+            const image = await readPicture(file); pick({ image, url: image });
+          }} />
           <Figures key={info.book_id} bookId={info.book_id} pick={pick} busy={saving} />
         </>}
         {tool === '插页' && <NewPages busy={saving} insert={insert} />}
@@ -351,6 +355,9 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
                 if (file && rect) void run('正在准备配图', async () => setPreview(await fitPicture(file, rect)));
               }} />
             <Button disabled={!rect || saving} onClick={() => localPicture.current?.click()}>替换配图</Button>
+            <GalleryPicker disabled={!rect || saving} onPick={async file => {
+              if (rect) setPreview(await fitPicture(file, rect));
+            }} />
           </> : <>
             <Button disabled={saving} onClick={() => setOriginal(v => !v)}>{original ? '查看重绘效果' : '对比原页'}</Button>
             <Button type="primary" disabled={saving} icon={<CheckOutlined />} onClick={() => {

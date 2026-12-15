@@ -95,7 +95,7 @@ def test_original_region_details_delivery_and_per_page_state(workspace, width, l
     assert not errors
 
 
-@pytest.mark.parametrize("method", ["redraw", "file"])
+@pytest.mark.parametrize("method", ["redraw", "file", "gallery"])
 def test_main_vector_region_preview_commit_and_undo(ui_page, method):
     page, load = ui_page
     page.set_viewport_size({"width": 1440 if method == "redraw" else 390, "height": 900})
@@ -139,6 +139,11 @@ def test_main_vector_region_preview_commit_and_undo(ui_page, method):
     if method == "redraw":
         modal.get_by_role("textbox", name="局部重绘要求").fill("换成彩色插画")
         modal.get_by_role("button", name="生成局部重绘预览").click()
+    elif method == "gallery":
+        from test_c4_image_studio_ui import mock_picker, pick
+        reads = mock_picker(page)
+        pick(page)
+        assert any(req.path.endswith("/download/u7_gallery") for req in reads)
     else:
         modal.locator("input[type=file]").set_input_files(dict(name="图.png", mimeType="image/png", buffer=picture("gold")))
     expect(modal.get_by_alt_text("选区修改预览")).to_be_visible()
@@ -171,7 +176,8 @@ def test_main_vector_region_preview_commit_and_undo(ui_page, method):
     assert not state["errors"]
 
 
-def test_studio_region_does_not_flatten_the_slide_or_discard_script(ui_page):
+@pytest.mark.parametrize("use_gallery", [False, True])
+def test_studio_region_does_not_flatten_the_slide_or_discard_script(ui_page, use_gallery):
     page, load = ui_page
     base = "/api/courseware/projects/ui-test"
     rows = [dict(id="p1", index=0, title="课件", script="旧讲稿", kind="vector", digest="a" * 64)]
@@ -194,7 +200,13 @@ def test_studio_region_does_not_flatten_the_slide_or_discard_script(ui_page):
     script.fill("不要覆盖的本地讲稿")
     page.get_by_role("button", name="选区编辑").click()
     page.get_by_role("button", name="选择画面中央").click()
-    page.locator('input[aria-label="选区配图文件"]').set_input_files(dict(name="img.png", mimeType="image/png", buffer=picture()))
+    if use_gallery:
+        from test_c4_image_studio_ui import mock_picker, pick
+        reads = mock_picker(page)
+        pick(page)
+        assert any(req.path.endswith("/download/u7_gallery") for req in reads)
+    else:
+        page.locator('input[aria-label="选区配图文件"]').set_input_files(dict(name="img.png", mimeType="image/png", buffer=picture()))
     page.get_by_role("button", name="应用这一版").click()
     expect(page.get_by_text("已保存选区修改")).to_be_visible()
     expect(script).to_have_value("不要覆盖的本地讲稿")

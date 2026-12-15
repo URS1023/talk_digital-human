@@ -32,6 +32,7 @@ import {
   UploadOutlined,
 } from '@ant-design/icons';
 import type { ApiData } from '../api';
+import { GalleryPicker } from '../components/gallery-picker';
 import { MaskCanvas, SlideshowOverlay } from '../components/banana-slides/mask-canvas';
 import {
   bananaApi,
@@ -804,7 +805,7 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
 
                       </>}
                       <div>
-                        <Space style={{ justifyContent: 'space-between', width: '100%', marginBottom: 6 }}>
+                        <Space wrap style={{ justifyContent: 'space-between', width: '100%', marginBottom: 6 }}>
                           <span style={{ fontSize: 12, fontWeight: 600 }}>{editMode === 'replace' ? '选择一张配图' : '参考素材（最多 7 张）'}</span>
                           <>
                             <input
@@ -821,6 +822,7 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
                             <Button size="small" disabled={!!busyAction || taskRunning} icon={<UploadOutlined />} onClick={() => materialFileRef.current?.click()}>
                               上传素材
                             </Button>
+                            <GalleryPicker small disabled={!!busyAction || taskRunning} onPick={handleUploadMaterial} />
                           </>
                         </Space>
                         {(activeProject.materials || []).length > 0 ? (

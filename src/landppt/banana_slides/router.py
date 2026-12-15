@@ -9,7 +9,8 @@ from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
+from starlette.datastructures import UploadFile as FormFile
 from sqlalchemy import select
 
 from ..auth.middleware import get_current_user_required
@@ -17,6 +18,7 @@ from ..courseware.service import project_key
 from ..database.database import AsyncSessionLocal
 from ..database.models import Project, SlideData, User
 from ..web.route_modules.support import _apply_no_store_headers, templates
+from . import image_studio as studio
 from .gpt_image_client import GPTImageClientError
 from .service import banana_slides_service, resolve_project_file
 
@@ -635,3 +637,91 @@ async def export_pdf(
         )
     except Exception as exc:
         raise _handle_service_error(exc)
+
+
+@router.get("/image-studio", response_class=HTMLResponse)
+async def image_studio_page(request: Request, user: User = Depends(get_current_user_required)):
+    return _apply_no_store_headers(templates.TemplateResponse(
+        request, "pages/image/image_studio.html", {"user": user},
+    ))
+
+
+@router.get("/api/image-studio")
+async def image_studio_dashboard(response: Response, lookup: str = "", user: User = Depends(get_current_user_required)):
+    _apply_no_store_headers(response)
+    jobs = await studio.history(user.id)
+    try:
+        engine = await studio.resolve_engine()
+    except Exception as exc:
+        logger.warning("Studio config unavailable (%s)", type(exc).__name__)
+        engine = studio.StudioEngine(unavailable="暂时无法读取绘图配置，请稍后刷新。")
+    expected = studio.submission_key(user.id, lookup) if len(lookup) == 32 else None
+    return {"settings": engine.public(), "jobs": await studio.public_history(user.id, jobs),
+            "recovered_id": next((j.id for j in jobs if j.id == expected), None),
+            "max_batches": studio.MAX_BATCHES}
+
+
+@router.post("/api/image-studio/jobs")
+async def create_image_studio_job(request: Request, response: Response, user: User = Depends(get_current_user_required)):
+    _apply_no_store_headers(response)
+    if int(request.headers.get("content-length") or 0) > studio.MAX_TOTAL + 128 * 1024:
+        raise HTTPException(413, "参考图合计不得超过 24 MB")
+    async with request.form(max_files=4, max_fields=2, max_part_size=64 * 1024) as form:
+        if form.keys() - {"options", "references"} or len(form.getlist("options")) != 1:
+            raise HTTPException(422, "请检查生成选项和参考图")
+        try:
+            options = studio.StudioOptions.model_validate_json(form.get("options"))
+        except (TypeError, ValidationError) as exc:
+            raise HTTPException(422, "请填写画面描述，检查画幅、风格、分辨率和生成数量") from exc
+        uploads = []
+        for file in form.getlist("references"):
+            if not isinstance(file, FormFile):
+                raise HTTPException(422, "请直接上传参考图文件")
+            uploads.append((await file.read(studio.MAX_FILE + 1), file.content_type))
+    try:
+        return await studio.submit(user.id, options, uploads)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Could not submit studio job (%s)", type(exc).__name__)
+        raise HTTPException(503, "暂时无法提交，请刷新记录后再试") from exc
+
+
+@router.get("/api/image-studio/jobs/{job_id}")
+async def image_studio_progress(job_id: str, response: Response, user: User = Depends(get_current_user_required)):
+    _apply_no_store_headers(response)
+    job = await studio.get_job(user.id, job_id)
+    if job.active_user:
+        await studio.expire_interrupted(user.id)
+        job = await studio.get_job(user.id, job_id)
+    return (await studio.public_history(user.id, [job]))[0]
+
+
+@router.post("/api/image-studio/jobs/{job_id}/stop")
+async def stop_image_studio_job(job_id: str, user: User = Depends(get_current_user_required)):
+    return await studio.stop_pending(user.id, job_id)
+
+
+@router.get("/api/image-studio/jobs/{job_id}/images/{index}")
+async def image_studio_result(job_id: str, index: int, download: bool = False,
+                              user: User = Depends(get_current_user_required)):
+    _, path = await studio.result_file(user.id, job_id, index)
+    return _apply_no_store_headers(FileResponse(
+        path, media_type="image/webp", filename=f"studio-{job_id[:8]}-{index + 1}.webp" if download else None,
+        headers={"X-Content-Type-Options": "nosniff"},
+    ))
+
+
+@router.post("/api/image-studio/jobs/{job_id}/images/{index}/save")
+async def save_image_studio_result(job_id: str, index: int, user: User = Depends(get_current_user_required)):
+    return await studio.save(user.id, job_id, index)
+
+
+@router.delete("/api/image-studio/jobs/{job_id}")
+async def delete_image_studio_job(job_id: str, user: User = Depends(get_current_user_required)):
+    return {"removed": await studio.remove(user.id, job_id)}
+
+
+@router.delete("/api/image-studio/jobs")
+async def clear_image_studio_history(user: User = Depends(get_current_user_required)):
+    return {"removed": await studio.remove(user.id, None)}

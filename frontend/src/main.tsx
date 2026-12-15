@@ -51,6 +51,7 @@ const pages = Object.fromEntries(Object.entries({
   ...sectionLoaders,
   'template-selection': sectionLoaders.templates,
   'courseware-studio': () => import('./pages/courseware-studio'),
+  'image-studio': () => import('./pages/image-generation'),
   auth: () => import('./pages/auth'),
   'generator-workspace': () => import('./pages/generator-chrome'),
   presentation: () => import('./pages/presentation'),
@@ -88,7 +89,7 @@ function LandPPT({ initial }: { initial: ShellData & Record<string, any> }) {
     </Suspense></PageBoundary>;
   }, [view]);
   const workspace = isAdminPage(data.page) ? <AdminShell data={data}>{page}</AdminShell>
-    : ['presentation', 'courseware-studio'].includes(data.page) ? page
+    : ['presentation', 'courseware-studio', 'image-studio', 'image-generation'].includes(data.page) ? page
     : <Shell data={data}>{data.user?.is_admin && <AdminEntry page={data.page} />}{page}</Shell>;
   return <CreationDraftProvider key={`${data.user?.username || 'guest'}:${!!data.user?.is_admin}`}>
     <NavigationPending.Provider value={pending}>{workspace}</NavigationPending.Provider>

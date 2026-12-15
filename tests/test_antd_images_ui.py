@@ -131,10 +131,63 @@ def gallery(page, load):
     return state
 
 
+def studio_job(**overrides):
+    return dict(id="a" * 32, created_at=1790870400, running=False, results=[dict(index=0, width=144, height=96)],
+                options=dict(prompt="之前的图片", negative_prompt="不出现水印", aspect_ratio="3:4",
+                             resolution="1K", count=1, style="", reference_count=0)) | overrides
+
+
+def studio_api(page):
+    from email.parser import BytesParser
+    from email.policy import default
+
+    state = dict(writes=[], reads=[], jobs=[], errors=[], failed=False,
+                 settings=dict(configured=True, references=True, reason="",
+                               styles=[dict(id="teaching-illustration", name="教学插画", color="#253845", accent="#ffc700")]))
+
+    def api(route):
+        request = route.request
+        path = urlsplit(request.url).path
+        if request.method == "GET":
+            state["reads"].append(path)
+            if path == "/api/image-studio":
+                lookup = parse_qs(urlsplit(request.url).query).get("lookup")
+                recovered = state["jobs"][0]["id"] if lookup and state["jobs"] else None
+                route.fulfill(json=dict(settings=state["settings"], jobs=state["jobs"], max_batches=20, recovered_id=recovered))
+            elif "/images/" in path:
+                route.fulfill(body=PNG, content_type="image/png", headers={"content-disposition": 'attachment; filename="studio.png"'})
+            else:
+                route.fulfill(json=state["jobs"][0])
+        elif request.method == "DELETE":
+            state["writes"].append((path, "DELETE", None))
+            state["jobs"] = []
+            route.fulfill(json=dict(removed=1))
+        elif path.endswith("/save"):
+            state["writes"].append((path, "POST", None))
+            route.fulfill(json=dict(image_id="u1_gallery"))
+        else:
+            header = "Content-Type: " + request.headers["content-type"] + "\r\n\r\n"
+            form = BytesParser(policy=default).parsebytes(header.encode() + request.post_data_buffer)
+            fields = list(form.iter_parts())
+            options = json.loads(fields[0].get_payload(decode=True))
+            state["writes"].append((path, options, [part.get_payload(decode=True) for part in fields[1:]]))
+            if state["failed"]:
+                return route.fulfill(status=503, json=dict(detail="绘图服务暂时不可用"))
+            results = [dict(index=i, width=144, height=96) for i in range(options["count"])]
+            job = studio_job(options={**options, "reference_count": len(fields) - 1}, results=results)
+            state["jobs"] = [job]
+            route.fulfill(json=job)
+
+    page.route("**/api/image-studio**", api)
+    page.on("pageerror", lambda error: state["errors"].append(str(error)))
+    return state
+
+
 def generation(page, load):
-    state = image_api(page)
+    state = studio_api(page)
     load("pages/image/image_generation_test.html", path="/image-generation-test")
-    page.get_by_role("heading", name="AI 图片生成", exact=True).wait_for()
+    page.get_by_role("heading", name="AI 生图台", exact=True).wait_for()
+    page.wait_for_url("**/image-studio")
     return state
 
 
@@ -372,7 +425,7 @@ def test_download_uses_attachment_filename_and_zip_payload(ui_page):
     state = gallery(page, load)
     with page.expect_download() as downloaded:
         page.locator(".image-card").first.get_by_role(
-            "button", name="下载", exact=True
+            "button", name="下载 结构化网络示意", exact=True
         ).click()
     assert downloaded.value.suggested_filename == "素材.png"
     page.get_by_role("button", name="批量选择", exact=True).click()
@@ -387,149 +440,93 @@ def test_download_uses_attachment_filename_and_zip_payload(ui_page):
     )
 
 
-@pytest.mark.parametrize(
-    "provider,quality",
-    [
-        ("DALL-E 3", "standard"),
-        ("OpenAI 图片", "standard"),
-        ("Gemini", None),
-        ("SiliconFlow", "standard"),
-        ("Stable Diffusion", "standard"),
-    ],
-)
-def test_generate_retains_request_contract_and_image_dimensions(
-    ui_page, provider, quality
-):
+@pytest.mark.parametrize("ratio", ["16:9", "9:16", "3:4", "4:3", "1:1"])
+def test_generate_uses_shared_config_and_selected_image_dimensions(ui_page, ratio):
     page, load = ui_page
     state = generation(page, load)
-    page.get_by_label("提示词", exact=True).fill("画一张简洁的流程图")
-    select(page, "AI 提供者", provider)
+    assert page.get_by_label("AI 提供者").count() == 0
+    page.get_by_label("正向提示词", exact=True).fill("画一张简洁的流程图")
+    page.get_by_label("负向提示词", exact=True).fill("模糊文字")
+    page.get_by_role("radio", name=ratio, exact=True).check()
+    page.get_by_role("radio", name="1K", exact=True).check()
+    select(page, "风格预设", "教学插画")
     page.get_by_role("button", name="生成图片", exact=True).click()
-    page.get_by_text("生成成功", exact=True).wait_for()
-    values = state["writes"][0][2]
-    assert values == dict(
-        prompt="画一张简洁的流程图",
-        provider={
-            "DALL-E 3": "dalle",
-            "OpenAI 图片": "openai_image",
-            "Gemini": "gemini",
-            "SiliconFlow": "siliconflow",
-            "Stable Diffusion": "stable_diffusion",
-        }[provider],
-        width=1792,
-        height=1024,
-        quality=quality,
-    )
-    assert (
-        page.locator(".image-result img").get_attribute("src")
-        == "/api/image/view/generated?width=1792px&height=1024px"
-    )
-    assert (
-        len(json.loads(page.evaluate("localStorage.getItem('imageGenerationHistory')")))
-        == 1
-    )
+    page.get_by_text("已生成 1 张", exact=True).wait_for()
+    path, values, refs = state["writes"][0]
+    assert path == "/api/image-studio/jobs" and not refs and len(values.pop("request_id")) == 32
+    assert values == dict(prompt="画一张简洁的流程图", negative_prompt="模糊文字", style="teaching-illustration",
+                          aspect_ratio=ratio, resolution="1K", count=1)
+    assert page.get_by_alt_text("生成结果 1").get_attribute("src") == path + "/" + "a" * 32 + "/images/0"
+    assert page.get_by_text("原图 144 × 96 px").is_visible()
+    assert page.evaluate("localStorage.getItem('imageGenerationHistory')") is None
+    assert not state["errors"]
 
 
 def test_generation_validation_failure_and_retry_keep_user_input(ui_page):
     page, load = ui_page
-    generation(page, load)
+    state = generation(page, load)
     page.get_by_role("button", name="生成图片", exact=True).click()
-    page.get_by_text("请输入提示词", exact=True).wait_for()
-    page.get_by_label("提示词", exact=True).fill(
-        "<script>window.injected=true</script>"
-    )
-    select(page, "AI 提供者", "OpenAI 图片")
-    writes = []
-
-    def generate(route):
-        writes.append(route.request.post_data_json)
-        route.fulfill(
-            status=502 if len(writes) == 1 else 200,
-            json=(
-                dict(detail="提供者暂时不可用")
-                if len(writes) == 1
-                else dict(success=True, image_path="/api/image/view/generated")
-            ),
-        )
-
-    page.route("**/api/image/generate", generate)
+    page.get_by_text("请填写正向提示词，描述想要的画面。", exact=True).wait_for()
+    field = page.get_by_label("正向提示词", exact=True)
+    field.fill("<script>window.injected=true</script>")
+    state["failed"] = True
     page.get_by_role("button", name="生成图片", exact=True).click()
-    page.get_by_text("提供者暂时不可用", exact=True).wait_for()
-    assert (
-        page.get_by_label("提示词", exact=True).input_value()
-        == "<script>window.injected=true</script>"
-    )
+    page.get_by_text("绘图服务暂时不可用", exact=True).wait_for()
+    assert field.input_value() == "<script>window.injected=true</script>"
+    state["failed"] = False
     page.get_by_role("button", name="生成图片", exact=True).click()
-    page.get_by_text("生成成功", exact=True).wait_for()
-    assert writes[0] == writes[1]
+    page.get_by_text("已生成 1 张", exact=True).wait_for()
+    assert state["writes"][0] == state["writes"][1]
     assert not page.evaluate("!!window.injected")
 
 
-def test_historical_result_restores_prompt_and_clear_never_deletes_images(ui_page):
+def test_historical_result_restores_prompt_and_clear_never_deletes_gallery_images(ui_page):
     page, load = ui_page
-    item = dict(
-        id=1,
-        imageUrl="/api/image/view/old?width=640px",
-        prompt="之前的图片",
-        provider="dalle",
-        timestamp="2026/10/11 10:00",
-    )
-    page.add_init_script(
-        "localStorage.setItem('imageGenerationHistory', "
-        + json.dumps(json.dumps([item]))
-        + ");"
-    )
-    state = generation(page, load)
-    page.get_by_role("button", name="查看历史：之前的图片", exact=True).click()
-    assert page.get_by_label("提示词", exact=True).input_value() == "之前的图片"
-    assert page.locator(".image-result img").get_attribute("src") == item["imageUrl"]
-    page.get_by_role("button", name="清空历史", exact=True).click()
-    page.get_by_role("dialog").get_by_role("button", name="确认", exact=True).click()
-    page.get_by_text("暂无生成记录", exact=True).wait_for()
-    assert page.evaluate("localStorage.getItem('imageGenerationHistory')") is None
+    state = studio_api(page)
+    state["jobs"] = [studio_job()]
+    load("pages/image/image_studio.html", path="/image-studio")
+    page.get_by_label("正向提示词", exact=True).fill("新草稿")
+    page.get_by_role("button", name="生成历史", exact=True).click()
+    page.get_by_role("button", name="查看历史 之前的图片", exact=True).click()
+    assert page.get_by_label("正向提示词", exact=True).input_value() == "之前的图片"
+    assert page.get_by_label("负向提示词", exact=True).input_value() == "不出现水印"
+    assert page.get_by_role("radio", name="3:4", exact=True).is_checked()
+    assert page.get_by_role("radio", name="1K", exact=True).is_checked()
     assert not state["writes"]
+    page.get_by_role("button", name="生成历史", exact=True).click()
+    page.get_by_role("button", name="清空历史", exact=True).click()
+    page.get_by_role("button", name="确认删除", exact=True).click()
+    page.get_by_text("暂无生成记录", exact=True).wait_for()
+    assert state["writes"] == [("/api/image-studio/jobs", "DELETE", None)]
 
 
-@pytest.mark.parametrize(
-    "history",
-    [
-        "invalid JSON",
-        '{"id":1}',
-        '[null,{"id":1,"imageUrl":"javascript:alert(1)","prompt":"x","provider":"dalle","timestamp":"today"}]',
-    ],
-)
-def test_malformed_history_does_not_crash_or_render_unsafe_urls(ui_page, history):
+@pytest.mark.parametrize("history", [
+    "invalid JSON", '{"id":1}',
+    '[null,{"id":1,"imageUrl":"javascript:alert(1)","prompt":"其他账号的图片","provider":"dalle","timestamp":"today"}]',
+])
+def test_unscoped_legacy_history_is_never_loaded_or_rendered(ui_page, history):
     page, load = ui_page
-    page.add_init_script(
-        "localStorage.setItem('imageGenerationHistory', " + json.dumps(history) + ");"
-    )
-    generation(page, load)
-    assert page.get_by_text("暂无生成记录", exact=True).is_visible()
+    page.add_init_script("localStorage.setItem('imageGenerationHistory', " + json.dumps(history) + ");")
+    state = generation(page, load)
+    assert not page.get_by_text("其他账号的图片").count()
+    assert not page.locator('[src^="javascript:"]').count()
     assert page.get_by_role("button", name="生成图片", exact=True).is_enabled()
+    page.get_by_role("button", name="生成历史", exact=True).click()
+    page.get_by_text("暂无生成记录", exact=True).wait_for()
+    assert not state["writes"] and not state["errors"]
 
 
 def test_provider_status_failure_can_retry_without_generating(ui_page):
     page, load = ui_page
-    state = image_api(page)
-    count = []
-
-    def status(route):
-        count.append(1)
-        route.fulfill(
-            status=503 if len(count) == 1 else 200,
-            json=(
-                dict(detail="状态服务不可用")
-                if len(count) == 1
-                else dict(status="disabled", available_providers=[])
-            ),
-        )
-
-    page.route("**/api/image/status", status)
+    state = studio_api(page)
+    state["settings"].update(configured=False, references=False, reason="图片生成尚未启用，请联系管理员。")
+    page.route("**/api/image-studio", lambda r: r.fulfill(status=503, json=dict(detail="状态服务不可用")), times=1)
     load("pages/image/image_generation_test.html", path="/image-generation-test")
     page.get_by_text("状态加载失败", exact=True).wait_for()
     page.get_by_role("button", name="重试", exact=True).click()
-    page.get_by_text("图片服务未启用，请在系统配置中检查设置。", exact=True).wait_for()
-    assert len(count) == 2
+    page.get_by_text("图片生成尚未启用，请联系管理员。", exact=True).wait_for()
+    assert page.get_by_role("button", name="生成图片", exact=True).is_disabled()
+    assert page.get_by_label("正向提示词", exact=True).is_enabled()
     assert not state["writes"]
 
 
@@ -537,42 +534,35 @@ def test_generation_waits_without_fake_percent_or_duplicate_requests(ui_page):
     page, load = ui_page
     page.add_init_script(
         """const originalFetch=window.fetch; window.generationRequests=0;
-        window.fetch=(url,...args)=>String(url)==='/api/image/generate'
+        window.fetch=(url,...args)=>String(url)==='/api/image-studio/jobs'
           ? (window.generationRequests++, new Promise(resolve=>{window.finishGeneration=()=>originalFetch(url,...args).then(resolve)}))
           : originalFetch(url,...args);"""
     )
-    generation(page, load)
-    page.get_by_label("提示词", exact=True).fill("简洁的示意图")
-    select(page, "AI 提供者", "DALL-E 3")
+    state = generation(page, load)
+    page.get_by_label("正向提示词", exact=True).fill("简洁的示意图")
     page.get_by_role("button", name="生成图片", exact=True).click()
-    page.get_by_text("正在生成，已用时 0 秒…", exact=True).wait_for()
+    page.wait_for_function("window.generationRequests===1")
     assert page.get_by_role("button", name="生成图片", exact=True).is_disabled()
-    assert page.get_by_label("提示词", exact=True).is_disabled()
-    page.locator(".image-generation-page form").evaluate(
-        "form=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))"
-    )
+    assert page.get_by_label("正向提示词", exact=True).is_disabled()
+    page.locator(".image-studio form").evaluate("form=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))")
     page.wait_for_timeout(50)
     assert page.evaluate("window.generationRequests") == 1
     assert page.get_by_role("progressbar").count() == 0
     page.evaluate("window.finishGeneration()")
-    page.get_by_text("生成成功", exact=True).wait_for()
-    assert page.get_by_role("button", name="生成图片", exact=True).is_enabled()
+    page.get_by_text("已生成 1 张", exact=True).wait_for()
+    assert len(state["writes"]) == 1 and page.get_by_role("button", name="生成图片", exact=True).is_enabled()
 
 
 @pytest.mark.parametrize("path", ["", "javascript:alert(1)"])
 def test_invalid_generation_result_keeps_retry_available(ui_page, path):
     page, load = ui_page
     generation(page, load)
-    page.route(
-        "**/api/image/generate",
-        lambda route: route.fulfill(json=dict(success=True, image_path=path)),
-    )
-    page.get_by_label("提示词", exact=True).fill("简洁的示意图")
-    select(page, "AI 提供者", "DALL-E 3")
+    page.route("**/api/image-studio/jobs", lambda r: r.fulfill(json=studio_job(id=path)))
+    page.get_by_label("正向提示词", exact=True).fill("简洁的示意图")
     page.get_by_role("button", name="生成图片", exact=True).click()
-    page.get_by_text("生成结果缺少有效的图片链接，请重试。", exact=True).wait_for()
+    page.get_by_text("未收到完整的生成记录。请先刷新进度，避免重复绘制。", exact=True).wait_for()
     assert page.get_by_role("button", name="生成图片", exact=True).is_enabled()
-    assert not page.locator(".image-result img").count()
+    assert not page.locator(".is-stage img").count()
 
 
 def test_failed_detail_read_blocks_edit_and_can_retry(ui_page):
@@ -618,7 +608,8 @@ def test_delete_failure_keeps_confirmation_and_retry_payload(ui_page):
         )
 
     page.route("**/api/image/delete/image-0", remove)
-    page.get_by_role("button", name="删除 结构化网络示意", exact=True).click()
+    page.get_by_role("button", name="结构化网络示意 更多操作", exact=True).click()
+    page.get_by_role("menuitem", name="删除", exact=True).click()
     dialog = page.get_by_role("dialog", name="删除图片", exact=True)
     dialog.get_by_role("button", name="确认", exact=True).click()
     page.get_by_text("删除暂时不可用", exact=True).wait_for()

@@ -5,6 +5,7 @@ import { request } from '../api';
 import { readPicture } from './courseware/materials';
 import { SlideDocument } from './slide-document';
 import { asRect, centeredRegion, cropRegion, RegionMaskOverlay, type Region, type RegionRect } from './region-mask-overlay';
+import { GalleryPicker } from './gallery-picker';
 import './region-editor.css';
 
 type Snapshot = { html: string; version: number; digest: string };
@@ -134,6 +135,9 @@ export function RegionEditor({ projectId, slideId, initialHtml, check, sync, onC
               if (file && rect) void run('正在准备配图', async () => showPreview(await fitPicture(file, rect)));
             }} />
           <Button disabled={disabled || !rect} icon={<PictureOutlined />} onClick={() => fileRef.current?.click()}>替换配图</Button>
+          <GalleryPicker disabled={disabled || !rect} onPick={file => run('正在准备配图', async () => {
+            if (rect) showPreview(await fitPicture(file, rect));
+          })} />
           {undo && <Button disabled={disabled} icon={<UndoOutlined />} onClick={() => void run('正在撤销', async current => {
             const result = await request(path, 'PATCH', { version: current.version, digest: current.digest, restore: undo.version });
             finish(current, { ...undo, version: result.version }); setUndo(undefined); message.success('已撤销选区修改');

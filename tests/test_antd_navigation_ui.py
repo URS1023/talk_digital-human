@@ -46,7 +46,8 @@ ROUTES = {
     "/admin/credits": ("pages/admin/credits.html", "积分管理", "admin-credits"),
     "/admin/community": ("pages/admin/community.html", "运营设置", "admin-community"),
     "/research": ("pages/project/research_status.html", "深度研究", "research"),
-    "/image-generation-test": ("pages/image/image_generation_test.html", "AI 图片生成", "image-generation"),
+    "/image-generation-test": ("pages/image/image_generation_test.html", "AI 生图台", "image-generation"),
+    "/image-studio": ("pages/image/image_studio.html", "AI 生图台", "image-studio"),
     "/sponsors": ("pages/community/sponsor_thanks.html", "赞助感谢", "sponsor-thanks"),
 }
 PATHS = [
@@ -201,6 +202,15 @@ def test_ordinary_shell_pages_share_navigation_from_detail(ui_page, detail_proje
     expect(page.locator("#appMain")).to_have_attribute("aria-busy", "false")
     assert page.evaluate("window.navMarker") == "detail-start"
     assert sum(read["kind"] == "document" for read in state["reads"]) == 1
+    if path == "/image-generation-test":
+        page.wait_for_url("**/image-studio")
+        expect(page.locator(".app-sidebar, .app-header")).to_have_count(0)
+        expect(page.get_by_role("link", name="本地图床")).to_have_attribute("href", "/image-gallery")
+        page.go_back()
+        expect(page.get_by_role("heading", name=detail_project["title"], exact=True)).to_be_visible()
+        assert page.evaluate("window.navMarker") == "detail-start"
+        assert not state["errors"]
+        return
     if path == "/admin/community":
         assert page.locator("#communityBlueprint").count() == 1
     open_navigation(page, "/projects")
