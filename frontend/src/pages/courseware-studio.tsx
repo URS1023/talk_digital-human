@@ -9,7 +9,7 @@ import './courseware-studio.css';
 type Rect = { x: number; y: number; w: number; h: number };
 type Line = Rect & { text: string; confidence: number; suggestion?: string };
 type Slide = { id: string; index: number; kind: string; title: string; script: string; digest: string };
-type Info = { html: string; digest: string; version: number; reference: string; regions: Line[]; history: { version: number; label: string; created: number }[] };
+type Info = { book_id?: string; source_pages?: number[]; html: string; digest: string; version: number; reference: string; regions: Line[]; history: { version: number; label: string; created: number }[] };
 type Deck = { version: number; title: string; slides: Slide[] };
 type Tool = '校对' | '插图' | '重绘' | '插页' | '历史';
 const fit = (num: number, max = 1) => Math.max(0, Math.min(max, num));
@@ -239,7 +239,7 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
               <Button onClick={reset}>取消</Button></Space>
             <small>校对会添加可编辑的文字层。复杂背景可使用框选重绘。</small>
           </div>}
-          <details><summary>查看原文与大纲</summary><Input.TextArea readOnly value={reference} rows={5} />
+          <details><summary>{info.source_pages?.length ? '教材原文 · 第 ' + info.source_pages.join('、') + ' 页' : '查看原文与大纲'}</summary><Input.TextArea readOnly value={reference} rows={5} />
             {rect && <Button size="small" onClick={() => {
               const area = document.querySelector<HTMLTextAreaElement>('.cw-tools details textarea');
               const segment = area?.value.slice(area.selectionStart, area.selectionEnd);
@@ -254,7 +254,7 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
           {picture && rect && <div className="cw-tools cw-card"><p>拖动画面中的插图，拖动右下角调整大小。</p>
             <Space><Button type="primary" disabled={saving} onClick={() => void edit({ layer: { rect, image: picture.image,
               book_id: picture.book_id, figure_id: picture.figure_id } }, '保存插图')}>应用插图</Button><Button onClick={reset}>取消</Button></Space></div>}
-          <Figures pick={pick} busy={saving} />
+          <Figures key={info.book_id} bookId={info.book_id} pick={pick} busy={saving} />
         </>}
         {tool === '插页' && <NewPages busy={saving} insert={insert} />}
         {tool === '重绘' && <div className="cw-tools">

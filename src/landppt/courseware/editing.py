@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
+import json
 import re
 import time
 import uuid
@@ -69,6 +70,23 @@ def overview(uid, pid):
         return dict(project_id=pid, title=p.title, version=p.version, slides=slides)
 
 
+def textbook_excerpt(uid, metadata):
+    """Only use cited pages from the author's own textbook, not the entire volume."""
+    if metadata.get("source_kind") != "textbook" or not metadata.get("book_id"):
+        return ""
+    numbers = [n for n in metadata.get("source_pages") or [] if isinstance(n, int) and n > 0]
+    if not numbers:
+        return ""
+    from ..eduslide.router import _project_path
+
+    try:
+        book = _project_path(uid, metadata["book_id"])
+        pages = json.loads((book / "project.json").read_text(encoding="utf-8")).get("pages") or []
+        return "\n".join(f"第 {n} 页\n{str(pages[n - 1])[:4000]}" for n in numbers[:6] if n <= len(pages))
+    except (HTTPException, OSError, ValueError, TypeError, KeyError):
+        return ""  # Removing the original book must never make its saved lessons unreadable.
+
+
 def describe(uid, pid, sid):
     with SessionLocal() as db:
         p = project(db, uid, pid)
@@ -79,9 +97,13 @@ def describe(uid, pid, sid):
         reference = str(md.get("source_text") or "")
         if not reference:
             reference = "\n".join([row.title, *map(str, entry.get("content_points") or [])])
+        excerpt = textbook_excerpt(uid, md)
+        if excerpt:
+            reference = excerpt + "\n" + reference
         history = db.scalars(select(PageRevision).options(defer(PageRevision.snapshot))
                              .filter_by(project_id=pid, slide_id=sid).order_by(PageRevision.id.desc()).limit(30))
         return dict(html=row.html_content, version=p.version, digest=digest(row), reference=reference,
+                    book_id=md.get("book_id"), source_pages=md.get("source_pages") or [],
                     regions=md.get("ocr_regions") or [], history=[
                         dict(version=r.version, label=r.label, created=r.created_at) for r in history])
 

@@ -18,7 +18,7 @@ export async function readPicture(file: File) {
   });
 }
 
-export function Figures({ pick, busy }: { pick: (pic: Illustration) => void; busy: boolean }) {
+export function Figures({ pick, busy, bookId }: { pick: (pic: Illustration) => void; busy: boolean; bookId?: string }) {
   const [books, setBooks] = useState<ApiData[]>([]);
   const [book, setBook] = useState('');
   const [query, setQuery] = useState('');
@@ -31,10 +31,10 @@ export function Figures({ pick, busy }: { pick: (pic: Illustration) => void; bus
     const ac = new AbortController();
     void request('/api/eduslide/projects', 'GET', undefined, ac.signal).then(list => {
       if (ac.signal.aborted) return;
-      setBooks(list as ApiData[]); setBook(prev => prev || list[0]?.id || '');
+      setBooks(list as ApiData[]); setBook(prev => (list as ApiData[]).some(item => item.id === (prev || bookId)) ? (prev || bookId || '') : list[0]?.id || '');
     }).catch(e => { if (!ac.signal.aborted) setError(e.message); });
     return () => ac.abort();
-  }, [retry]);
+  }, [retry, bookId]);
   useEffect(() => {
     if (!book) return;
     const ac = new AbortController();
