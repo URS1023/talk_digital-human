@@ -7,7 +7,11 @@ type Links = { studio_url: string; video_url: string; publish_url: string };
 export async function openImageDeck(id: string, target: keyof Links) {
   const res = await fetch('/api/courseware/from-image/' + encodeURIComponent(id), { method: 'POST' });
   const json = await res.json();
-  if (!res.ok || !json[target]) throw new Error(json.detail || '暂时无法打开课件，请稍后重试');
+  if (target === 'video_url' && res.status === 409 && json.detail?.code === 'partially_drawn') {
+    location.assign('/digital-human?tab=video&source=banana&project=' + encodeURIComponent(id));
+    return;
+  }
+  if (!res.ok || !json[target]) throw new Error(json.detail?.message || json.detail || '暂时无法打开课件，请稍后重试');
   location.assign(json[target]);
 }
 

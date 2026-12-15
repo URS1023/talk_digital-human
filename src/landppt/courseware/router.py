@@ -46,6 +46,8 @@ async def upload(file: UploadFile, user: User = Depends(get_current_user_require
 def from_image(source_id: str, user: User = Depends(get_current_user_required)):
     try:
         return links(service.image_project(user.id, source_id))
+    except service.IncompleteImageDeck as exc:
+        raise HTTPException(409, {"code": "partially_drawn", "message": str(exc)}) from exc
     except (LookupError, FileNotFoundError) as exc:
         raise HTTPException(404, "图像课件或原图不存在") from exc
     except ValueError as exc:

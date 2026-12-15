@@ -200,6 +200,10 @@ def import_pptx(user_id: int, title: str, raw: bytes) -> str:
     return create_deck(user_id, title, pages, source_kind="pptx", source_id=digest)
 
 
+class IncompleteImageDeck(ValueError):
+    """Only the completed artwork is available for a partial narration."""
+
+
 def image_project(user_id: int, project_id: str) -> str:
     from ..banana_slides.models import BananaProject
     from ..banana_slides.service import resolve_project_file
@@ -214,7 +218,7 @@ def image_project(user_id: int, project_id: str) -> str:
         pages = []
         for pg in source.pages:
             if not pg.current_image_path:
-                raise ValueError("请先完成所有页面的生图，或在精修台单独插入已完成的页面")
+                raise IncompleteImageDeck("请先完成所有页面的生图，或在精修台单独插入已完成的页面")
             image = resolve_project_file(user_id, project_id, pg.current_image_path)
             points = pg.get_outline_points()
             pages.append({"title": pg.title, "source_page_id": pg.id, "image_bytes": image.read_bytes(),
