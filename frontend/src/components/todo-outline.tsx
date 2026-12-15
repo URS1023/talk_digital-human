@@ -5,6 +5,21 @@ import { request, type ApiData } from '../api';
 import { modalFocus } from './modal-focus';
 import { type OutlineController, type OutlineState } from '../controllers/outline-controller';
 import { createOutlineStreamView } from '../controllers/outline-stream-view';
+import { YUNZHI_ICONS, YunzhiIcon } from './yunzhi-assets';
+import './todo-outline.css';
+
+function extractLiveSlideTitles(raw: string): string[] {
+  if (!raw) return [];
+  const titles: string[] = [];
+  const regex = /"title"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(raw)) !== null) {
+    const cleaned = match[1].replace(/\\"/g, '"').replace(/\\n/g, ' ').trim();
+    if (cleaned.length >= 2 && cleaned.length <= 90) titles.push(cleaned);
+  }
+  // Skip deck-level title when slides have started appearing
+  return titles.length > 1 ? titles.slice(1) : titles;
+}
 
 const GEN_STAGES = ['准备资料', '撰写大纲', '校验结构'];
 // Backend steps: file_process/research_* → init/generating → validating; cached results skip to the end.
@@ -36,10 +51,16 @@ export function TodoOutline({ projectId, unattendedActive, readOnly, controller 
     return controller.subscribe(setState);
   }, [controller]);
   const [hasText, setHasText] = useState(false), [elapsed, setElapsed] = useState(0);
+  const [liveSlides, setLiveSlides] = useState<string[]>([]);
   useEffect(() => {
     if (!streamNode.current || !jumpButton.current) return;
     const view = createOutlineStreamView(streamNode.current, jumpButton.current);
-    const unsubscribe = controller.subscribeStream(value => { view.setStream(value); setHasText(!!value.text.trim()); });
+    const unsubscribe = controller.subscribeStream(value => {
+      view.setStream(value);
+      const trimmed = value.text.trim();
+      setHasText(!!trimmed);
+      setLiveSlides(trimmed ? extractLiveSlideTitles(trimmed) : []);
+    });
     return () => { unsubscribe(); view.destroy(); };
   }, [controller]);
   useEffect(() => {
@@ -130,17 +151,49 @@ export function TodoOutline({ projectId, unattendedActive, readOnly, controller 
       {state.error && <Alert showIcon type="error" title="大纲生成失败" description={state.error} className="page-error" />}
       {state.phase === 'recovering' && <Alert showIcon type="warning" title="连接暂时中断" description={state.statusText} className="page-error" />}
       <div hidden={!state.loading} className="outline-gen" aria-busy={state.loading}>
+        <div className="outline-gen-beam" aria-hidden="true" />
         <div className="outline-gen-head">
-          <span className="outline-gen-pulse" aria-hidden />
-          <div className="outline-gen-title"><strong>{recovering ? '正在获取后台结果' : '正在生成大纲'}</strong><span role="status">{recovering ? '请勿重复生成' : state.statusText || '正在准备…'}</span></div>
+          <div className="outline-gen-orb" aria-hidden="true">
+            <YunzhiIcon src={YUNZHI_ICONS.actAiMagic} size={26} />
+          </div>
+          <div className="outline-gen-title"><strong>{recovering ? '正在获取后台结果' : 'AI 正在实时规划演示大纲'}</strong><span role="status">{recovering ? '请勿重复生成' : state.statusText || '正在提炼章节脉络与核心论点…'}</span></div>
           <span className="outline-gen-time" aria-label={`已用时 ${clock}`}>{clock}</span>
         </div>
         {!recovering && <ol className="outline-gen-steps" aria-label="生成进度">{GEN_STAGES.map((label, index) => <li key={label} className={index < stage ? 'is-done' : index === stage ? 'is-active' : undefined} aria-current={index === stage ? 'step' : undefined}><span className="outline-gen-step-mark">{index < stage ? <CheckOutlined aria-hidden /> : index + 1}</span>{label}</li>)}</ol>}
+        {liveSlides.length > 0 && (
+          <div className="outline-live-preview" aria-label="实时生成的页面卡片">
+            <div className="outline-live-preview__head">
+              <span>已构思 {liveSlides.length} 页结构 · 实时推演中</span>
+              <Tag color="processing" style={{ margin: 0 }}>实时同步</Tag>
+            </div>
+            <div className="outline-live-cards">
+              {liveSlides.map((title, idx) => (
+                <div key={`${idx}-${title}`} className={`outline-live-card${idx === liveSlides.length - 1 ? ' is-latest' : ''}`}>
+                  <div className="outline-live-card__num">
+                    <span>第 {idx + 1} 页</span>
+                    {idx === liveSlides.length - 1 && <span>· 构思中</span>}
+                  </div>
+                  <p className="outline-live-card__title">{title}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="outline-gen-output" hidden={!hasText}>
-          <div className="outline-gen-output-bar"><span>模型输出</span><Button ref={jumpButton} size="small" type="text" data-outline-stream-jump-btn hidden>回到最新</Button></div>
+          <div className="outline-gen-output-bar"><span>模型实时推演流</span><Button ref={jumpButton} size="small" type="text" data-outline-stream-jump-btn hidden>回到最新</Button></div>
           <div ref={streamNode} data-outline-stream-preview className="outline-stream-shell-content" aria-label="大纲实时输出" />
         </div>
-        {!hasText && <div className="outline-gen-skeleton" aria-hidden>{[72, 88, 64, 80, 56].map((width, index) => <span key={index} style={{ width: `${width}%` }} />)}</div>}
+        {!hasText && (
+          <div className="outline-gen-skeleton-grid" aria-hidden="true">
+            {[0, 1, 2].map(idx => (
+              <div key={idx} className="outline-gen-skel-card" style={{ animationDelay: `${idx * 140}ms` }}>
+                <span />
+                <span />
+                <span />
+              </div>
+            ))}
+          </div>
+        )}
       </div>
       {outline && <><div className="todo-outline-summary"><h2>{text(outline.title) || '未命名大纲'}</h2><span className="subtle">{slides.length} 页 · {text(outline.metadata?.scenario) || '通用'} · {state.language || 'zh'}</span></div>
         <Tabs activeKey={tab} onChange={setTab} tabBarExtraContent={tab === 'outline' && <Button onClick={() => setDetailed(!detailed)}>{detailed ? '简洁视图' : '详细视图'}</Button>} items={[

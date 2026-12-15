@@ -98,9 +98,9 @@ export default function Templates({ data }: { data: ApiData }) {
     )}
     {data.packageNotice && <Alert type="warning" title={data.packageNotice} className="page-error" />}
     {error && <Alert type="error" title={error} className="page-error" />}
-    {!selecting ? <RegularTemplates selecting={false} isAdmin={!!data.user?.is_admin} busy={busy} selected={selected} onSelect={setSelected} onStart={start} /> :
+    {!selecting ? <RegularTemplates selecting={false} initialTopic="" isAdmin={!!data.user?.is_admin} busy={busy} selected={selected} onSelect={setSelected} onStart={start} /> :
     <Tabs activeKey={tab} onChange={changeTab} items={[
-      { key: 'regular', label: selecting ? '自由设计' : '普通模板', disabled: busy, children: <RegularTemplates selecting={selecting} isAdmin={!!data.user?.is_admin} busy={busy} selected={selected} onSelect={setSelected} onStart={start} /> },
+      { key: 'regular', label: selecting ? '自由设计' : '普通模板', disabled: busy, children: <RegularTemplates selecting={selecting} initialTopic={String(data.projectTopic || '')} isAdmin={!!data.user?.is_admin} busy={busy} selected={selected} onSelect={setSelected} onStart={start} /> },
       { key: 'packages', label: selecting ? '快速模式 · 模板包' : '模板包', disabled: busy, children: <Suspense fallback={<p role="status"><Spin size="small" /> 正在加载模板包…</p>}><TemplatePackages admin={!!data.user?.is_admin} selecting={selecting} preferred={Number(data.packagePreference?.version_id || 0)} busy={busy} onSelect={(pkg, options) => start(undefined, pkg, options)} /></Suspense> },
     ]} />}
     {selecting && tab === 'regular' && (
@@ -124,8 +124,18 @@ export default function Templates({ data }: { data: ApiData }) {
   </div>;
 }
 
-function RegularTemplates({ selecting, isAdmin, busy, selected, onSelect, onStart }: { selecting: boolean; isAdmin: boolean; busy: boolean; selected?: ApiData; onSelect: (template: ApiData) => void; onStart: (template?: ApiData) => Promise<void> }) {
+const PREVIEW_PRESETS = [
+  { label: '智慧工厂 4.0', topic: '纺织行业智慧工厂 4.0 数字化方案', requirement: '聚焦产线自动化率提升 38% 与能耗可视化' },
+  { label: 'AI 教学课件', topic: '生成式人工智能原理与课堂应用', requirement: '面向高校学生，强调图标化流程图与案例拆解' },
+  { label: '季度经营复盘', topic: '2026 Q4 核心业务增长与效率复盘', requirement: '突出 GMV、复购率与下一季度 OKR 拆解' },
+  { label: '产品发布提案', topic: '云智课件 3.0 多模态创作引擎发布', requirement: '突出一稿多出、自动排版与数字人播讲优势' },
+];
+
+function RegularTemplates({ selecting, initialTopic, isAdmin, busy, selected, onSelect, onStart }: { selecting: boolean; initialTopic: string; isAdmin: boolean; busy: boolean; selected?: ApiData; onSelect: (template: ApiData) => void; onStart: (template?: ApiData) => Promise<void> }) {
   const state = useTemplateList(selecting); const actions = useAdminActions(); const { message } = App.useApp(); const [editing, setEditing] = useState<number | null>(); const [generating, setGenerating] = useState(false); const [preview, setPreview] = useState<ApiData>(); const [copy, setCopy] = useState<ApiData>(); const [form] = Form.useForm(); const [working, setWorking] = useState(false); const [error, setError] = useState(''); const lock = useRef(false);
+  const [previewTopic, setPreviewTopic] = useState(initialTopic);
+  const [previewReq, setPreviewReq] = useState('');
+  const previewContext = (previewTopic.trim() || previewReq.trim()) ? { topic: previewTopic, requirement: previewReq } : undefined;
   const disabled = busy || working || actions.pending;
   async function perform(task: () => Promise<void>) { if (lock.current) return; lock.current = true; setWorking(true); setError(''); try { await task(); } catch (reason) { setError((reason as Error).message); } finally { lock.current = false; setWorking(false); } }
   async function changed(url: string, method: string, body?: ApiData) { await actions.run(url, method, body); await state.refresh(); }
@@ -157,6 +167,51 @@ function RegularTemplates({ selecting, isAdmin, busy, selected, onSelect, onStar
     <div className="template-toolbar"><Input.Search className="template-search" aria-label="搜索模板" value={state.search} onChange={event => state.setSearch(event.target.value)} placeholder="搜索名称或描述" allowClear /><Select aria-label="模板标签" value={state.tag} onChange={state.setTag} options={[{ value: '', label: '全部标签' }, ...state.tags.map(tag => ({ value: tag, label: tag }))]} /><Button aria-label="刷新普通模板" icon={<ReloadOutlined aria-hidden />} disabled={state.loading || disabled} onClick={() => state.refresh()}>刷新</Button>
       {!selecting && <Space wrap className="template-toolbar-actions"><Upload accept=".json,.html" showUploadList={false} beforeUpload={file => { importFile(file); return false; }} disabled={disabled}><Button disabled={disabled} icon={<UploadOutlined aria-hidden />}>导入模板</Button></Upload><Button disabled={disabled} onClick={() => setGenerating(true)}>AI 生成模板</Button><Button id="createTemplateBtn" type="primary" icon={<PlusOutlined aria-hidden />} disabled={disabled} onClick={() => setEditing(null)}>新建模板</Button></Space>}
     </div>
+    <div className="template-preview-bar" role="region" aria-label="输入主题即时概览模板效果">
+      <div className="template-preview-bar__head">
+        <YunzhiIcon src={YUNZHI_ICONS.actAiMagic} size={22} />
+        <strong>即时效果概览</strong>
+        <span>输入您的演示主题或要点要求，所有母版卡片将同步带入真实内容预览效果</span>
+      </div>
+      <div className="template-preview-bar__inputs">
+        <Input
+          aria-label="预览主题"
+          placeholder="输入主题试看效果，例如：人工智能时代的组织升级方案"
+          value={previewTopic}
+          allowClear
+          onChange={e => setPreviewTopic(e.target.value)}
+        />
+        <Input
+          aria-label="预览要点要求"
+          placeholder="补充重点要求（可选），例如：突出核心指标对比与三步落地路径"
+          value={previewReq}
+          allowClear
+          onChange={e => setPreviewReq(e.target.value)}
+        />
+      </div>
+      <div className="template-preview-bar__chips">
+        <span>一键试看：</span>
+        {PREVIEW_PRESETS.map(item => (
+          <button
+            key={item.label}
+            type="button"
+            className="template-preview-chip"
+            onClick={() => { setPreviewTopic(item.topic); setPreviewReq(item.requirement); }}
+          >
+            {item.label}
+          </button>
+        ))}
+        {(previewTopic || previewReq) && (
+          <button
+            type="button"
+            className="template-preview-chip is-clear"
+            onClick={() => { setPreviewTopic(''); setPreviewReq(''); }}
+          >
+            恢复默认示例
+          </button>
+        )}
+      </div>
+    </div>
     {(state.error || error || actions.error) && <Alert type="error" className="page-error" title={state.error || error || actions.error} action={state.error ? <Button onClick={() => state.refresh()}>重试</Button> : undefined} />}
     {state.loading && <p role="status"><Spin size="small" /> 正在加载模板…</p>}
     <div className="template-grid ac-stagger">
@@ -187,7 +242,7 @@ function RegularTemplates({ selecting, isAdmin, busy, selected, onSelect, onStar
           ...(editable && !defaultTemplate ? [{ key: 'default', label: '设为默认', onClick: () => actions.confirm('设为默认模板', `将“${template.template_name}”设为默认模板？`, async () => { await changed(`${templateAPI}/${template.id}/set-default`, 'POST'); state.setDefaultId(Number(template.id)); }) }] : []),
           ...(editable && !template.is_default ? [{ key: 'delete', label: '删除', danger: true, onClick: () => actions.confirm('删除模板', `确认删除“${template.template_name}”？此操作不可撤销。`, () => changed(`${templateAPI}/${template.id}`, 'DELETE'), true) }] : []),
         ];
-        return <Card key={template.id} size="small" className={`template-card${isSelected ? ' is-selected' : ''}`} data-template-id={template.id} cover={<TemplateThumbnail template={template} />}>
+        return <Card key={template.id} size="small" className={`template-card${isSelected ? ' is-selected' : ''}`} data-template-id={template.id} cover={<TemplateThumbnail template={template} previewContext={previewContext} />}>
           {selecting && isSelected && <span className="template-card-check" aria-hidden><CheckOutlined /></span>}
           <div className="template-card-title"><h2>{template.template_name}</h2>{defaultTemplate && <Tag icon={<CheckOutlined aria-hidden />}>默认</Tag>}</div>
           <p className="template-description">{template.description || '暂无描述'}</p><Space wrap className="template-card-tags">{(template.tags || []).map((tag: string, index: number) => <Tag key={index}>{tag}</Tag>)}</Space><p className="subtle">使用 {template.usage_count || 0} 次 · {template.created_by || '系统'}</p>
@@ -202,7 +257,7 @@ function RegularTemplates({ selecting, isAdmin, busy, selected, onSelect, onStar
     <div className="projects-pagination"><span className="subtle">共 {state.total} 个模板</span><Pagination current={state.page} total={state.total} pageSize={state.size} pageSizeOptions={selecting ? [9, 18, 36] : [6, 12, 24, 48]} showSizeChanger showLessItems disabled={state.loading} onChange={(page, size) => size !== state.size ? state.setSize(size) : state.changePage(page)} /></div>
     {editing !== undefined && <TemplateEdit key={editing ?? 'new'} id={editing ?? undefined} onClose={() => setEditing(undefined)} onSaved={() => state.refresh()} />}
     {generating && <TemplateGeneration onClose={() => setGenerating(false)} onSaved={() => state.refresh()} />}
-    {preview && <TemplatePreview key={preview.id} template={preview} onClose={() => setPreview(undefined)} onSelect={selecting ? () => { onSelect(preview); setPreview(undefined); } : undefined} selectDisabled={disabled} />}
+    {preview && <TemplatePreview key={preview.id} template={preview} previewContext={previewContext} onClose={() => setPreview(undefined)} onSelect={selecting ? () => { onSelect(preview); setPreview(undefined); } : undefined} selectDisabled={disabled} />}
     <Modal open={!!copy} centered title="复制模板" okText="复制" cancelText="取消" confirmLoading={actions.pending} cancelButtonProps={{ disabled: actions.pending }} closable={!actions.pending} keyboard={!actions.pending} mask={{ closable: !actions.pending }} onCancel={() => setCopy(undefined)} onOk={() => form.submit()} modalRender={modalFocus}>
       {actions.error && <Alert type="error" title={actions.error} />}<Form form={form} layout="vertical" disabled={actions.pending} onFinish={async values => { if (!copy) return; try { await changed(`${templateAPI}/${copy.id}/duplicate?new_name=${encodeURIComponent(values.name.trim())}`, 'POST'); setCopy(undefined); message.success('模板已复制'); } catch { /* Retry with the same name. */ } }}><Form.Item name="name" label="新模板名称" rules={[{ required: true, whitespace: true, message: '请输入新模板名称' }]}><Input aria-label="新模板名称" /></Form.Item></Form>
     </Modal>

@@ -6,30 +6,100 @@ import { copyText } from '../forms';
 import { modalFocus } from '../components/modal-focus';
 import { postStream, sampleHTML, TemplateFrame, TemplatePreview, templateAPI, useTemplateModalFocus } from '../components/templates';
 
+const STARTER_TEMPLATE_HTML = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 1280px; height: 720px; overflow: hidden;
+      font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+      background: linear-gradient(145deg, #f3f6ff 0%, #f8f5ff 52%, #eef9ff 100%);
+      color: #0f172a; padding: 48px 56px; display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .header { display: flex; align-items: flex-end; justify-content: space-between; border-bottom: 2px solid rgba(99, 102, 241, 0.18); padding-bottom: 20px; }
+    .kicker { display: inline-block; padding: 5px 14px; border-radius: 999px; background: rgba(79, 70, 229, 0.12); color: #4f46e5; font-size: 14px; font-weight: 700; margin-bottom: 10px; }
+    h1 { font-size: 38px; font-weight: 800; color: #1e1b4b; line-height: 1.2; }
+    .subtitle { font-size: 18px; color: #475569; margin-top: 8px; }
+    .stage { flex: 1; display: flex; align-items: center; padding: 28px 0; }
+    .footer { display: flex; justify-content: space-between; font-size: 14px; color: #64748b; }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div>
+      <span class="kicker">核心专题</span>
+      <h1>{{ page_title }}</h1>
+      <p class="subtitle">{{ subtitle }}</p>
+    </div>
+  </header>
+  <main class="stage">{{ page_content }}</main>
+  <footer class="footer">
+    <span>{{ footer }}</span>
+    <span>{{ current_page_number }} / {{ total_page_count }}</span>
+  </footer>
+</body>
+</html>`;
+
 export function TemplateEdit({ id, onClose, onSaved }: { id?: number; onClose: () => void; onSaved: () => void }) {
   useTemplateModalFocus();
   const [form] = Form.useForm(); const [loading, setLoading] = useState(!!id); const [ready, setReady] = useState(!id); const [pending, setPending] = useState(false); const [error, setError] = useState(''); const [retry, setRetry] = useState(0); const [preview, setPreview] = useState<ApiData>();
+  const [sampleTopic, setSampleTopic] = useState('云智课件 · 新一代教学演示方案');
+  const [sampleReq, setSampleReq] = useState('突出三步流程图标、核心数据与高对比度视觉层次');
+  const watchedHtml = Form.useWatch('html_template', form) || '';
+  const watchedName = Form.useWatch('template_name', form) || '';
   const locked = useRef(false); const { message } = App.useApp();
   useEffect(() => {
     if (!id) return; const controller = new AbortController(); setLoading(true); setReady(false); setError('');
     request(`${templateAPI}/${id}`, 'GET', undefined, controller.signal).then(data => { if (!controller.signal.aborted) { form.setFieldsValue({ ...data, tags: (data.tags || []).join(', ') }); setReady(true); } }).catch(reason => { if (!controller.signal.aborted) setError(reason.message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [id, retry]);
-  return <><Modal open className="template-editor-modal" centered width={800} title={id ? '编辑母版' : '新建母版'} onCancel={onClose} closable={!pending} keyboard={!pending} mask={{ closable: !pending }} modalRender={modalFocus} footer={<Space wrap><Button disabled={!ready || pending} onClick={() => { const values = form.getFieldsValue(); if (!values.html_template?.trim()) { message.warning('请先输入 HTML 模板内容'); return; } setPreview(values); }}>预览</Button><Button onClick={onClose} disabled={pending}>取消</Button><Button type="primary" aria-label="保存模板" disabled={!ready} loading={pending} onClick={() => form.submit()}>保存</Button></Space>}>
+  return <><Modal open className="template-editor-modal" centered width={1080} title={id ? '编辑母版' : '新建母版'} onCancel={onClose} closable={!pending} keyboard={!pending} mask={{ closable: !pending }} modalRender={modalFocus} footer={<Space wrap><Button disabled={!ready || pending} onClick={() => { const values = form.getFieldsValue(); if (!values.html_template?.trim()) { message.warning('请先输入 HTML 模板内容'); return; } setPreview(values); }}>预览</Button><Button onClick={onClose} disabled={pending}>取消</Button><Button type="primary" aria-label="保存模板" disabled={!ready} loading={pending} onClick={() => form.submit()}>保存</Button></Space>}>
     {loading && <p role="status"><Spin size="small" /> 正在加载模板…</p>}
     {error && <Alert type="error" title={error} action={!ready ? <Button onClick={() => setRetry(value => value + 1)}>重试</Button> : undefined} className="page-error" />}
-    <Form form={form} layout="vertical" disabled={!ready || pending} initialValues={{ is_default: false }} onFinish={async values => {
-      if (!ready || locked.current) return; locked.current = true; setPending(true); setError('');
-      try { await request(id ? `${templateAPI}/${id}` : templateAPI + '/', id ? 'PUT' : 'POST', { template_name: values.template_name, description: values.description || '', html_template: values.html_template, tags: (values.tags || '').split(',').map((tag: string) => tag.trim()).filter(Boolean), is_default: !!values.is_default }); message.success('模板已保存'); onSaved(); onClose(); }
-      catch (reason) { setError((reason as Error).message); } finally { locked.current = false; setPending(false); }
-    }}>
-      <Form.Item label="模板名称" name="template_name" rules={[{ required: true, whitespace: true, message: '请输入模板名称' }]}><Input aria-label="模板名称" /></Form.Item>
-      <Form.Item label="描述" name="description"><Input.TextArea rows={2} /></Form.Item>
-      <Form.Item label="标签" name="tags" extra="用英文逗号分隔"><Input /></Form.Item>
-      <Form.Item name="is_default" valuePropName="checked"><Checkbox>设为默认模板</Checkbox></Form.Item>
-      <Form.Item label="HTML 模板" name="html_template" rules={[{ required: true, whitespace: true, message: '请输入 HTML 模板内容' }]}><Input.TextArea aria-label="HTML 模板" rows={10} className="template-code" placeholder="支持 {{title}}、{{content}}、{{slide_number}}、{{total_slides}}" /></Form.Item>
-    </Form>
-  </Modal>{preview && <TemplatePreview template={preview} onClose={() => setPreview(undefined)} />}</>;
+    <div className="template-edit-studio">
+      <div className="template-edit-studio__form">
+        <Form form={form} layout="vertical" disabled={!ready || pending} initialValues={{ is_default: false }} onFinish={async values => {
+          if (!ready || locked.current) return; locked.current = true; setPending(true); setError('');
+          try { await request(id ? `${templateAPI}/${id}` : templateAPI + '/', id ? 'PUT' : 'POST', { template_name: values.template_name, description: values.description || '', html_template: values.html_template, tags: (values.tags || '').split(',').map((tag: string) => tag.trim()).filter(Boolean), is_default: !!values.is_default }); message.success('模板已保存'); onSaved(); onClose(); }
+          catch (reason) { setError((reason as Error).message); } finally { locked.current = false; setPending(false); }
+        }}>
+          <Form.Item label="模板名称" name="template_name" rules={[{ required: true, whitespace: true, message: '请输入模板名称' }]}><Input aria-label="模板名称" placeholder="例如：冰川玻璃汇报母版" /></Form.Item>
+          <Form.Item label="描述" name="description"><Input.TextArea rows={2} placeholder="说明适用场景、配色风格与内容排版特点" /></Form.Item>
+          <Form.Item label="标签" name="tags" extra="用英文逗号分隔"><Input placeholder="商务, 科技, 教学" /></Form.Item>
+          <Form.Item name="is_default" valuePropName="checked"><Checkbox>设为默认模板</Checkbox></Form.Item>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <span style={{ fontWeight: 600 }}>HTML 模板</span>
+            <Button size="small" disabled={!ready || pending} onClick={() => form.setFieldValue('html_template', STARTER_TEMPLATE_HTML)}>
+              填入高颜值示例母版
+            </Button>
+          </div>
+          <Form.Item name="html_template" rules={[{ required: true, whitespace: true, message: '请输入 HTML 模板内容' }]}><Input.TextArea aria-label="HTML 模板" rows={10} className="template-code" placeholder="支持 {{page_title}}、{{subtitle}}、{{page_content}}、{{current_page_number}}、{{total_page_count}}" /></Form.Item>
+        </Form>
+      </div>
+      <div className="template-edit-studio__preview">
+        <div className="template-edit-preview-head">
+          <strong>实时填充效果概览</strong>
+          <span>已自动填入演示标题、副标题与三栏内容</span>
+        </div>
+        <div className="template-edit-preview-inputs">
+          <Input size="small" value={sampleTopic} onChange={e => setSampleTopic(e.target.value)} placeholder="试填示例标题" />
+          <Input size="small" value={sampleReq} onChange={e => setSampleReq(e.target.value)} placeholder="试填示例核心要点" />
+        </div>
+        {watchedHtml.trim() ? (
+          <TemplateFrame
+            html={sampleHTML(watchedHtml, watchedName || '新建母版预览', { topic: sampleTopic, requirement: sampleReq })}
+            title="新建母版实时预览"
+          />
+        ) : (
+          <div className="template-preview-fallback" style={{ borderRadius: 14, border: '1.5px dashed rgba(129,140,248,0.36)' }}>
+            <span>点击左侧「填入高颜值示例母版」或粘贴 HTML 即可实时预览</span>
+          </div>
+        )}
+      </div>
+    </div>
+  </Modal>{preview && <TemplatePreview template={preview} previewContext={{ topic: sampleTopic, requirement: sampleReq }} onClose={() => setPreview(undefined)} />}</>;
 }
 
 function readReference(file: File): Promise<ApiData> {
