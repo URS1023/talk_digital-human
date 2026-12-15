@@ -165,10 +165,10 @@ export function EditorDocumentSidebar({ projectId, pages, current, selected, dia
             button.click(); button.focus();
           }}>{label}</button>)}
     </header>
-    <div className="editor-document-search">
-      <Input aria-label="搜索项目文件" placeholder="查找页面…" prefix={<SearchOutlined aria-hidden />} value={filter} allowClear onChange={event => { setFilter(event.target.value); switchPanel('slides'); }} />
+    {panel === 'slides' && <div className="editor-document-search">
+      <Input aria-label="搜索项目文件" placeholder="查找页面…" prefix={<SearchOutlined aria-hidden />} value={filter} allowClear onChange={event => setFilter(event.target.value)} />
       <Tooltip title="在当前页后新建幻灯片"><Button aria-label="新建幻灯片" type="text" onClick={() => bridge.call('insertNewSlide')} icon={<PlusOutlined aria-hidden />} /></Tooltip>
-    </div>
+    </div>}
     <EditorOutlineNavigation pages={pages} current={current} visible={panel === 'contents'} disabled={[...drafts.current.values()].some(item => item.saving)} batchDisabled={dirtyCount > 0} onSelect={index => { onNavigate?.(); bridge.call('selectSlide', index); }} onBatchEdit={openBatch} />
     <EditorOutlineBatch open={batchOpen} projectId={projectId} pages={batchPages} origin={batchOrigin.current} onClose={() => setBatchOpen(false)} onSaved={items => { items.forEach(item => { drafts.current.delete(key('outline', item.key)); bridge.applyDocument(item.key, item.document); }); changed(); }} />
     {panel === 'slides' ? pages.length > 0 && <div className="editor-document-selection">Ctrl+点击多选 · 已选 {selected} 页{dirtyCount > 0 && <Tag>{dirtyCount} 份草稿</Tag>}</div> : panel === 'contents' ? null : <>

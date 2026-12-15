@@ -16,6 +16,9 @@ def test_visual_workspace_header_tabs_and_zoom(ui_page, width, height):
         "href", "/video-studio?source=landppt&project=ui-editor")
     expect(page.get_by_role("button", name="分享", exact=True)).to_be_visible()
     assert page.locator(".editor-ant-header").evaluate("n => n.scrollWidth <= n.clientWidth + 1")
+    workspace = page.locator(".workspace-native-root > .editor-container")
+    assert workspace.evaluate("el => Math.abs(el.getBoundingClientRect().height - innerHeight) <= 1")
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight + 1")
     frame = page.locator("#slideFrame")
     expect(frame).to_be_visible()
     page.wait_for_function("""() => {
@@ -30,6 +33,12 @@ def test_visual_workspace_header_tabs_and_zoom(ui_page, width, height):
     assert tabs.evaluate("el => [...el.children].every(b => b.offsetTop === el.firstChild.offsetTop && b.scrollWidth <= b.clientWidth + 1)")
     tabs.get_by_role("tab", name="幻灯片").press("ArrowRight")
     expect(tabs.get_by_role("tab", name="目录")).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("textbox", name="搜索项目文件")).to_have_count(0)
+    expect(page.get_by_role("textbox", name="搜索文稿目录")).to_be_visible()
+    expect(page.locator(".editor-outline-batch-toggle button")).to_have_count(2)
+    assert page.locator(".editor-outline-batch-toggle").evaluate(
+        "e => e.scrollWidth <= e.clientWidth && [...e.querySelectorAll('button')].every(b => b.scrollWidth <= b.clientWidth + 1)"
+    )
     assert not state["writes"] and not state["errors"]
 
 

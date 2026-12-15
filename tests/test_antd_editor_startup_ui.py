@@ -73,9 +73,9 @@ def test_editor_stages_native_nodes_until_workspace_is_ready(
             expect(page.locator("#antdData")).to_be_attached()
             assert any("projectSlidesEditor.engine.js" in url for url in requested)
         else:
-            expect(
-                page.locator(".app-sidebar" if width >= 1024 else ".app-header")
-            ).to_be_visible()
+            expect(page.locator(".workspace-shell #appMain")).to_be_visible()
+            expect(page.locator(".app-sidebar, .app-header")).to_have_count(0)
+            expect(page.get_by_role("status", name="正在打开编辑器")).to_be_in_viewport()
         OUT.mkdir(parents=True, exist_ok=True)
         # Font readiness waits for DOMContentLoaded, deliberately blocked by
         # the held engine. Capture the current painted viewport directly.
