@@ -501,14 +501,15 @@ body {
   .cw-immersive .app-main { padding-inline:10px; }
 }
 
-/* Each task owns its page. Global navigation lives in the workspace directory. */
+/* Standalone full-screen creation & studio pages (no portal sidebar) */
 .app-shell.cw-standalone > .app-body { width:100%; margin:0; }
-.cw-standalone .app-header { min-height:54px; padding:6px clamp(12px,3vw,48px); gap:10px; background:var(--ac-bg-surface-glass); border-bottom:1px solid var(--lp-border); }
+.cw-standalone .app-header { min-height:54px; padding:6px clamp(12px,3vw,48px); gap:10px; background:var(--ac-bg-surface-glass); border-bottom:1px solid var(--lp-border); backdrop-filter:blur(12px); }
 .cw-standalone .cw-brand { display:inline-flex; align-items:center; gap:9px; color:var(--lp-text); font-weight:700; white-space:nowrap; }
 .cw-standalone .cw-brand svg { width:30px; height:30px; }
-.cw-standalone:not(.workspace-shell) .app-main:not(.auth-main, .home-main) { max-width:1540px; margin-inline:auto; padding:clamp(16px,2.3vw,36px) clamp(12px,3vw,48px) 44px; }
+.cw-standalone:not(.workspace-shell) .app-main:not(.auth-main, .home-main) { max-width:1480px; margin-inline:auto; padding:clamp(16px,2.2vw,32px) clamp(12px,3vw,44px) 44px; }
 .cw-standalone .app-account { min-width:0; }
 .cw-standalone .account-name { max-width:160px; text-overflow:ellipsis; overflow:hidden; }
+.app-sidebar .sidebar-bottom { margin-top:auto; padding-top:8px; border-top:1px solid var(--ac-border-subtle); display:flex; flex-direction:column; gap:2px; }
 @media(max-width:560px) {
   .cw-standalone .app-account { gap:2px !important; }
   .cw-standalone .account-name { display:none; }

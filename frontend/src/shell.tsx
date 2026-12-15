@@ -1,11 +1,33 @@
 import { createContext, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { App, Button, Dropdown, Space, Tooltip } from 'antd';
+import { App, Button, Drawer, Dropdown, Input, Space, Tooltip } from 'antd';
 import {
-  BellOutlined,
   ArrowLeftOutlined,
-  UserOutlined, SettingOutlined, LogoutOutlined, GithubOutlined, MailOutlined, HeartOutlined,
+  AudioOutlined,
+  BellOutlined,
+  BookOutlined,
+  DownOutlined,
+  FolderOutlined,
+  HeartOutlined,
+  HomeOutlined,
+  IdcardOutlined,
+  LayoutOutlined,
+  LogoutOutlined,
+  MenuFoldOutlined,
+  MenuOutlined,
+  MenuUnfoldOutlined,
+  PlayCircleOutlined,
+  RocketOutlined,
+  SearchOutlined,
+  SettingOutlined,
+  ShareAltOutlined,
+  TeamOutlined,
+  ThunderboltOutlined,
+  UpOutlined,
+  UserOutlined,
+  VideoCameraOutlined,
 } from '@ant-design/icons';
 import { AppearanceToggle } from './components/appearance';
+import WorkspaceAvailability from './components/workspace-availability';
 import { BrandSymbol } from './components/brand-symbol';
 import { version } from '../package.json';
 import { modalFocus } from './components/modal-focus';
@@ -37,23 +59,63 @@ function ShellMain({ className, children }: { className: string; children: React
   return <main id="appMain" tabIndex={-1} aria-busy={!!pending} className={className}>{children}</main>;
 }
 
+type NavEntry = {
+  label: string;
+  href: string;
+  icon: ReactNode;
+  badge?: { text: string; tone: 'new' | 'hot' | 'indigo' };
+  match?: (pathname: string, page: string) => boolean;
+};
+
+// Standalone full-screen creation & studio pages: NO portal sidebar, NO right dock.
+const STANDALONE_PAGES = new Set([
+  'create-project',
+  'eduslide',
+  'textbook-jobs',
+  'banana-slides',
+  'video-studio',
+  'project-detail',
+  'todo',
+  'research',
+  'image-generation',
+]);
+
+// Full-viewport legacy editors & generators.
+const FULLSCREEN_EDITOR_PAGES = new Set(['slides-editor', 'generator-workspace']);
+
+// Pending navigation updates only the progress line and main accessibility state.
 export const Shell = memo(function Shell({ data, children }: { data: ShellData; children: ReactNode }) {
   const authPage = data.page === 'auth';
   const home = data.page === 'home';
-  const dashboard = data.page === 'dashboard';
-  const adminTool = !!data.user?.is_admin &&
-    ((data.page.startsWith('admin-') && data.page !== 'admin-directory') || data.page === 'model-center');
-  const parent = adminTool ? { href: '/admin', label: '返回管理后台' }
-    : data.user ? { href: '/dashboard', label: '创作空间' } : { href: '/home', label: '返回首页' };
-  const fullScreen = ['slides-editor', 'generator-workspace'].includes(data.page);
+  const fullScreen = FULLSCREEN_EDITOR_PAGES.has(data.page);
+  const standalone = STANDALONE_PAGES.has(data.page);
+  const showSidebar = !authPage && !home && !fullScreen && !standalone;
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      const saved = localStorage.getItem('landppt:sidebar-collapsed');
+      if (saved !== null) return saved === '1';
+    } catch { /* Use viewport default. */ }
+    return window.matchMedia('(min-width: 1024px) and (max-width: 1279px)').matches;
+  });
+  const [search, setSearch] = useState('');
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const accountButton = useRef<HTMLButtonElement>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
   const { modal, message } = App.useApp();
   const [notice, setNotice] = useState<ApiData>();
   const [sponsorsEnabled, setSponsorsEnabled] = useState(false);
   const [notifications, setNotifications] = useState<ApiData>({});
   const [notificationOpen, setNotificationOpen] = useState(false);
   const center = useRef<any>(null);
-  const accountButton = useRef<HTMLButtonElement>(null);
-  const [accountOpen, setAccountOpen] = useState(false);
+
+  useEffect(() => {
+    try { localStorage.setItem('landppt:sidebar-collapsed', collapsed ? '1' : '0'); } catch { /* ignore */ }
+  }, [collapsed]);
+
+  useEffect(() => { setMenuOpen(false); }, [data.page]);
 
   useEffect(() => {
     let disposed = false;
@@ -109,8 +171,98 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
     onOk: () => { location.href = '/auth/logout'; },
   });
 
-  const profileLink = (href: string, text: string) => <a href={href}
-    aria-current={window.location.pathname === href ? 'page' : undefined}>{text}</a>;
+  // Promoted 1-level Portal Navigation (zero nested directory hops, zero cross-module top tabs)
+  const primaryLinks: NavEntry[] = [
+    { label: '创作空间', href: '/dashboard', icon: <HomeOutlined aria-hidden /> },
+    { label: 'AI 创作', href: '/create', icon: <RocketOutlined aria-hidden />, badge: { text: 'NEW', tone: 'new' } },
+    { label: '视频制作', href: '/video-studio', icon: <VideoCameraOutlined aria-hidden /> },
+    { label: '数字人形象', href: '/avatars', icon: <TeamOutlined aria-hidden /> },
+    { label: '音色工坊', href: '/voices', icon: <AudioOutlined aria-hidden /> },
+    {
+      label: '模板广场',
+      href: '/global-master-templates',
+      icon: <LayoutOutlined aria-hidden />,
+      match: (_p, pg) => pg === 'templates' || pg === 'template-packages',
+    },
+  ];
+
+  const assetLinks: NavEntry[] = [
+    {
+      label: '我的课件',
+      href: '/projects',
+      icon: <FolderOutlined aria-hidden />,
+      match: (pathname, pg) =>
+        pathname === '/projects' ||
+        pathname.startsWith('/projects/') ||
+        ['library-courseware', 'library-images', 'library-imports', 'library-lessons', 'library-favorites', 'library-all'].includes(pg),
+    },
+    {
+      label: '我的视频',
+      href: '/library/videos',
+      icon: <PlayCircleOutlined aria-hidden />,
+      match: (_p, pg) => pg === 'library-videos',
+    },
+    {
+      label: '我的定制',
+      href: '/my-customizations',
+      icon: <IdcardOutlined aria-hidden />,
+      match: (_p, pg) => pg === 'my-customizations',
+    },
+    {
+      label: '教材与资料',
+      href: '/library/textbooks',
+      icon: <BookOutlined aria-hidden />,
+      match: (_p, pg) => ['library-textbooks', 'image-gallery', 'project-sources', 'exports', 'resources'].includes(pg),
+    },
+    {
+      label: '发布与分享',
+      href: '/distribution',
+      icon: <ShareAltOutlined aria-hidden />,
+      badge: { text: '双链', tone: 'indigo' },
+      match: (_p, pg) => pg === 'distribution',
+    },
+  ];
+
+  const isCurrent = (item: NavEntry) => {
+    if (item.match) return item.match(location.pathname, data.page);
+    return location.pathname === item.href;
+  };
+
+  const renderLinkItem = (item: NavEntry) => (
+    <Tooltip key={item.href} title={collapsed && !menuOpen ? item.label : undefined} placement="right">
+      <a href={item.href} aria-label={item.label} aria-current={isCurrent(item) ? 'page' : undefined}>
+        {item.icon}
+        <span className="app-nav-label">{item.label}</span>
+        {item.badge && <span className={`ac-badge ac-badge--${item.badge.tone}`}>{item.badge.text}</span>}
+      </a>
+    </Tooltip>
+  );
+
+  const navigation = (
+    <nav aria-label="主导航" className="app-nav">
+      {primaryLinks.map(renderLinkItem)}
+      <div className="ac-sidebar-group-label" aria-hidden="true">我的</div>
+      {assetLinks.map(renderLinkItem)}
+    </nav>
+  );
+
+  const searchForm = (
+    <form className="sidebar-search" action="/library/all" role="search">
+      <Input
+        aria-label="搜索项目"
+        name="search"
+        placeholder="搜索课件或视频…"
+        prefix={<SearchOutlined aria-hidden />}
+        value={search}
+        onChange={event => setSearch(event.target.value)}
+      />
+      <button className="sr-only" type="submit">搜索</button>
+    </form>
+  );
+
+  const profileLink = (href: string, text: string) => (
+    <a href={href} aria-current={window.location.pathname === href ? 'page' : undefined}>{text}</a>
+  );
   const account = data.user ? [
     { key: 'profile', label: profileLink('/auth/profile', '个人资料'), icon: <UserOutlined aria-hidden /> },
     { key: 'preferences', label: profileLink('/ai-config', data.user.is_admin ? '系统配置' : '个人设置'), icon: <SettingOutlined aria-hidden /> },
@@ -121,80 +273,260 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
     { key: 'logout', label: '退出登录', icon: <LogoutOutlined aria-hidden />, onClick: logout },
   ] : [];
 
+  const backTarget = (() => {
+    if (data.page === 'video-studio') return { href: '/library/videos', label: '我的视频', homeHref: '/dashboard' };
+    if (data.page === 'eduslide' || data.page === 'textbook-jobs') return { href: '/library/textbooks', label: '教材与资料', homeHref: '/dashboard' };
+    if (data.page === 'banana-slides') return { href: '/projects', label: '我的课件', homeHref: '/dashboard' };
+    if (data.page === 'project-detail' || data.page === 'todo') return { href: '/projects', label: '我的课件', homeHref: '/dashboard' };
+    return { href: '/dashboard', label: '创作空间', homeHref: '' };
+  })();
+
+  const shellClasses = [
+    'app-shell',
+    home ? 'home-shell cw-standalone' : '',
+    authPage ? 'auth-shell cw-standalone' : '',
+    standalone ? 'cw-standalone' : '',
+    fullScreen ? 'workspace-shell cw-standalone' : '',
+    showSidebar && collapsed ? 'sidebar-collapsed' : '',
+  ].filter(Boolean).join(' ');
+
   return (
-    <div className={`app-shell cw-standalone${home ? ' home-shell' : ''}${authPage ? ' auth-shell' : ''}${fullScreen ? ' workspace-shell' : ''}`}>
+    <div className={shellClasses}>
       <a className="skip-link" href="#appMain">跳到主内容</a>
+
+      {showSidebar && (
+        <aside className="app-sidebar" aria-label="应用侧栏">
+          <div className="sidebar-brand-row">
+            <a className="app-brand" href="/dashboard" aria-label="云智课件 创作空间">
+              <BrandSymbol />
+              <span className="sidebar-wordmark">云智课件</span>
+            </a>
+            <Button
+              type="text"
+              aria-label={collapsed ? '展开导航' : '收起导航'}
+              aria-expanded={!collapsed}
+              icon={collapsed ? <MenuUnfoldOutlined aria-hidden /> : <MenuFoldOutlined aria-hidden />}
+              onClick={() => setCollapsed(value => !value)}
+            />
+          </div>
+          {collapsed ? (
+            <Tooltip title="搜索作品" placement="right">
+              <Button type="text" aria-label="搜索项目" href="/library/all" icon={<SearchOutlined aria-hidden />} />
+            </Tooltip>
+          ) : searchForm}
+          {navigation}
+          <div className="sidebar-bottom">
+            {data.creditsEnabled && (
+              <a className="sidebar-credits" href="/credits" aria-current={location.pathname === '/credits' ? 'page' : undefined}>
+                <span aria-hidden>◈</span>
+                <span className="app-nav-label">我的积分</span>
+              </a>
+            )}
+            {data.user?.is_admin && (
+              <a href="/ai-config" aria-label="系统配置" aria-current={location.pathname === '/ai-config' ? 'page' : undefined}>
+                <SettingOutlined aria-hidden />
+                <span className="app-nav-label">系统配置</span>
+              </a>
+            )}
+            {(sponsorsEnabled || data.user?.is_admin) && (
+              <a id="navSponsorLink" href="/sponsors">
+                <HeartOutlined aria-hidden />
+                <span className="app-nav-label">{sponsorsEnabled ? '赞助感谢' : '赞助预览'}</span>
+              </a>
+            )}
+          </div>
+        </aside>
+      )}
+
       <div className="app-body">
-        {!fullScreen && <header className="app-header">
-          {dashboard || home || authPage
-            ? <a className="app-brand cw-brand" href={dashboard ? '/home' : data.user ? '/dashboard' : '/home'}><BrandSymbol /> 云智课件</a>
-            : <div className="cw-back"><a href={parent.href}><ArrowLeftOutlined aria-hidden />{parent.label}</a></div>}
-          {authPage ? (
-            <Space size={8} className="app-account">
-              <AppearanceToggle />
-              <Button href="/home">返回首页</Button>
-            </Space>
-          ) : (
-            <Space size={10} className="app-account">
-              <AppearanceToggle className="app-appearance" />
+        {!fullScreen && (
+          <header className="app-header">
+            {showSidebar ? (
+              <>
+                <Button
+                  ref={menuTrigger}
+                  className="mobile-menu"
+                  type="text"
+                  aria-label="菜单"
+                  aria-expanded={menuOpen}
+                  icon={<MenuOutlined aria-hidden />}
+                  onClick={() => setMenuOpen(true)}
+                />
+                <a className="app-brand mobile-brand" href="/dashboard">云智课件</a>
+              </>
+            ) : home || authPage ? (
+              <a className="app-brand cw-brand" href={data.user ? '/dashboard' : '/home'}>
+                <BrandSymbol /> 云智课件
+              </a>
+            ) : (
+              <nav className="cw-back" aria-label="返回作品空间">
+                <a href={backTarget.href}><ArrowLeftOutlined aria-hidden />{backTarget.label}</a>
+                {backTarget.homeHref && backTarget.href !== backTarget.homeHref && (
+                  <a href={backTarget.homeHref} className="subtle">创作空间</a>
+                )}
+              </nav>
+            )}
+
+            {authPage ? (
+              <Space size={8} className="app-account">
+                <AppearanceToggle />
+                <Button href="/home">返回首页</Button>
+              </Space>
+            ) : (
+              <Space size={10} className="app-account">
+                {showSidebar && data.user && (
+                  <div className="ac-header-pills">
+                    <WorkspaceAvailability admin={!!data.user.is_admin} />
+                    <a className="ac-pill-ai-create" href="/create">
+                      <RocketOutlined aria-hidden />
+                      <span>AI 创作</span>
+                    </a>
+                  </div>
+                )}
+                <AppearanceToggle className="app-appearance" />
+                {showSidebar && data.user?.is_admin && (
+                  <Tooltip title="系统配置" trigger={['hover', 'focus']}>
+                    <Button className="app-settings" type="text" href="/ai-config" aria-label="系统配置" icon={<SettingOutlined aria-hidden />} />
+                  </Tooltip>
+                )}
+                {data.user ? (
+                  <>
+                    <Button type="text" id="navNotificationBell" aria-label="通知" icon={<BellOutlined aria-hidden />}>
+                      <span id="navNotificationBadge" hidden>0</span>
+                    </Button>
+                    <Dropdown
+                      classNames={{ root: 'app-account-menu' }}
+                      menu={{ items: account }}
+                      trigger={['click']}
+                      open={accountOpen}
+                      onOpenChange={setAccountOpen}
+                      autoFocus
+                      placement="bottomRight"
+                      popupRender={menu => (
+                        <div
+                          onKeyDownCapture={event => {
+                            if (event.key === 'Escape') {
+                              setAccountOpen(false);
+                              queueMicrotask(() => accountButton.current?.focus());
+                            }
+                          }}
+                        >
+                          {menu}
+                        </div>
+                      )}
+                    >
+                      <Button
+                        ref={accountButton}
+                        type="text"
+                        icon={<UserOutlined aria-hidden />}
+                        aria-label="账户菜单"
+                        aria-haspopup="menu"
+                        aria-expanded={accountOpen}
+                      >
+                        <span className="account-name">{data.user.username}</span>
+                      </Button>
+                    </Dropdown>
+                  </>
+                ) : (
+                  <div className="cw-guest-actions">
+                    <Button type="text" href="/auth/login">登录</Button>
+                    <Button href="/auth/login?tab=register">注册</Button>
+                  </div>
+                )}
+              </Space>
+            )}
+          </header>
+        )}
+
+        <NavigationProgress />
+
+        {showSidebar && (
+          <Drawer
+            title="云智课件 · 导航"
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            afterOpenChange={open => { if (!open) menuTrigger.current?.focus(); }}
+            size={280}
+          >
+            {searchForm}
+            {navigation}
+            <nav aria-label="辅助导航" className="app-nav account-nav">
+              <a href="/home">产品首页</a>
+              {data.user && <a href="/ai-config">{data.user.is_admin ? '系统配置' : '个人设置'}</a>}
+              {(sponsorsEnabled || data.user?.is_admin) && (
+                <a id="mobileSponsorLink" href="/sponsors">{sponsorsEnabled ? '赞助感谢' : '赞助预览'}</a>
+              )}
+            </nav>
+            <nav aria-label="账户导航" className="app-nav account-nav">
               {data.user ? (
                 <>
-                  <Button type="text" id="navNotificationBell" aria-label="通知" icon={<BellOutlined aria-hidden />}>
-                    <span id="navNotificationBadge" hidden>0</span>
-                  </Button>
-                  <Dropdown classNames={{ root: 'app-account-menu' }} menu={{ items: account }} trigger={['click']}
-                    open={accountOpen} onOpenChange={setAccountOpen} autoFocus placement="bottomRight"
-                    popupRender={menu => <div onKeyDownCapture={event => {
-                      if (event.key === 'Escape') {
-                        setAccountOpen(false);
-                        queueMicrotask(() => accountButton.current?.focus());
-                      }
-                    }}>{menu}</div>}>
-                    <Button ref={accountButton} type="text" icon={<UserOutlined aria-hidden />}
-                      aria-label="账户菜单" aria-haspopup="menu" aria-expanded={accountOpen}>
-                      <span className="account-name">{data.user.username}</span>
-                    </Button>
-                  </Dropdown>
+                  <a href="/auth/profile">个人资料</a>
+                  {data.creditsEnabled && <a href="/credits">我的积分</a>}
+                  {data.user.is_admin && <a href="/admin">管理后台</a>}
+                  <Button type="text" onClick={logout}>退出登录</Button>
                 </>
               ) : (
-                <div className="cw-guest-actions">
-                  <Button type="text" href="/auth/login">登录</Button>
-                  <Button href="/auth/login?tab=register">注册</Button>
-                </div>
+                <>
+                  <a href="/auth/login">登录</a>
+                  <a href="/auth/login?tab=register">注册</a>
+                </>
               )}
-            </Space>
-          )}
-        </header>}
-        <NavigationProgress />
-        {(dashboard || home) && <SiteAnnouncement notice={notice} />}
+            </nav>
+          </Drawer>
+        )}
+
+        {(showSidebar || home) && <SiteAnnouncement notice={notice} />}
         <NotificationDrawer open={notificationOpen} state={notifications} center={center.current} />
-        <ShellMain className={`app-main${authPage ? ' auth-main' : ''}${data.page === 'home' ? ' home-main' : ''}`}>
+
+        <ShellMain className={`app-main${authPage ? ' auth-main' : ''}${home ? ' home-main' : ''}`}>
           {children}
         </ShellMain>
-        {data.page === 'home' && (
+
+        {home && (
           <footer className="app-footer">
             <span>云智课件 · v{version}</span>
             <a href="/home">产品首页</a>
-            <Tooltip title="GitHub" trigger={['hover', 'focus']}>
-              <a className="app-footer-icon" aria-label="GitHub" href="https://github.com/sligter/LandPPT" target="_blank" rel="noreferrer">
-                <GithubOutlined aria-hidden />
-              </a>
-            </Tooltip>
+            <a href="/dashboard">进入创作空间</a>
             {(sponsorsEnabled || data.user?.is_admin) && (
               <a id="footerSponsorLink" className="app-footer-sponsor" href="/sponsors">
                 <HeartOutlined aria-hidden />
                 {sponsorsEnabled ? '赞助感谢' : '赞助预览'}
               </a>
             )}
-            <Tooltip title="商务合作" trigger={['hover', 'focus']}>
-              <a className="app-footer-icon" aria-label="商务合作" href="mailto:support@landppt.com">
-                <MailOutlined aria-hidden />
-              </a>
-            </Tooltip>
           </footer>
         )}
       </div>
 
+      {showSidebar && (
+        <aside className={`ac-service-dock${dockCollapsed ? ' is-collapsed' : ''}`} aria-label="快捷工具坞">
+          <div className="ac-service-dock__list">
+            <a className="ac-service-dock__item is-active" href="/create">
+              <RocketOutlined aria-hidden />
+              <span>创作</span>
+            </a>
+            <a className="ac-service-dock__item" href="/create/image2k">
+              <ThunderboltOutlined aria-hidden />
+              <span>2K图</span>
+            </a>
+            <a className="ac-service-dock__item" href="/video-studio">
+              <VideoCameraOutlined aria-hidden />
+              <span>制片</span>
+            </a>
+            <a className="ac-service-dock__item" href="/distribution">
+              <ShareAltOutlined aria-hidden />
+              <span>发布</span>
+            </a>
+          </div>
+          <button
+            type="button"
+            className="ac-service-dock__trigger"
+            aria-label={dockCollapsed ? '展开快捷工具坞' : '收起快捷工具坞'}
+            onClick={() => setDockCollapsed(v => !v)}
+          >
+            {dockCollapsed ? <UpOutlined aria-hidden /> : <DownOutlined aria-hidden />}
+          </button>
+        </aside>
+      )}
     </div>
   );
 });

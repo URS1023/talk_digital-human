@@ -15,68 +15,69 @@
     <link rel="stylesheet" href="/static/css/shared/site_notice.css?v=20261023-workspace">
 
     <!-- ========================================== -->
-    <!-- 全屏纯黑白 3D + 鼠标交互 动画专属样式         -->
+    <!-- 云智课件 · 浅色冰川蓝紫玻璃品牌面板样式        -->
     <!-- ========================================== -->
     <style>
-        /* 强制左侧面板为深色主题 */
         .brand-panel {
             position: relative;
             overflow: hidden;
-            background: #030303 !important;
-            border-right: 1px solid rgba(255, 255, 255, 0.1);
+            background: linear-gradient(145deg, #4b6bfb 0%, #6d5dfc 52%, #9b5cf6 100%) !important;
+            border-right: 1px solid rgba(255, 255, 255, 0.22);
         }
 
-        /* 强制左侧文字为白/灰阶，剔除原有色彩 */
         .brand-panel h1, .brand-panel h2, .brand-panel .brand-name, .brand-panel .type-text {
             color: #ffffff !important;
         }
         .brand-panel p, .brand-panel .type-label, .brand-panel .brand-footer {
-            color: #aaaaaa !important;
+            color: rgba(255, 255, 255, 0.86) !important;
         }
 
-        /* 标签栏基础样式与反色悬浮动效 */
         .brand-panel .pill {
-            background: rgba(255, 255, 255, 0.05) !important;
-            border: 1px solid rgba(255, 255, 255, 0.2) !important;
+            background: rgba(255, 255, 255, 0.16) !important;
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.34) !important;
             color: #ffffff !important;
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1) !important;
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1) !important;
             cursor: default;
         }
         .brand-panel .pill i, .brand-panel .brand-footer i {
             color: #ffffff !important;
-            transition: color 0.3s ease !important;
+            transition: color 0.25s ease !important;
         }
-        /* 交互 1：黑白极简反色 Hover */
         .brand-panel .pill:hover {
-            background: #ffffff !important;
-            color: #000000 !important;
-            transform: translateY(-3px) scale(1.02);
-            box-shadow: 0 10px 20px rgba(255, 255, 255, 0.15);
+            background: rgba(255, 255, 255, 0.94) !important;
+            color: #4f46e5 !important;
+            transform: translateY(-2px);
+            box-shadow: 0 10px 22px rgba(30, 41, 59, 0.18);
         }
         .brand-panel .pill:hover i {
-            color: #000000 !important;
+            color: #4f46e5 !important;
         }
 
-        /* 徽章悬浮发光 */
         .brand-badge {
-            background: #fff; color: #000;
-            transition: all 0.3s ease;
+            background: rgba(255, 255, 255, 0.92); color: #4f46e5;
+            transition: all 0.25s ease;
         }
         .brand-name:hover .brand-badge {
-            box-shadow: 0 0 10px rgba(255,255,255,0.8), 0 0 20px rgba(255,255,255,0.4);
-            transform: scale(1.05);
+            box-shadow: 0 0 12px rgba(255,255,255,0.65);
+            transform: scale(1.04);
+        }
+        .yz-auth-emblem {
+            width: 38px; height: 38px; border-radius: 12px;
+            background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.4);
+            display: inline-flex; align-items: center; justify-content: center;
+            color: #fff; flex-shrink: 0;
         }
 
-        /* --- 动画容器 (占满整个左侧，并接受 JS 传入的 CSS 变量) --- */
         .bw-visual-bg {
             position: absolute;
-            /* 稍微放大，防止 3D 倾斜时露出黑边 */
             top: -10%; left: -10%; right: -10%; bottom: -10%;
             z-index: 0;
             perspective: 1200px;
-            background: radial-gradient(circle at center, #111111 0%, #000000 100%);
+            background: radial-gradient(circle at 20% 20%, rgba(147, 197, 253, 0.38) 0%, transparent 55%),
+                        radial-gradient(circle at 82% 80%, rgba(216, 180, 254, 0.35) 0%, transparent 52%);
             overflow: hidden;
-            pointer-events: none; /* 让鼠标事件穿透给下层文本 */
+            pointer-events: none;
 
             /* 交互 2：鼠标 3D 视差偏移引擎 */
             transform-style: preserve-3d;
@@ -293,42 +294,48 @@
                 <!-- 2. 内容层 -->
                 <div class="brand-content-z">
                     <div class="brand-top">
-                        <img class="brand-logo" src="/static/images/landppt-logo.png" alt="云智课件" style="filter: grayscale(100%) brightness(200%);">
+                        <span class="yz-auth-emblem" aria-hidden="true">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                                <rect x="3" y="4" width="18" height="13" rx="3" stroke="currentColor" stroke-width="2"/>
+                                <polygon points="10,8.2 15.2,10.5 10,12.8" fill="currentColor"/>
+                                <path d="M8 20H16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                            </svg>
+                        </span>
                         <div class="brand-name">
                             <span>云智课件</span>
-                            <span class="brand-badge">AI PPT</span>
+                            <span class="brand-badge">AI 创作空间</span>
                         </div>
                     </div>
 
                     <div class="brand-main">
-                        <h1 class="brand-title">AI PPT 生成</h1>
+                        <h1 class="brand-title">一站式 AI 课件与讲演创作</h1>
                         <p class="brand-subtitle">
-                            从主题到完整演示稿，多AI支持与在线编辑。
+                            矢量精修、2K 视觉生图、教材拆章、数字人双轨讲解与版权双链分发。
                         </p>
 
                         <div class="pill-row" aria-label="产品能力">
-                            <span class="pill"><i class="fas fa-wand-magic-sparkles"></i>多AI支持</span>
-                            <span class="pill"><i class="fas fa-pen-to-square"></i>在线编辑</span>
-                            <span class="pill"><i class="fas fa-file-export"></i>多格式导出</span>
+                            <span class="pill"><i class="fas fa-wand-magic-sparkles"></i>矢量 + 2K 双模</span>
+                            <span class="pill"><i class="fas fa-book-open"></i>教材智能拆章</span>
+                            <span class="pill"><i class="fas fa-video"></i>数字人双轨成片</span>
                         </div>
 
                         <div class="type-stack" aria-label="特性与功能打字效果" style="margin-top: 30px;">
                             <div class="type-row">
-                                <span class="type-label">特性：</span>
-                                <span class="type-text" data-typing-words="灵活,PPT Studio,高效创作"></span>
+                                <span class="type-label">形态：</span>
+                                <span class="type-text" data-typing-words="可编辑课件,1080p讲解视频,交互外链,品牌防盗水印"></span>
                                 <span class="type-caret" aria-hidden="true" style="background: #fff;"></span>
                             </div>
                             <div class="type-row">
-                                <span class="type-label">功能：</span>
-                                <span class="type-text" data-typing-words="深度研究,智能配图,AI编辑,讲稿生成,多格式导出"></span>
+                                <span class="type-label">能力：</span>
+                                <span class="type-text" data-typing-words="智能大纲,局部重绘,OCR校对,手势指针,绿幕数字人"></span>
                                 <span class="type-caret" aria-hidden="true" style="background: #fff;"></span>
                             </div>
                         </div>
                     </div>
 
                     <div class="brand-footer">
-                        <span><i class="fas fa-shield-halved"></i>PPT Studio</span>
-                        <span><i class="fas fa-rocket"></i>高效创作</span>
+                        <span><i class="fas fa-shield-halved"></i>云智课件 · Luminous Workspace</span>
+                        <span><i class="fas fa-rocket"></i>一份课件，四态交付</span>
                     </div>
                 </div>
             </aside>
