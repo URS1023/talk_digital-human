@@ -446,13 +446,16 @@ def test_editor_page_modules_own_their_responsibilities():
     for marker in [
         "function downloadHTML()",
         "function showNotification(message, type = 'info')",
-        "async function showShareDialog()",
+        "function showShareDialog()",
         "async function exportToPDF()",
         "async function exportToPPTX()",
         "async function exportToPPTXAsImages()",
     ]:
         assert marker not in core_text
         assert marker in share_text
+
+    assert "new URLSearchParams({ kind: 'landppt', id: project })" in share_text
+    assert "window.open('/distribution?' + query.toString(), '_blank', 'noopener')" in share_text
 
     for marker in [
         "function getNarrationLanguage()",

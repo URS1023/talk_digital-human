@@ -5,9 +5,10 @@ Requirement confirmation routes for outline workflows.
 from __future__ import annotations
 
 from typing import Any, Dict, List
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from ...auth.middleware import get_current_user_required
 from ...database.models import User
@@ -26,6 +27,7 @@ from .outline_support import (
     _prepare_confirmed_source_inputs,
 )
 from .support import (
+    _apply_no_store_headers,
     check_credits_for_operation,
     consume_credits_for_operation,
     get_ppt_service_for_user,
@@ -54,35 +56,31 @@ async def web_project_todo_editor(
     auto_start: bool = False,
     user: User = Depends(get_current_user_required)
 ):
-    """Project TODO board with editor"""
-    try:
-        project = await ppt_service.project_manager.get_project(project_id, user_id=user.id)
-        if not project:
-            return templates.TemplateResponse("error.html", {
-                "request": request,
-                "error": "Project not found"
-            })
+    """Resolve saved generator links to planning or the same project's main editor."""
+    project = await ppt_service.project_manager.get_project(project_id, user_id=user.id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
 
-        has_outline = bool(project and isinstance(project.outline, dict) and project.outline.get("slides"))
-        if has_outline:
-            from urllib.parse import quote
-            query = "?auto_start=true" if auto_start else ""
-            return RedirectResponse(f"/projects/{quote(project_id, safe='')}/edit{query}", status_code=303)
+    has_outline = isinstance(project.outline, dict) and bool(project.outline.get("slides"))
+    if has_outline or getattr(project, "slides_data", None) or getattr(project, "slides_html", None):
+        params = {}
+        if auto_start and has_outline:
+            params["auto_start"] = "true"
+        if slide := request.query_params.get("slide"):
+            params["slide"] = slide
+        target = f"/projects/{quote(project_id, safe='')}/edit"
+        return _apply_no_store_headers(RedirectResponse(
+            target + ("?" + urlencode(params) if params else ""), status_code=303,
+        ))
 
-        return templates.TemplateResponse("pages/project/todo_board.html", {
-            "request": request,
-            "user": user,
-            "todo_board": project.todo_board,
-            "project": project,
-            "auto_start": auto_start,
-            "unattended_active": await has_active_unattended_run(project_id, user.id),
-        })
-
-    except Exception as e:
-        return templates.TemplateResponse("error.html", {
-            "request": request,
-            "error": str(e)
-        })
+    return _apply_no_store_headers(templates.TemplateResponse("pages/project/todo_board.html", {
+        "request": request,
+        "user": user,
+        "todo_board": project.todo_board,
+        "project": project,
+        "auto_start": auto_start,
+        "unattended_active": await has_active_unattended_run(project_id, user.id),
+    }))
 
 
 @router.post("/projects/{project_id}/confirm-requirements")
