@@ -10,10 +10,22 @@ from test_app_ui import ROOT, browser, detail_project, template_environment, ui_
 
 ROUTES = {
     "/home": ("pages/home/index.html", "让想法， 成为好演示。", "home"),
-    "/dashboard": ("pages/project/project_dashboard.html", "首页", "dashboard"),
-    "/projects": ("pages/project/projects_list.html", "项目列表", "projects"),
-    "/create": ("pages/project/scenarios.html", "创建 PPT", "create-project"),
-    "/scenarios": ("pages/project/scenarios.html", "创建 PPT", "create-project"),
+    "/dashboard": ("pages/project/project_dashboard.html", "创作空间", "dashboard"),
+    "/projects": ("pages/project/projects_list.html", "作品库", "projects"),
+    "/create": ("pages/project/scenarios.html", "创建课件", "create-project"),
+    "/create/topic": ("pages/project/scenarios.html", "从主题创建", "create-project"),
+    "/create/document": ("pages/project/scenarios.html", "导入文档", "create-project"),
+    "/create/image2k": ("pages/project/scenarios.html", "创建视觉课件", "create-project"),
+    "/create/pptx": ("pages/project/scenarios.html", "导入已有 PPTX", "create-project"),
+    "/admin": ("pages/admin/directory.html", "管理后台", "admin-directory"),
+    "/resources": ("pages/project/tools.html", "设计与资料", "resources"),
+    "/presenters": ("pages/project/tools.html", "数字人与声音", "presenters"),
+    "/avatars": ("pages/digital_human/index.html", "数字人形象库", "avatars"),
+    "/voices": ("pages/digital_human/index.html", "音色工坊", "voices"),
+    "/my-customizations": ("pages/digital_human/index.html", "我的定制", "my-customizations"),
+    "/video-studio": ("pages/digital_human/index.html", "视频制作", "video-studio"),
+    "/admin/model-center": ("pages/digital_human/index.html", "数字人模型中心", "model-center"),
+    "/scenarios": ("pages/project/scenarios.html", "从主题创建", "create-project"),
     "/global-master-templates": (
         "pages/template/global_master_templates.html",
         "模板管理",
@@ -38,12 +50,10 @@ ROUTES = {
     "/sponsors": ("pages/community/sponsor_thanks.html", "赞助感谢", "sponsor-thanks"),
 }
 PATHS = [
-    "/home",
-    "/projects",
-    "/global-master-templates",
-    "/image-gallery",
-    "/ai-config",
-    "/dashboard",
+    "/home", "/dashboard", "/projects", "/dashboard",
+    "/resources", "/global-master-templates", "/dashboard",
+    "/resources", "/image-gallery", "/ai-config", "/dashboard",
+    "/presenters", "/voices", "/dashboard", "/admin", "/admin/users", "/admin", "/dashboard",
 ]
 SIZES = [(1920, 1080), (1440, 900), (1024, 768), (390, 844), (320, 568), (844, 390)]
 
@@ -85,6 +95,13 @@ def navigation_app(page, env=None):
 
     def render(path, **values):
         merged = {**state["values"], **state["overrides"].get(path, {}), **values}
+        _, title, page_id = ROUTES[path]
+        if path in ("/resources", "/presenters"):
+            merged.update(tool_page=page_id, tool_title=title)
+        if page_id in {"avatars", "voices", "my-customizations", "video-studio", "model-center"}:
+            merged.update(module_page=page_id, module_title=title)
+        if path == "/create" or path.startswith("/create/"):
+            merged.setdefault("creation_mode", "choose" if path == "/create" else path.split("/")[-1])
         merged["request"] = SimpleNamespace(state=SimpleNamespace(user=merged["user"]))
         return env.get_template(ROUTES[path][0]).render(**merged)
 
@@ -112,23 +129,26 @@ def navigation_app(page, env=None):
 
 
 def open_navigation(page, path):
-    if page.get_by_role("button", name="菜单", exact=True).is_visible():
-        if (
-            page.get_by_role("button", name="菜单", exact=True).get_attribute(
-                "aria-expanded"
-            )
-            != "true"
-        ):
-            page.get_by_role("button", name="菜单", exact=True).click()
-    scope = '.ant-drawer' if page.get_by_role('button', name='菜单', exact=True).is_visible() else '.app-shell'
-    link = page.locator(f'{scope} a[href="{path}"]').filter(visible=True).first
-    if path == "/create" and not link.count():
-        # Desktop project creation uses the existing /scenarios alias.
-        link = page.locator(f'{scope} a[href="/scenarios"]').filter(visible=True).first
+    """Follow visible links through the same directories a creator uses."""
+    def visible_link(target):
+        return page.locator(f'.app-shell a[href="{target}"]').filter(visible=True).first
+
+    if path in {"/admin", "/ai-config", "/auth/profile", "/credits", "/admin/model-center"} and not visible_link(path).count():
+        page.get_by_role("button", name="账户菜单", exact=True).click()
+        link = page.locator(f'.app-account-menu a[href="{path}"]').filter(visible=True).first
+    else:
+        if not visible_link(path).count() and urlsplit(page.url).path != "/dashboard":
+            if visible_link("/admin").count() and not visible_link("/dashboard").count():
+                open_navigation(page, "/admin")
+            if path != "/dashboard" and not visible_link(path).count():
+                open_navigation(page, "/dashboard")
+        if not visible_link(path).count() and path in {"/image-gallery", "/global-master-templates"}:
+            open_navigation(page, "/resources")
+        if not visible_link(path).count() and path in {"/avatars", "/voices", "/my-customizations"}:
+            open_navigation(page, "/presenters")
+        link = visible_link(path)
     link.click()
-    expect(
-        page.get_by_role("heading", name=ROUTES[path][1], exact=True)
-    ).to_be_visible()
+    expect(page.get_by_role("heading", name=ROUTES[path][1], exact=True)).to_be_visible()
     expect(page.locator("#appMain")).to_have_attribute("aria-busy", "false")
 
 
@@ -136,18 +156,21 @@ def open_navigation(page, path):
 def test_project_detail_navigation_keeps_shell_and_reads_fresh_metadata(ui_page, detail_project, width, height):
     page, _ = ui_page
     state = navigation_app(page)
-    state["values"].update(project=detail_project, projects=[{**detail_project, "updated_at": detail_project["created_at"], "todo_board": None}], total=1)
+    state["values"].update(project=detail_project, recent_projects=[
+        {**detail_project, "status": "draft", "updated_at": detail_project["created_at"], "todo_board": None}
+    ], total=1)
     page.set_viewport_size(dict(width=width, height=height))
-    page.goto("http://ui.test/projects", wait_until="networkidle")
+    page.goto("http://ui.test/dashboard", wait_until="networkidle")
     page.evaluate("() => {window.navHeader=document.querySelector('.app-header');window.navMarker='detail';}")
     page.locator('.project-title:visible').first.click()
     expect(page.get_by_role("heading", name=detail_project["title"], exact=True)).to_be_visible()
     expect(page.locator("#appMain")).to_have_attribute("aria-busy", "false")
     assert page.evaluate("window.navHeader===document.querySelector('.app-header')")
-    assert page.locator('.app-sidebar .app-nav a[href="/projects"]').get_attribute("aria-current") == "page"
+    expect(page.locator(".app-sidebar, .ac-service-dock")).to_have_count(0)
+    expect(page.locator(".cw-back a")).to_have_attribute("href", "/dashboard")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
     page.get_by_role("link", name="返回项目列表", exact=True).click()
-    expect(page.get_by_role("heading", name="项目列表", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="作品库", exact=True)).to_be_visible()
     state["overrides"]["/projects/ui-detail"] = dict(project={**detail_project, "topic": "后退时重新获取的主题"})
     page.go_back()
     expect(page.get_by_text("后退时重新获取的主题", exact=True)).to_be_visible()
@@ -190,6 +213,19 @@ def test_account_popup_link_uses_same_document(ui_page, detail_project):
     assert not state["errors"]
 
 
+def check_sponsor_link(page, enabled):
+    page.get_by_role("button", name="账户菜单").click()
+    menu = page.locator(".app-account-menu")
+    expect(menu).to_be_visible()
+    link = menu.locator('a[href="/sponsors"]')
+    if enabled:
+        expect(link).to_have_text("赞助感谢")
+    else:
+        expect(link).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(menu).not_to_be_visible()
+
+
 def test_navigation_refreshes_sponsor_entry_after_settings_change(ui_page):
     page, _ = ui_page
     public = {"sponsor_page_enabled": False}
@@ -197,19 +233,18 @@ def test_navigation_refreshes_sponsor_entry_after_settings_change(ui_page):
     state = navigation_app(page)
     state["values"]["user"] = dict(username="sponsor-reader", is_admin=False)
     page.goto("http://ui.test/dashboard", wait_until="networkidle")
-    expect(page.get_by_role("heading", name="首页", exact=True)).to_be_visible()
-    expect(page.locator("#navSponsorLink")).to_have_count(0)
+    expect(page.get_by_role("heading", name="创作空间", exact=True)).to_be_visible()
+    check_sponsor_link(page, False)
     page.evaluate("window.sponsorHeader = document.querySelector('.app-header')")
     public["sponsor_page_enabled"] = True
     open_navigation(page, "/projects")
-    expect(page.locator("#navSponsorLink")).to_have_text("赞助感谢")
+    check_sponsor_link(page, True)
     public["sponsor_page_enabled"] = False
     open_navigation(page, "/create")
-    expect(page.locator("#navSponsorLink")).to_have_count(0)
+    check_sponsor_link(page, False)
     public["sponsor_page_enabled"] = True
-    page.evaluate("document.dispatchEvent(new CustomEvent('landppt:navigate', {detail: '/create', cancelable: true}))")
-    expect(page).to_have_url("http://ui.test/create")
-    expect(page.locator("#navSponsorLink")).to_have_text("赞助感谢")
+    open_navigation(page, "/dashboard")
+    check_sponsor_link(page, True)
     assert page.evaluate("window.sponsorHeader === document.querySelector('.app-header')")
     assert not state["errors"]
 
@@ -234,12 +269,12 @@ def test_navigation_reuses_shell_across_all_main_pages(ui_page, width, height):
     page.set_viewport_size(dict(width=width, height=height))
     state = navigation_app(page)
     page.goto("http://ui.test/dashboard", wait_until="networkidle")
-    expect(page.get_by_role("heading", name="首页", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="创作空间", exact=True)).to_be_visible()
     page.evaluate(
         "() => {window.navHeader=document.querySelector('.app-header');window.navMarker='same-document';}"
     )
     expect(page.locator(".app-brand:visible")).to_have_text("云智课件")
-    expect(page.locator(".sidebar-wordmark")).to_have_text("云智课件")
+    expect(page.locator(".app-sidebar, .app-nav, .ac-service-dock")).to_have_count(0)
     for path in PATHS:
         open_navigation(page, path)
         assert page.evaluate(
@@ -254,9 +289,7 @@ def test_navigation_reuses_shell_across_all_main_pages(ui_page, width, height):
         )
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
     assert sum(item["kind"] == "document" for item in state["reads"]) == 1
-    # The dashboard reads the existing creation HTML to use the same account
-    # defaults/catalogue; no private page payload is prefetched on hover.
-    assert len(state["reads"]) == len(PATHS) + 3
+    assert [item["path"] for item in state["reads"]] == ["/dashboard", *PATHS]
     assert not state["errors"]
 
 
@@ -267,7 +300,7 @@ def test_navigation_reads_fresh_data_and_supports_back_forward(ui_page):
     page.evaluate("window.navMarker='same-document'")
     open_navigation(page, "/ai-config")
     page.locator("#field-openai_api_key").fill("discarded-on-page-exit")
-    open_navigation(page, "/projects")
+    open_navigation(page, "/dashboard")
     state["overrides"]["/ai-config"] = dict(
         current_config=dict(openai_api_key="fresh-server-value")
     )
@@ -275,7 +308,7 @@ def test_navigation_reads_fresh_data_and_supports_back_forward(ui_page):
     expect(page.get_by_role("heading", name="系统配置管理", exact=True)).to_be_visible()
     expect(page.locator("#field-openai_api_key")).to_have_value("fresh-server-value")
     page.go_forward()
-    expect(page.get_by_role("heading", name="项目列表", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="创作空间", exact=True)).to_be_visible()
     assert page.evaluate("window.navMarker") == "same-document"
     assert sum(item["path"] == "/ai-config" for item in state["reads"]) == 2
     assert not state["errors"]
@@ -284,7 +317,7 @@ def test_navigation_reads_fresh_data_and_supports_back_forward(ui_page):
 def test_navigation_last_click_wins_and_current_link_cancels_pending(ui_page):
     page, _ = ui_page
     state = navigation_app(page)
-    page.goto("http://ui.test/home", wait_until="networkidle")
+    page.goto("http://ui.test/dashboard", wait_until="networkidle")
     page.evaluate(
         """() => {
       const original=fetch;window.pendingPages=[];
@@ -292,23 +325,29 @@ def test_navigation_last_click_wins_and_current_link_cancels_pending(ui_page):
         ? new Promise(resolve=>window.pendingPages.push(resolve)) : original(...args);
     }"""
     )
-    page.locator('.app-sidebar a[href="/projects"]').click()
+    page.locator('.cw-destinations a[href="/projects"]').click()
     expect(page.locator("#appMain")).to_have_attribute("aria-busy", "true")
-    open_navigation(page, "/global-master-templates")
+    open_navigation(page, "/create")
     page.evaluate(
         "html => window.pendingPages[0](new Response(html))",
         state["render"]("/projects"),
     )
-    expect(page.get_by_role("heading", name="模板管理", exact=True)).to_be_visible()
-    assert urlsplit(page.url).path == "/global-master-templates"
-    page.locator('.app-sidebar a[href="/projects"]').click()
-    page.locator('.app-sidebar a[href="/global-master-templates"]').click()
+    expect(page.get_by_role("heading", name="创建课件", exact=True)).to_be_visible()
+    assert urlsplit(page.url).path == "/create"
+    open_navigation(page, "/dashboard")
+    page.locator('.cw-destinations a[href="/projects"]').click()
+    # While the next page is pending, selecting the current URL must cancel it.
+    page.evaluate("""() => {
+      const a = document.createElement('a'); a.href = location.href; a.textContent = '保留当前页面';
+      document.getElementById('appMain').prepend(a);
+    }""")
+    page.get_by_role("link", name="保留当前页面").click()
     page.evaluate(
         "html => window.pendingPages[1](new Response(html))",
         state["render"]("/projects"),
     )
     expect(page.locator("#appMain")).to_have_attribute("aria-busy", "false")
-    assert urlsplit(page.url).path == "/global-master-templates"
+    assert urlsplit(page.url).path == "/dashboard"
     assert not state["errors"]
 
 
@@ -353,14 +392,14 @@ def test_navigation_uses_native_server_response_when_required(ui_page, reason):
             body="<h1>服务器错误</h1>",
             content_type="text/html; charset=utf-8",
         )
-    page.locator('.app-sidebar a[href="/projects"]').click()
+    page.locator('.cw-destinations a[href="/projects"]').click()
     expected = (
         "登录"
         if reason == "auth"
         else (
             "服务器页面"
             if reason == "invalid"
-            else "服务器错误" if reason == "error" else "项目列表"
+            else "服务器错误" if reason == "error" else "作品库"
         )
     )
     expect(page.get_by_role("heading", name=expected, exact=True)).to_be_visible()
@@ -378,10 +417,10 @@ def test_navigation_does_not_execute_page_scripts_or_prefetch_data(ui_page):
     )
     page.goto("http://ui.test/dashboard", wait_until="networkidle")
     reads_before_hover = list(state["reads"])
-    page.locator('.app-sidebar a[href="/projects"]').hover()
+    page.locator('.cw-destinations a[href="/projects"]').hover()
     page.wait_for_timeout(1200)
     assert state["reads"] == reads_before_hover
-    assert [read["path"] for read in state["reads"]] == ["/dashboard", "/create"]
+    assert [read["path"] for read in state["reads"]] == ["/dashboard"]
     open_navigation(page, "/projects")
     assert page.evaluate("window.extraScriptRan") is None
     assert not state["errors"]
@@ -399,8 +438,10 @@ def test_navigation_keeps_notification_poller_and_same_page_link_stable(ui_page)
     page.route("**/notifications/unread-count", count)
     page.goto("http://ui.test/dashboard", wait_until="networkidle")
     page.evaluate("window.navMarker='same-document'")
+    open_navigation(page, "/credits")
     initial_reads = list(state["reads"])
-    page.locator('.app-sidebar a[href="/dashboard"]').click()
+    page.get_by_role("button", name="账户菜单").click()
+    page.locator('.app-account-menu a[href="/credits"]').click()
     assert state["reads"] == initial_reads
     for path in ["/projects", "/create", "/ai-config", "/dashboard"]:
         open_navigation(page, path)
@@ -414,7 +455,7 @@ def test_navigation_keeps_modified_click_and_new_tab_native(ui_page):
     navigation_app(page)
     page.goto("http://ui.test/dashboard", wait_until="networkidle")
     with page.context.expect_page() as opening:
-        page.locator('.app-sidebar a[href="/projects"]').click(
+        page.locator('.cw-destinations a[href="/projects"]').click(
             modifiers=["Control"]
         )
     popup = opening.value
@@ -428,7 +469,8 @@ def test_navigation_keeps_modified_click_and_new_tab_native(ui_page):
 def test_credits_link_is_not_highlighted_outside_its_page(ui_page):
     page, load = ui_page
     load("pages/project/project_dashboard.html", path="/dashboard", credits_enabled=True)
-    credits = page.locator(".app-sidebar .sidebar-credits")
+    page.get_by_role("button", name="账户菜单").click()
+    credits = page.locator('.app-account-menu a[href="/credits"]')
     expect(credits).to_be_visible()
     expect(credits).not_to_have_attribute("aria-current", "page")
     assert credits.evaluate("e => getComputedStyle(e).backgroundColor") == "rgba(0, 0, 0, 0)"

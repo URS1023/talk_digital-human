@@ -105,7 +105,7 @@ def test_home_creation_actions_open_dashboard_with_one_shell(
     page.goto("http://ui.test/home", wait_until="networkidle")
     page.evaluate("window.homeHeader=document.querySelector('.app-header')")
     page.get_by_role("link", name="开始创建 PPT", exact=True).click()
-    expect(page.get_by_role("heading", name="首页", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="创作空间", exact=True)).to_be_visible()
     assert page.locator(".home-showcase").count() == 0
     assert page.locator(".home-main").count() == 0
     open_navigation(page, "/home")
@@ -115,7 +115,7 @@ def test_home_creation_actions_open_dashboard_with_one_shell(
         page.get_by_role("link", name="创建我的演示文稿", exact=True)
     ).to_have_attribute("href", "/dashboard")
     page.get_by_role("link", name="开始创建 PPT", exact=True).click()
-    expect(page.get_by_role("heading", name="首页", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="创作空间", exact=True)).to_be_visible()
     assert urlsplit(page.url).path == "/dashboard"
     assert page.locator(".home-main").count() == 0
     assert page.evaluate("window.homeHeader===document.querySelector('.app-header')")
