@@ -1,8 +1,10 @@
 """PPTX conversion UI follows the native exporter, progress and abort signal."""
 
+import io
 import re
 
 import pytest
+from PIL import Image
 from playwright.sync_api import expect
 
 from test_app_ui import browser, ui_page  # noqa: F401
@@ -67,6 +69,8 @@ def show_export(page, phase="convert", cancel=True):
 
 
 def install_renderer(page, mode="pause"):
+    # A project without a watermark returns 204, never a JSON status object.
+    page.route("**/api/distribution/overlay/landppt/ui-editor.png", lambda route: route.fulfill(status=204))
     # Keep the real controller, DOM stream, native UI and AbortController.
     # The external renderer/expensive font-resource waits are isolated here.
     page.evaluate(
@@ -285,6 +289,45 @@ def test_native_export_success_preserves_page_source_and_speaker_notes(ui_page, 
     if single:
         assert "-P2-实施计划.pptx" in result["options"]["fileName"]
     assert page.locator("#slideFrame").get_attribute("srcdoc") == source
+    assert not state["writes"] and not state["errors"]
+
+
+def test_client_export_applies_brand_overlay_only_to_exported_pages(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    install_renderer(page, "success")
+    image = io.BytesIO()
+    Image.new("RGBA", (4, 4), (16, 38, 52, 50)).save(image, "PNG")
+    reads = []
+
+    def overlay(route):
+        reads.append(route.request.method)
+        route.fulfill(body=image.getvalue(), content_type="image/png")
+
+    page.route("**/api/distribution/overlay/landppt/ui-editor.png", overlay)
+    original = page.evaluate("slidesData.map(slide => slide.html_content)")
+    page.evaluate("exportSlidesToPptxClient()")
+    bodies = page.evaluate("exportFixture.bodies")
+    assert len(bodies) == 2
+    assert all(body.count('alt="品牌水印"') == 1 and 'src="data:image/png;base64,' in body for body in bodies)
+    assert reads == ["GET"]
+    assert page.evaluate("slidesData.map(slide => slide.html_content)") == original
+    assert not state["writes"] and not state["errors"]
+
+
+@pytest.mark.parametrize("status", [200, 403, 503])
+def test_client_export_blocks_on_login_page_or_unavailable_watermark(ui_page, status):
+    page, load = ui_page
+    state = setup(page, load)
+    install_renderer(page, "success")
+    page.route("**/api/distribution/overlay/landppt/ui-editor.png", lambda route: route.fulfill(
+        status=status, content_type="text/html", body="<h1>请登录</h1>"
+    ))
+    page.evaluate("exportSlidesToPptxClient()")
+    dialog = page.locator(".editor-ant-export-dialog")
+    expect(dialog).to_contain_text("水印加载失败" if status == 200 else "无法读取作品水印")
+    assert page.evaluate("exportFixture.calls") == 0
+    assert page.evaluate("!isClientExporting && clientExportAbortController === null")
     assert not state["writes"] and not state["errors"]
 
 
