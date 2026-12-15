@@ -44,6 +44,7 @@ from .course_builder.web_sources import inspect_pdf, split_document
 from .mineru_http import check_mineru_health, get_mineru_web_url
 from .library import list_figures, read_figure
 from .courseware import register_lesson
+from .delivery import branded_lesson
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -810,6 +811,14 @@ async def eduslide_download_artifact(
     if not allowed or not path.is_relative_to(root) or not path.is_file():
         raise HTTPException(404, "文件不存在")
 
+    if path.suffix in (".zip", ".pptx", ".mp4"):
+        state = await asyncio.to_thread(_read_json, root / "job.json")
+        delivery = await asyncio.to_thread(branded_lesson, root, name, user.id, state.get("results") or [])
+        if isinstance(delivery, Response):
+            return delivery
+        if isinstance(delivery, Path):
+            path = delivery
+
     byte_range = request.headers.get("range")
     if byte_range and path.suffix == ".mp4":
         size = path.stat().st_size
@@ -841,10 +850,12 @@ async def eduslide_download_artifact(
                 "Accept-Ranges": "bytes",
                 "Content-Range": f"bytes {start}-{end}/{size}",
                 "Content-Length": str(end - start + 1),
+                "Cache-Control": "private, no-store",
             },
         )
 
     return FileResponse(
         str(path),
+        headers={"Cache-Control": "private, no-store"},
         filename=path.name if path.suffix in (".zip", ".pptx", ".txt", ".json", ".srt", ".ass") else None,
     )

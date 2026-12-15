@@ -6,6 +6,7 @@ import asyncio
 import io
 import json
 import time
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -278,6 +279,23 @@ def test_eduslide_http_end_to_end_draft_pptx_and_auth(tmp_path: Path, monkeypatc
             zip_resp = client.get(job_data["archive"])
             assert zip_resp.status_code == 200
             assert zip_resp.content[:2] == b"PK"
+            from landppt.distribution.models import CoursewareSharePolicy
+            with SessionLocal() as db:
+                db.add(CoursewareSharePolicy(user_id=user.id, target_kind="landppt", target_id=deck_id,
+                                             watermark_enabled=True, watermark_text="教材交付测试"))
+                db.commit()
+            branded = client.get(pptx_url)
+            assert branded.status_code == 200
+            with zipfile.ZipFile(io.BytesIO(client.get(job_data["archive"]).content)) as archive:
+                archived = archive.read("lesson-001/lesson.pptx")
+            for content in (branded.content, archived):
+                marked = Presentation(io.BytesIO(content))
+                assert all(s.shapes[-1].name == "云智课件 · 品牌水印" for s in marked.slides)
+            with SessionLocal() as db:
+                db.query(CoursewareSharePolicy).filter_by(target_id=deck_id).delete()
+                db.commit()
+            assert client.get(pptx_url).content == pptx_resp.content
+            assert client.get(job_data["archive"]).content == zip_resp.content
 
             # 6. Delete project cleanly
             del_resp = client.delete(f"/api/eduslide/projects/{pid}")
