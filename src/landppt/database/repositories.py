@@ -61,6 +61,26 @@ class ProjectRepository:
             {"project_id": project_id},
         )
     
+    async def _clear_project_publications(self, project: Project) -> None:
+        """Reimporting the same file must never revive a deleted project's public links."""
+        connection = await self.session.connection()
+        tables = await connection.run_sync(lambda sync: set(inspect(sync).get_table_names()))
+        if "courseware_share_policies" in tables:
+            from ..distribution.models import CoursewareSharePolicy, PublishedEdition, PublishedMedia
+
+            keys = select(CoursewareSharePolicy.id).filter_by(
+                user_id=project.user_id, target_kind="landppt", target_id=project.project_id)
+            for model in (PublishedMedia, PublishedEdition):
+                if model.__tablename__ in tables:
+                    await self.session.execute(delete(model).where(model.policy_id.in_(keys)))
+            await self.session.execute(delete(CoursewareSharePolicy).filter_by(
+                user_id=project.user_id, target_kind="landppt", target_id=project.project_id))
+        if "workspace_placements" in tables:
+            from ..workspace_hub.assets import WorkspacePlacement
+
+            await self.session.execute(delete(WorkspacePlacement).filter_by(
+                user_id=project.user_id, kind="landppt", asset_id=project.project_id))
+
     async def create(self, project_data: Dict[str, Any]) -> Project:
         """Create a new project"""
         project = Project(**project_data)
@@ -265,6 +285,7 @@ class ProjectRepository:
 
             # 3. 删除遗留的 slide_revisions，避免真实数据库中的外键阻塞项目删除
             await self._delete_legacy_slide_revisions(project_id)
+            await self._clear_project_publications(project)
 
             # 4. Delete slides (references projects)
             await self.session.execute(

@@ -282,3 +282,28 @@ def test_original_editor_and_studio_share_history_and_block_stale_writes(owner):
     assert client.post(old, json={**body, "html_content": "过期修改"}).status_code == 409
     assert client.patch(url, json={"version": 2, "restore": 1}).is_success
     assert client.get(url).json()["html"] == "<p>初稿</p>"
+
+
+def test_deleting_and_reimporting_never_reactivates_a_published_deck(owner):
+    from landppt.services.db_project_manager import DatabaseProjectManager
+    from landppt.workspace_hub.assets import WorkspacePlacement
+
+    client, uid = owner
+    key = uuid.uuid4().hex
+    def create():
+        return service.create_deck(uid, "重新导入", [{"html": "<p>演示</p>"}], source_kind="test", source_id=key)
+    pid = create()
+    with SessionLocal() as db:
+        db.add(WorkspacePlacement(user_id=uid, kind="landppt", asset_id=pid, folder="测试文件夹"))
+        db.commit()
+    path = "/api/distribution/policy/landppt/" + pid
+    result = client.put(path, json={"share_ppt_enabled": True})
+    assert result.is_success, result.text
+    link = result.json()["policy"]["share_ppt_url"]
+    assert client.get(link).is_success
+    assert asyncio.run(DatabaseProjectManager().delete_project(pid, user_id=uid))
+    assert create() == pid
+    assert not client.get(path).json()["policy"]["share_ppt_enabled"]
+    assert client.get(link).status_code == 404
+    with SessionLocal() as db:
+        assert db.get(WorkspacePlacement, (uid, "landppt", pid)) is None
