@@ -8,6 +8,7 @@ import { request, type ApiData } from '../api';
 import { progressPercent } from '../progress';
 import { projectDestination, ProjectCover, ProjectStatus, useProjectActions, type Project } from '../components/projects';
 import { YUNZHI_BG, YUNZHI_ICONS, YunzhiIcon } from '../components/yunzhi-assets';
+import { DigitalHumanOnboardingGuide } from '../components/onboarding-guide';
 import '../components/workspace-bento.css';
 import './dashboard.css';
 
@@ -68,6 +69,96 @@ const HOT_TILES: Array<{
   { title: '导入文档 / PPTX', sub: 'Word · PDF · 原页备注', href: '/create/pptx', bg: 'var(--ac-pastel-sky)', iconSrc: YUNZHI_ICONS.actExportPptx },
   { title: '形象 / 声音定制', sub: '定制专属数字分身', href: '/my-customizations', bg: 'var(--ac-pastel-mint)', iconSrc: YUNZHI_ICONS.navAvatars },
   { title: '发布与双链', sub: '互动课件与视频双链', href: '/distribution', bg: 'var(--ac-pastel-blush)', badge: { text: '双链', tone: 'indigo' }, iconSrc: YUNZHI_ICONS.navShare },
+];
+
+const SCENE_TEMPLATES = [
+  {
+    tag: '高校 / K12 授课',
+    title: '课堂教学课件',
+    desc: '自动拆解知识点脉络、图标化流程图与例题互动环节，兼顾课堂投影清晰度。',
+    href: '/create/topic?topic=' + encodeURIComponent('人工智能核心原理与课堂实践'),
+    bg: 'linear-gradient(145deg, #eef4ff 0%, #f4f0ff 100%)',
+    icon: YUNZHI_ICONS.sceneEducation,
+  },
+  {
+    tag: '企业高管汇报',
+    title: '年度 / 季度经营复盘',
+    desc: '结构化指标看板、同比趋势对照与行动项分工，告别空洞白板与错位排版。',
+    href: '/create/topic?topic=' + encodeURIComponent('2026 年度业务增长与季度经营复盘'),
+    bg: 'linear-gradient(145deg, #ecfdf5 0%, #e6f9ff 100%)',
+    icon: YUNZHI_ICONS.sceneBusiness,
+  },
+  {
+    tag: '研发架构评审',
+    title: '技术架构与产品发布',
+    desc: '系统链路架构图、核心性能指标对比与迭代路线图，科技感视觉一气呵成。',
+    href: '/create/topic?topic=' + encodeURIComponent('新一代智能平台架构升级与发布方案'),
+    bg: 'linear-gradient(145deg, #f3e8ff 0%, #eef2ff 100%)',
+    icon: YUNZHI_ICONS.sceneTech,
+  },
+  {
+    tag: '品牌传播 / 画册',
+    title: '2K 视觉宣传手册',
+    desc: '整页海报级视觉表达，支持横屏路演与竖屏宣传页，并可在画布上框选局部重绘。',
+    href: '/create/image2k',
+    bg: 'linear-gradient(145deg, #fff1f2 0%, #fdf2f8 100%)',
+    icon: YUNZHI_ICONS.sceneMarketing,
+  },
+  {
+    tag: '专题分析报告',
+    title: '行业研究与可行性分析',
+    desc: '支持上传 PDF / Word 资料与网页链接，结合证据链自动生成详实研究报告。',
+    href: '/create/document',
+    bg: 'linear-gradient(145deg, #fff7ed 0%, #fefce8 100%)',
+    icon: YUNZHI_ICONS.sceneReport,
+  },
+  {
+    tag: '企业内训 / 微课',
+    title: '数字人播讲培训课程',
+    desc: '先出课件再选本地数字人形象与音色，一键合成带手势指针的 1080p 播讲视频。',
+    href: '/video-studio',
+    bg: 'linear-gradient(145deg, #e0f2fe 0%, #eef2ff 100%)',
+    icon: YUNZHI_ICONS.sceneTraining,
+  },
+];
+
+const WORKFLOW_LOOP = [
+  {
+    step: 'STEP 01',
+    title: '多源起稿 · 两步定型',
+    desc: '输入一句话、上传文档或拆解整本教材 PDF，实时动画呈现可编辑大纲并即时预览模板效果。',
+    href: '/create',
+    cta: '进入创作中心',
+    icon: YUNZHI_ICONS.wizOutline,
+    bg: YUNZHI_BG.modulePpt,
+  },
+  {
+    step: 'STEP 02',
+    title: '默认自动修排 · AI 精修',
+    desc: '自动排查空白空洞、组件错位与内容重复；支持多轮记忆对话、视觉审查与整套批量微调。',
+    href: '/projects',
+    cta: '管理我的课件',
+    icon: YUNZHI_ICONS.actAiMagic,
+    bg: YUNZHI_BG.moduleTemplates,
+  },
+  {
+    step: 'STEP 03',
+    title: '本地数字人 · 一键成片',
+    desc: '统一维护本地数字人形象库与音色工坊，支持 2D 极速与真人绿幕播讲、智能讲解指针。',
+    href: '/video-studio',
+    cta: '前往视频制作',
+    icon: YUNZHI_ICONS.modPptVideo,
+    bg: YUNZHI_BG.moduleVideo,
+  },
+  {
+    step: 'STEP 04',
+    title: '双链交付 · 品牌保护',
+    desc: '同一作品分别交付互动课件链接与成片视频链接，可叠加防盗水印、密码访问与随时启停。',
+    href: '/distribution',
+    cta: '打开发布中心',
+    icon: YUNZHI_ICONS.navShare,
+    bg: YUNZHI_BG.moduleShare,
+  },
 ];
 
 interface OverviewPayload {
@@ -387,6 +478,64 @@ export default function Dashboard({ data }: { data: ApiData }) {
         )}
       </section>
 
+      {/* Section 6: Curated Industry Scenarios Quick-Start */}
+      <section className="ac-section-card" aria-labelledby="sceneQuickTitle">
+        <div className="ac-section-head">
+          <h2 id="sceneQuickTitle" className="ac-section-title">
+            <YunzhiIcon src={YUNZHI_ICONS.wizTemplate} size={24} />
+            <span>行业场景一键起稿</span>
+          </h2>
+          <a className="ac-more-link" href="/global-master-templates">浏览全部母版 &gt;&gt;</a>
+        </div>
+        <div className="ac-scene-grid ac-stagger">
+          {SCENE_TEMPLATES.map(item => (
+            <a key={item.title} className="ac-scene-card" href={item.href} style={{ background: item.bg }}>
+              <div className="ac-scene-card__top">
+                <span className="ac-scene-card__tag">{item.tag}</span>
+                <span className="ac-scene-card__icon" aria-hidden="true">
+                  <YunzhiIcon src={item.icon} size={46} />
+                </span>
+              </div>
+              <h3>{item.title}</h3>
+              <p>{item.desc}</p>
+              <span className="ac-scene-card__cta">
+                立即套用起稿 <ArrowRightOutlined aria-hidden />
+              </span>
+            </a>
+          ))}
+        </div>
+      </section>
+
+      {/* Section 7: Full Multimodal Courseware Workflow Loop */}
+      <section className="ac-section-card" aria-labelledby="workflowLoopTitle">
+        <div className="ac-section-head">
+          <h2 id="workflowLoopTitle" className="ac-section-title">
+            <YunzhiIcon src={YUNZHI_ICONS.modInteractive} size={24} />
+            <span>全链路创作与交付闭环</span>
+          </h2>
+          <a className="ac-more-link" href="/home">了解产品全景 &gt;&gt;</a>
+        </div>
+        <div className="ac-journey-grid ac-stagger">
+          {WORKFLOW_LOOP.map(step => (
+            <a key={step.step} className="ac-journey-card" href={step.href}>
+              <div className="ac-journey-card__banner" style={{ backgroundImage: `url(${step.bg})` }}>
+                <span className="ac-journey-card__step">{step.step}</span>
+                <span className="ac-journey-card__icon" aria-hidden="true">
+                  <YunzhiIcon src={step.icon} size={42} />
+                </span>
+              </div>
+              <div className="ac-journey-card__body">
+                <h3>{step.title}</h3>
+                <p>{step.desc}</p>
+                <span className="ac-journey-card__cta">
+                  {step.cta} <ArrowRightOutlined aria-hidden />
+                </span>
+              </div>
+            </a>
+          ))}
+        </div>
+      </section>
+
       <Modal
         open={!!previewAvatar}
         title={previewAvatar ? `数字人试看 · ${previewAvatar.name}` : ''}
@@ -419,6 +568,7 @@ export default function Dashboard({ data }: { data: ApiData }) {
       </Modal>
 
       {renameDialog}
+      <DigitalHumanOnboardingGuide />
     </div>
   );
 }
