@@ -429,6 +429,9 @@
 .creation-composer .ant-form-item {
   margin-bottom: 0;
 }
+/* The selected PDF parser name can be wider than the whole phone. */
+.creation-composer .ac-spec-pill > .ant-form-item { min-width: 0; }
+.creation-composer .ac-spec-pill .ant-select { max-width: 100%; }
 .creation-composer__prompt {
   display: flex;
   flex-direction: column;

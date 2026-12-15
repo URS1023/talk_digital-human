@@ -32,12 +32,20 @@ def test_creation_chooser_and_single_task(workspace, width):
     writes = []
     page.on("request", lambda r: writes.append(r.url) if r.method != "GET" else None)
     load("pages/project/scenarios.html", path="/create", creation_mode="choose")
-    expect(page.get_by_role("heading", name="创建课件")).to_be_visible()
-    expect(page.locator(".creation-options a")).to_have_count(5)
-    assert page.locator(".creation-options a").evaluate_all("(xs) => xs.map(x => x.getAttribute('href'))") == [
-        "/create/topic", "/create/document", "/create/image2k", "/eduslide", "/create/pptx",
+    expect(page.get_by_role("heading", name="专业 PPT 创作")).to_be_visible()
+    choices = page.get_by_role("tablist", name="选择创作方式")
+    expect(choices.get_by_role("tab")).to_have_count(4)
+    expect(choices.get_by_role("tab", name="输入主题")).to_have_attribute("aria-selected", "true")
+    choices.get_by_role("tab", name="上传文档").click()
+    expect(page.locator('input[type="file"]')).to_have_count(1)
+    choices.get_by_role("tab", name="2K 视觉画册").click()
+    expect(page.get_by_role("textbox", name="2K 视觉画册主题")).to_be_visible()
+    expect(page.get_by_role("button", name="进入 2K 参数配置")).to_be_visible()
+    choices.get_by_role("tab", name="导入 / 拆章").click()
+    assert page.locator(".ac-import-jump-card").evaluate_all("(xs) => xs.map(x => x.getAttribute('href'))") == [
+        "/create/pptx", "/eduslide", "/video-studio",
     ]
-    assert not page.locator(".ac-mode-grid, .creation-composer, .banana-studio, .app-sidebar").count()
+    assert not page.locator(".creation-composer, .banana-studio, .app-sidebar").count()
     check_width(page)
     for mode in ["topic", "document", "pptx"]:
         load("pages/project/scenarios.html", path="/create/" + mode, creation_mode=mode)
