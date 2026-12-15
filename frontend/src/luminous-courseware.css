@@ -800,7 +800,110 @@ body.landppt-editor {
   animation: acCheckPop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
-/* Generated 3D Icon & Cover Image Utility Classes */
+/* Generated 3D / Transparent Vector-Glass Icons & 2K Module Hero Banners */
+.ac-vec-icon {
+  display: inline-block;
+  object-fit: contain;
+  flex-shrink: 0;
+  vertical-align: middle;
+  filter: drop-shadow(0 3px 6px rgba(79, 70, 229, 0.16));
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), filter 200ms ease;
+}
+.app-nav a:hover .ac-vec-icon,
+.app-nav a[aria-current="page"] .ac-vec-icon,
+.ac-service-dock__item:hover .ac-vec-icon,
+.ac-select-card:hover .ac-vec-icon,
+.ac-lib-quick-card:hover .ac-vec-icon {
+  transform: scale(1.1) translateY(-1px);
+  filter: drop-shadow(0 5px 10px rgba(99, 102, 241, 0.28));
+}
+
+.ac-module-banner {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px;
+  min-height: 136px;
+  padding: 24px 28px;
+  border-radius: 22px;
+  background-size: cover;
+  background-position: right center;
+  background-repeat: no-repeat;
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 14px 36px rgba(79, 70, 229, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+.ac-module-banner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.72) 48%, rgba(255, 255, 255, 0.08) 100%);
+  pointer-events: none;
+}
+.ac-module-banner.is-vivid::before {
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0.42) 0%, rgba(15, 23, 42, 0.22) 52%, rgba(15, 23, 42, 0.02) 100%);
+}
+:root[data-theme="dark"] .ac-module-banner {
+  border-color: var(--ac-border-lavender);
+}
+:root[data-theme="dark"] .ac-module-banner::before {
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0.92) 0%, rgba(15, 23, 42, 0.76) 54%, rgba(15, 23, 42, 0.28) 100%);
+}
+.ac-module-banner__lead {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  max-width: 720px;
+}
+.ac-module-banner__badge {
+  width: 58px;
+  height: 58px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 20px rgba(79, 70, 229, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+:root[data-theme="dark"] .ac-module-banner__badge {
+  background: rgba(30, 41, 59, 0.84);
+}
+.ac-module-banner__copy {
+  min-width: 0;
+}
+.ac-module-banner__copy h1 {
+  margin: 0 0 5px;
+  font-size: clamp(22px, 2.2vw, 28px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ac-ink-heading);
+}
+.ac-module-banner__copy p {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--ac-ink-secondary);
+  line-height: 1.5;
+}
+.ac-module-banner.is-vivid .ac-module-banner__copy h1,
+.ac-module-banner.is-vivid .ac-module-banner__copy p {
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(15, 23, 42, 0.28);
+}
+.ac-module-banner__actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .ac-3d-icon {
   width: 54px;
   height: 54px;

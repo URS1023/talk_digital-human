@@ -16,6 +16,15 @@
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
+  background-image: url('/static/images/yunzhi/bg/bg-wizard-ambient.webp?v=20261215-yunzhi-v4');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+:root[data-theme="dark"] .ac-ambient-bg {
+  background-image:
+    linear-gradient(145deg, rgba(11, 17, 32, 0.88) 0%, rgba(15, 23, 42, 0.86) 55%, rgba(28, 18, 52, 0.88) 100%),
+    url('/static/images/yunzhi/bg/bg-wizard-ambient.webp?v=20261215-yunzhi-v4');
 }
 
 .ac-ambient-blob {
