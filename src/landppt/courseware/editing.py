@@ -51,8 +51,12 @@ def scripts(db, pid):
     return result
 
 
+def hash_markup(markup):
+    return hashlib.sha256(markup.encode()).hexdigest()
+
+
 def digest(row):
-    return hashlib.sha256(row.html_content.encode()).hexdigest()
+    return hash_markup(row.html_content)
 
 
 def overview(uid, pid):

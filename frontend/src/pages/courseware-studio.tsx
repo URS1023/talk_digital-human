@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
-import { Alert, App, Button, Empty, Input, Popconfirm, Segmented, Space, Spin, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, Empty, Input, Modal, Popconfirm, Segmented, Space, Spin, Tag } from 'antd';
 import { ArrowLeftOutlined, CheckOutlined, EditOutlined, HistoryOutlined, RedoOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { SlideDocument } from '../components/slide-document';
@@ -51,6 +51,11 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
   const [busy, setBusy] = useState('正在打开课件');
   const [error, setError] = useState('');
   const [script, setScript] = useState('');
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [instruction, setInstruction] = useState('');
+  const [draftError, setDraftError] = useState('');
+  const [drafting, setDrafting] = useState(false);
   const [hot, setHot] = useState(-1);
   const [selected, setSelected] = useState(-1);
   const [rect, setRect] = useState<Rect>();
@@ -94,7 +99,7 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
     const detail = await request(slidePath(base, current.id)) as Info;
     if (detail.version !== next.version || detail.digest !== current.digest) throw new Error('编辑期间课件已更新，请重新载入。');
     setDeck(next); setRow(current); setInfo(detail); setScript(current.script);
-    reset(); setPrompt(''); setReference(detail.reference);
+    reset(); setPrompt(''); setReference(detail.reference); setDraft(''); setInstruction(''); setDraftError('');
     const url = new URL(location.href);
     url.searchParams.set('slide', current.id);
     history.replaceState(history.state, '', url);
@@ -212,10 +217,35 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
         </div>
         <div className="cw-script">
           <div className="cw-context"><b>本页讲稿</b><small>{script.length} 字</small>
+            <Button size="small" disabled={saving} onClick={() => setDraftOpen(true)}>{script.trim() ? 'AI 改稿' : 'AI 写稿'}</Button>
             <Button size="small" type="primary" disabled={!scriptDirty || pending || saving} onClick={() => void edit({ script }, '保存讲稿')}>保存讲稿</Button></div>
           <Input.TextArea aria-label="本页讲稿" disabled={saving} value={script} onChange={e => setScript(e.target.value)}
             autoSize={{ minRows: 2, maxRows: 5 }} maxLength={40000} variant="borderless" placeholder="输入本页讲解内容，制片和互动发布都会沿用。" />
         </div>
+        <Modal title={'第 ' + (row.index + 1) + ' 页 · ' + row.title} open={draftOpen} closable={!drafting}
+          onCancel={() => { if (!drafting) setDraftOpen(false); }} footer={<Space wrap>
+            <Button disabled={drafting} onClick={() => setDraftOpen(false)}>保留原稿</Button>
+            <Button loading={drafting} onClick={async () => {
+              setDrafting(true); setDraftError('');
+              try {
+                const result = await request(path + '/draft-script', 'POST', { version: info.version, digest: info.digest, current: script, instruction });
+                if (result.slide_id !== row.id) throw new Error('课件页已变更，请重新拟稿');
+                setDraft(result.script);
+              } catch (e) { setDraftError((e as Error).message); }
+              finally { setDrafting(false); }
+            }}>{draft ? '重新拟稿' : '生成建议稿'}</Button>
+            <Button type="primary" disabled={!draft.trim() || drafting} onClick={() => { setScript(draft); setDraftOpen(false); }}>采用到讲稿栏</Button>
+          </Space>}>
+          <div className="cw-tools">
+            {script && <><strong>当前讲稿</strong><Input.TextArea readOnly autoSize={{ minRows: 2, maxRows: 5 }} value={script} /></>}
+            <Input.TextArea value={instruction} onChange={e => setInstruction(e.target.value)} maxLength={800} disabled={drafting}
+              placeholder="例如，用初中生能听懂的语言，控制在 40 秒以内" />
+            <small>点击生成会使用已配置的讲稿模型，可能产生费用。采用后仍需保存讲稿。</small>
+            {draftError && <Alert type="error" title={draftError} />}
+            {draft && <Input.TextArea aria-label="建议稿" value={draft} disabled={drafting} onChange={e => setDraft(e.target.value)}
+              maxLength={40000} autoSize={{ minRows: 4, maxRows: 9 }} />}
+          </div>
+        </Modal>
       </main>
       <aside className="cw-panel" aria-label="精修工具">
         <Segmented block aria-label="精修工具" options={['校对', '插图', '重绘', '插页', '历史']} value={tool} onChange={v => switchTo(v as Tool)} />

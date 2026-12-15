@@ -207,3 +207,38 @@ def test_image_sources_keep_library_placement_and_selected_order(owner, tmp_path
     assert not updated[pid]["policy"]["share_ppt_enabled"]
     revoke = client.put("/api/distribution/policy/banana/" + source, json={"share_ppt_enabled": False})
     assert revoke.is_success and len(targets()) == 1
+
+
+def test_script_preview_uses_the_speech_role_without_overwriting_or_uploading_image(owner, monkeypatch):
+    from PIL import Image
+    from landppt.services.speech_script_service import SpeechScriptService, SpeechScriptResult, SlideScriptData
+
+    client, uid = owner
+    data = io.BytesIO()
+    Image.new("RGB", (480, 270), "white").save(data, format="PNG")
+    pid = service.create_deck(uid, "课堂", [{"title": "第一课", "script": "旧讲稿", "image_bytes": data.getvalue(),
+                                      "metadata": {"ocr_regions": [{"text": "水循环"}]}}],
+                              source_kind="test", source_id=uuid.uuid4().hex)
+    base = "/api/courseware/projects/" + pid
+    summary = client.get(base).json()
+    first = summary["slides"][0]
+
+    async def prepare(self):
+        self.ai_provider = object()
+        self.provider_settings = {"provider": "mock"}
+
+    async def generate(self, deck, index, customization):
+        assert self.user_id == uid and index == 0
+        assert deck.slides_data[index]["html_content"] == "<p>水循环</p>"
+        assert "两句话" in customization.custom_style_prompt and "待审" in customization.custom_style_prompt
+        return SpeechScriptResult(success=True, scripts=[SlideScriptData(0, "第一课", "新的建议")])
+
+    monkeypatch.setattr(SpeechScriptService, "initialize_async", prepare)
+    monkeypatch.setattr(SpeechScriptService, "generate_single_slide_script", generate)
+    url = base + "/slides/" + first["id"] + "/draft-script"
+    body = {"version": 1, "digest": first["digest"], "instruction": "两句话", "current": "待审"}
+    result = client.post(url, json=body)
+    assert result.is_success, result.text
+    assert result.json()["script"] == "新的建议"
+    assert client.get(base).json() == summary
+    assert client.post(url, json={**body, "version": 2}).status_code == 409

@@ -159,3 +159,54 @@ async def redraw(pid: str, sid: str, body: Redraw, user: Owner):
     except Exception as exc:
         logger.warning("Redraw failed for project %s (%s)", pid, type(exc).__name__)
         raise HTTPException(502, "重绘未完成，请稍后重试。原页没有变化") from exc
+
+
+class ScriptDraft(Version):
+    current: str = Field("", max_length=40000)
+    instruction: str = Field("", max_length=800)
+
+
+@router.post("/slides/{sid}/draft-script")
+async def draft_script(pid: str, sid: str, body: ScriptDraft, user: Owner):
+    """Draft with the existing speech role. The user must review and explicitly save it."""
+    import html
+    from ..services.speech_script_service import SpeechScriptCustomization, SpeechScriptService
+    from ..web.route_modules.support import (
+        check_credits_for_operation, consume_credits_for_operation, ppt_service,
+    )
+
+    info = await asyncio.to_thread(editing.describe, user.id, pid, sid)
+    if info["version"] != body.version or info["digest"] != body.digest:
+        raise HTTPException(409, "本页已修改，请刷新后再拟稿")
+    deck = await ppt_service.project_manager.get_project(pid, user_id=user.id)
+    pages = (deck.slides_data or []) if deck else []
+    index = next((i for i, slide in enumerate(pages) if slide.get("slide_id") == sid), None)
+    if index is None or editing.hash_markup(pages[index].get("html_content", "")) != body.digest:
+        raise HTTPException(409, "本页已变更，请重新载入")
+    # Image-only decks need visible words to ground the speech. Never send their base64 payload.
+    text = "\n".join(str(line.get("text", "")) for line in info["regions"]).strip()
+    if 'data-courseware-page="1"' in info["html"]:
+        context = text or info["reference"]
+        if not text and context.strip() == pages[index].get("title") and not body.current.strip():
+            raise HTTPException(422, "本页只有图片，请先识别文字或输入讲稿要点")
+        pages[index] = {**pages[index], "html_content": "<p>" + html.escape(context[:10000]) + "</p>"}
+    service = SpeechScriptService(user_id=user.id)
+    await service.initialize_async()
+    if not service.ai_provider:
+        raise HTTPException(503, "讲稿服务未启用，请先配置文本模型或直接编辑讲稿")
+    provider = (service.provider_settings or {}).get("provider")
+    allowed, required, balance = await check_credits_for_operation(user.id, "ai_other", 1, provider_name=provider)
+    if not allowed:
+        raise HTTPException(402, f"拟稿需要 {required} 积分，当前余额 {balance}")
+    instruction = body.instruction.strip() or "用教学口吻讲清本页重点，便于直接朗读。"
+    if body.current.strip():
+        instruction += "\n保留原稿的事实和数字，依据页面内容改写下列讲稿。\n" + body.current.strip()
+    result = await service.generate_single_slide_script(
+        deck, index, SpeechScriptCustomization(custom_style_prompt=instruction))
+    if not result.success or not result.scripts or not result.scripts[0].script_content.strip():
+        raise HTTPException(502, "未生成可用讲稿，原稿已保留，请稍后重试")
+    billed, _ = await consume_credits_for_operation(user.id, "ai_other", 1, description="单页讲稿拟稿",
+                                                  reference_id=pid, provider_name=provider)
+    if not billed:
+        raise HTTPException(402, "讲稿扣费未完成，请核对积分")
+    return {"script": result.scripts[0].script_content.strip(), "slide_id": sid, "version": body.version}
