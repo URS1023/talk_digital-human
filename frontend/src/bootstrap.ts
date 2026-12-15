@@ -1,6 +1,5 @@
 // The small loader can be versioned independently. Shared page chunks import
 // the hashed application entry, so there is only one React runtime/root URL.
-import { discardInitialCreationConfiguration, primeCreationConfiguration } from './creation-config';
 
 type Asset = { file?: string; imports?: string[] };
 function preloadModules(manifest: Record<string, Asset>, page: string) {
@@ -26,7 +25,6 @@ function preloadModules(manifest: Record<string, Asset>, page: string) {
 
 async function start() {
   const initial = JSON.parse(document.getElementById('antdData')?.textContent || '{}');
-  primeCreationConfiguration(initial);
   const response = await fetch('/static/antd/manifest.json' + new URL(import.meta.url).search, { cache: 'no-store', credentials: 'same-origin' });
   if (!response.ok) throw new Error('无法读取界面资源清单');
   const manifest = await response.json();
@@ -37,7 +35,6 @@ async function start() {
 }
 
 start().catch(() => {
-  discardInitialCreationConfiguration();
   const root = document.getElementById('antdRoot');
   if (!root) return;
   const status = document.createElement('p');

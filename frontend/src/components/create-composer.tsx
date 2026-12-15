@@ -1,10 +1,9 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Alert, Button, Card, Checkbox, Divider, Empty, Flex, Form, Input, InputNumber, Modal, Segmented, Select, Space, Spin, Tag, Tooltip, Typography, Upload, theme } from 'antd';
-import { ArrowRightOutlined, DownOutlined, FontSizeOutlined, InboxOutlined, InfoCircleOutlined, LinkOutlined, MessageOutlined, PaperClipOutlined, ReloadOutlined, SlidersOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Checkbox, Empty, Form, Input, InputNumber, Modal, Select, Space, Spin, Tag, Tooltip, Typography, Upload } from 'antd';
+import { ArrowRightOutlined, DownOutlined, InboxOutlined, InfoCircleOutlined, LinkOutlined, MessageOutlined, PaperClipOutlined, ReloadOutlined, SlidersOutlined } from '@ant-design/icons';
 import { errorText, request, type ApiData } from '../api';
 import { useCreationDraft } from './creation-draft';
 import CreationAssistant from './creation-assistant';
-import { readCreationConfiguration } from '../creation-config';
 import { creationModeFields, pptStyleChanges, pptStyleOptions, pptStyleSelection, videoExplainer } from '../creation-content-mode';
 import { modalFocus } from './modal-focus';
 import { useTemplateModalFocus } from './templates';
@@ -28,13 +27,13 @@ function CreationTemplatePicker({ children, onClose }: { children: ReactNode; on
   return <Modal open title="选择模板包" width={1100} onCancel={onClose} footer={<Button onClick={onClose}>返回创建</Button>} modalRender={modalFocus}>{children}</Modal>;
 }
 
-function ComposerForm({ data, compact }: { data: ApiData; compact: boolean }) {
+export default function CreateComposer({ data }: { data: ApiData }) {
   const { draft, feedback, setFeedback } = useCreationDraft();
   const [form] = Form.useForm();
-  const { token } = theme.useToken();
   const [initial] = useState(() => ({ ...defaults, scenario: data.selectedScenario || 'general', ...data.createDefaults, unattended_template_id: String(data.templateOptions?.[0]?.id || ''), ...draft.current.fields,
+    ...(data.creationMode === 'document' ? { content_mode: 'presentation' } : {}),
     ...(new URLSearchParams(location.search).has('scenario') ? { scenario: data.selectedScenario || 'general' } : {}) }));
-  const [expanded, setExpanded] = useState(!compact);
+  const [expanded, setExpanded] = useState(true);
   const [pickingTemplate, setPickingTemplate] = useState(false);
   const advancedTriggerRef = useRef<HTMLButtonElement>(null);
   const pptStyleId = useId();
@@ -130,14 +129,14 @@ function ComposerForm({ data, compact }: { data: ApiData; compact: boolean }) {
     {select('content_analysis_depth', '解析深度', choices([['fast', '快速解析'], ['standard', '标准解析'], ['deep', '深度解析']]))}
   </div>;
   const modeOptions = choices([['freeform', '自由设计'], ['package', '快速模式（模板包）']]);
-  const topicField = <Form.Item name="topic" label={compact ? undefined : 'PPT 主题'} rules={[{ required: true, whitespace: true, message: '请先填写 PPT 主题' }]}>
-    <Input aria-label="PPT 主题" size={compact ? 'large' : undefined} variant={compact ? 'borderless' : undefined} className={compact ? 'composer-topic' : undefined} placeholder={compact ? '演示主题，例如：人工智能的未来结局' : '给这份演示起一个主题'} onPressEnter={event => { if (!event.nativeEvent.isComposing && !event.ctrlKey && !event.metaKey) { event.preventDefault(); form.getFieldInstance('requirements')?.focus(); } }} />
+  const topicField = <Form.Item name="topic" label="PPT 主题" rules={[{ required: true, whitespace: true, message: '请先填写 PPT 主题' }]}>
+    <Input aria-label="PPT 主题" placeholder="给这份演示起一个主题" onPressEnter={event => { if (!event.nativeEvent.isComposing && !event.ctrlKey && !event.metaKey) { event.preventDefault(); form.getFieldInstance('requirements')?.focus(); } }} />
   </Form.Item>;
-  const requirementsField = <Form.Item name="requirements" label={compact ? undefined : '具体需求（选填）'}><Input.TextArea aria-label="具体需求" variant={compact ? 'borderless' : undefined} autoSize={{ minRows: compact ? 2 : 4, maxRows: 10 }} placeholder={compact ? '补充重点内容、章节思路、数据或风格偏好（选填）' : '重点内容、章节思路、数据素材、风格偏好…'} /></Form.Item>;
+  const requirementsField = <Form.Item name="requirements" label="具体需求（选填）"><Input.TextArea aria-label="具体需求" autoSize={{ minRows: 4, maxRows: 10 }} placeholder="重点内容、章节思路、数据素材、风格偏好…" /></Form.Item>;
   const fileSource = <Upload.Dragger multiple disabled={pending} accept={extensions.map(ext => '.' + ext).join(',')} beforeUpload={addFile} showUploadList={false}>
     <InboxOutlined aria-hidden className="create-upload-icon" /><p>点击选择或拖入文件</p><p className="subtle">PDF / DOCX / PPTX / XLSX / TXT / MD / 图片，单个最大 100MB</p>
   </Upload.Dragger>;
-  const urlSource = <Form.Item name="content_urls" label={compact ? undefined : '内容链接'} extra="每行一个或逗号分隔，最多使用前 50 个链接。支持网页与文件 URL。"><Input.TextArea aria-label="内容链接" autoSize={{ minRows: compact ? 2 : 3, maxRows: 6 }} placeholder="https://example.com/article" /></Form.Item>;
+  const urlSource = <Form.Item name="content_urls" label="内容链接" extra="每行一个或逗号分隔，最多使用前 50 个链接。支持网页与文件 URL。"><Input.TextArea aria-label="内容链接" autoSize={{ minRows: 3, maxRows: 6 }} placeholder="https://example.com/article" /></Form.Item>;
   const sourceExtras = <>
     {(sourceTab !== 'manual' || source !== 'manual') && parsing}
     {source !== 'manual' && <Space wrap className="create-source-summary" role="status" aria-label="已添加资料">
@@ -153,7 +152,7 @@ function ComposerForm({ data, compact }: { data: ApiData; compact: boolean }) {
   const assistant = chatOpen && <CreationAssistant form={form} files={files} disabled={pending} draft={draft} addFile={isVideo ? undefined : addFile} onChange={remember} />;
   const summary = <Typography.Text id="creationAdvancedSummary" className="create-advanced-summary" type="secondary">{settingsSummary}</Typography.Text>;
   const advancedTrigger = <Button ref={advancedTriggerRef} className="create-advanced-trigger" icon={<SlidersOutlined aria-hidden />} aria-label={expanded ? '收起高级参数' : '高级参数'} aria-expanded={expanded} aria-controls="creationAdvanced" disabled={pending} onClick={() => setExpanded(value => !value)}>
-    {compact ? <>高级参数<Divider orientation="vertical" />{summary}</> : expanded ? '收起高级参数' : '高级参数'}<DownOutlined aria-hidden className="create-advanced-chevron" />
+    {expanded ? '收起高级参数' : '高级参数'}<DownOutlined aria-hidden className="create-advanced-chevron" />
   </Button>;
   async function selectPackage(pkg: ApiData) {
     if (pending || pkg.status !== 'published') return;
@@ -166,7 +165,7 @@ function ComposerForm({ data, compact }: { data: ApiData; compact: boolean }) {
     <Space wrap><Button disabled={pending || packageLoading} onClick={() => setPickingTemplate(true)}>浏览模板包</Button><Button size="small" icon={<ReloadOutlined aria-hidden />} loading={packageLoading} disabled={pending} onClick={() => setRefresh(value => value + 1)}>刷新模板包</Button><a href="/template-packages" target="_blank" rel="noopener">管理模板包</a></Space>
     {packageError ? <Alert className="page-error" type="error" title={packageError} /> : !packageLoading && !packages.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无已发布模板包" /> : <p className="subtle">参考模板包规划大纲，使用 SVG 绘制。</p>}
   </div>;
-  const advanced = <div id="creationAdvanced" className={compact ? 'composer-advanced' : undefined} hidden={!expanded}
+  const advanced = <div id="creationAdvanced" hidden={!expanded}
     onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented && !(event.target as HTMLElement).closest('.ant-select-open')) { event.preventDefault(); setExpanded(false); advancedTriggerRef.current?.focus({ preventScroll: true }); } }}>
     <div className="create-field-grid">
       {select('scenario', '场景', (data.scenarios?.length ? data.scenarios : [{ id: 'general', name: '通用' }]).map((item: ApiData) => ({ value: item.id, label: item.name })))}
@@ -177,7 +176,7 @@ function ComposerForm({ data, compact }: { data: ApiData; compact: boolean }) {
     {values.page_count_mode === 'custom_range' && <div className="create-field-grid"><Form.Item name="min_pages" label="最少页数"><InputNumber aria-label="最少页数" min={5} max={50} precision={0} /></Form.Item><Form.Item name="max_pages" label="最多页数"><InputNumber aria-label="最多页数" min={5} max={50} precision={0} /></Form.Item></div>}
     <Form.Item label="PPT 风格" htmlFor={pptStyleId}
       extra={isVideo ? '用主题和需求生成 HTML 镜头，采用 AI 自由模板。文件、网页链接和模板包可在其他风格中使用。' : undefined}>
-      <Select id={pptStyleId} aria-label="PPT 风格" value={selectedStyle} options={pptStyleOptions} disabled={pending}
+      <Select id={pptStyleId} aria-label="PPT 风格" value={selectedStyle} options={data.creationMode === 'document' ? pptStyleOptions.filter(item => item.value !== videoExplainer) : pptStyleOptions} disabled={pending}
         onChange={selection => { form.setFieldsValue(pptStyleChanges(selection)); remember(); }} />
     </Form.Item>
     {values.ppt_style === 'custom' && <Form.Item name="custom_style_prompt" label="自定义风格描述" rules={[{ required: true, whitespace: true, message: '请填写自定义风格描述' }]}><Input.TextArea aria-label="自定义风格描述" autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>}
@@ -207,7 +206,6 @@ function ComposerForm({ data, compact }: { data: ApiData; compact: boolean }) {
   </div>;
   const errorAlert = error && <Alert className="page-error" type="error" title={error} description={redirect ? <span>项目已创建，可<a href={redirect}>前往看板</a>手动确认需求，避免重复创建。</span> : undefined} showIcon />;
   const submitButton = <Button type="primary" htmlType="submit" aria-label="开始生成" aria-busy={pending} icon={<ArrowRightOutlined aria-hidden />} loading={pending} disabled={pending || (fast && (packageLoading || !!packageError))}>开始生成</Button>;
-  const sourceTabs: [string, string, ReactNode][] = [['manual', '主题', <FontSizeOutlined aria-hidden />], ['file', '文件资料', <PaperClipOutlined aria-hidden />], ['url', '网页链接', <LinkOutlined aria-hidden />]];
   const formProps = { name: 'create', form, layout: 'vertical' as const, initialValues: initial, disabled: pending, scrollToFirstError: { focus: true }, onFinish: submit,
     onValuesChange: (changed: ApiData) => { if (changed.generation_mode === 'package') form.setFieldValue('render_mode', 'svg'); remember(); },
     onKeyDown: (event: KeyboardEvent<HTMLFormElement>) => { if (!event.nativeEvent.isComposing && (event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); if (!locked.current.locked) form.submit(); } },
@@ -221,28 +219,6 @@ function ComposerForm({ data, compact }: { data: ApiData; compact: boolean }) {
   const picker = pickingTemplate && <CreationTemplatePicker onClose={() => setPickingTemplate(false)}>
     <Suspense fallback={<div role="status"><Spin />正在加载模板包…</div>}><TemplatePackages preferred={Number(values.package_version_id) || 0} selecting pickOnly onSelect={selectPackage} /></Suspense>
   </CreationTemplatePicker>;
-  if (compact) return <Card className="creation-composer create-project-page creation-composer--compact" style={{ boxShadow: token.boxShadowTertiary }} styles={{ body: { padding: 0 } }}>
-    <Form {...formProps}>
-      <div className="composer-body">
-        {assistant}
-        {assistant && <div className="composer-draft-label"><Typography.Text type="secondary">需求草稿 · 由对话自动填写，可直接修改</Typography.Text></div>}
-        {topicField}{requirementsField}
-        {!isVideo && sourceTab === 'file' && <div className="composer-source">{fileSource}</div>}
-        {!isVideo && sourceTab === 'url' && <div className="composer-source">{urlSource}</div>}
-        {!isVideo && sourceExtras}
-      </div>
-      <Flex className="composer-toolbar" wrap gap={8} align="center">
-        <Segmented aria-label="输入方式" value={chatOpen ? 'chat' : isVideo ? 'manual' : sourceTab} disabled={pending} onChange={value => { const next = String(value); openChat(next === 'chat'); if (!isVideo) chooseSource(next === 'chat' ? 'manual' : next); }}
-          options={[{ value: 'chat', label: 'AI 对话', icon: <MessageOutlined aria-hidden /> }, ...sourceTabs.map(([value, label, icon]) => ({ value, label, icon, disabled: isVideo && value !== 'manual' }))]} />
-        {!isVideo && <Form.Item name="generation_mode" noStyle><Select aria-label="生成方式" className="composer-mode" variant="filled" options={modeOptions} disabled={pending} popupMatchSelectWidth={false} labelRender={({ value }) => value === 'package' ? '模板包模式' : '自由设计'} /></Form.Item>}
-        <Flex className="composer-actions" gap={8} align="center">{advancedTrigger}{submitButton}</Flex>
-      </Flex>
-      {packageField && <div className="composer-package">{packageField}</div>}
-      {advanced}
-      {picker}
-      {errorAlert}
-    </Form>
-  </Card>;
   return <div className="creation-composer">
     <Form {...formProps}>
       <div className="create-project-grid">
@@ -274,20 +250,4 @@ function ComposerForm({ data, compact }: { data: ApiData; compact: boolean }) {
       <div className="create-submit-bar"><span className="subtle">{pending ? '正在创建项目…' : 'Ctrl / ⌘ + Enter'}</span>{submitButton}</div>
     </Form>
   </div>;
-}
-
-export default function CreateComposer({ data, compact = false }: { data: ApiData; compact?: boolean }) {
-  const [configuration, setConfiguration] = useState<ApiData | null>(data.page === 'create-project' ? data : null);
-  const [error, setError] = useState(''); const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (data.page === 'create-project') return;
-    const controller = new AbortController(); setError('');
-    readCreationConfiguration(data, controller.signal)
-      .then(value => {
-        if (!controller.signal.aborted) setConfiguration(value);
-      }).catch(reason => { if (!controller.signal.aborted) setError(reason.message); });
-    return () => controller.abort();
-  }, [data, retry]);
-  if (!configuration) return error ? <Alert type="error" title={error} action={<Button onClick={() => setRetry(value => value + 1)}>重试</Button>} /> : <div className="creation-loading" role="status">正在准备创作空间…</div>;
-  return <ComposerForm data={configuration} compact={compact} />;
 }
