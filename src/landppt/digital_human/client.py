@@ -83,7 +83,11 @@ class AvatarStudioClient:
             ) from exc
 
     def get_json(self, path: str) -> Any:
-        return self.request(path).json()
+        response = self.request(path, timeout=2.5) if path == "health" else self.request(path)
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise DigitalHumanError(503, "avatar_unavailable", "数字人算力节点暂时不可用。") from exc
 
     def submit_video(self, title: str, script: str, settings: Dict[str, Any]) -> str:
         fields = {
@@ -166,7 +170,7 @@ def filter_library_items(
             if row.get("source_type") in {"builtin", "cloud_download"} or row.get("id") in owned_ids
         ]
     return [
-        pick_fields(row, ("id", "name", "gender", "language", "duration_sec", "tts_provider"))
+        pick_fields(row, ("id", "name", "gender", "language", "duration_sec", "tts_provider", "ref_text"))
         for row in rows
         if (
             row.get("tts_provider") == "qwen3_tts_local"

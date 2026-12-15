@@ -14,6 +14,7 @@ from ..auth.middleware import get_current_admin_user, get_current_user_required
 from ..database.models import User
 from ..distribution.delivery import watermark_video
 from ..web.route_modules.support import _apply_no_store_headers, templates
+from . import library
 from .client import DigitalHumanError
 from .service import MAX_UPLOAD_BYTES, digital_human_service
 
@@ -26,6 +27,18 @@ class MiMoConfigBody(BaseModel):
 
 class AvatarConfigBody(BaseModel):
     name: str = Field(..., min_length=1, max_length=80)
+    gender: Literal["", "男", "女"] = ""
+    description: str = Field(default="", max_length=240)
+    default_voice_id: str = Field(default="", max_length=100)
+    green_screen: bool = False
+
+
+class VoiceNameBody(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+
+
+class PublicAssetBody(BaseModel):
+    name: str = Field(default="", max_length=80)
     gender: Literal["", "男", "女"] = ""
     description: str = Field(default="", max_length=240)
     default_voice_id: str = Field(default="", max_length=100)
@@ -318,58 +331,119 @@ async def delete_dh_avatars(
         raise _raise_http(exc)
 
 
-@router.get("/api/digital-human/avatars/{item_id}/preview")
-async def preview_dh_avatar(
-    item_id: str,
-    user: User = Depends(get_current_user_required),
+@router.patch("/api/digital-human/voices/{item_id}")
+async def update_voice(item_id: str, body: VoiceNameBody, user: User = Depends(get_current_user_required)):
+    try:
+        item = await asyncio.to_thread(library.configure, user.id, "voices", item_id, body.model_dump())
+        return {"success": True, "item": item}
+    except DigitalHumanError as exc:
+        raise _raise_http(exc)
+
+
+@router.delete("/api/digital-human/voices")
+async def delete_voices(body: AvatarDeleteBody, user: User = Depends(get_current_user_required)):
+    try:
+        count = await asyncio.to_thread(library.remove, user.id, "voices", body.ids)
+        return {"success": True, "removed": count}
+    except DigitalHumanError as exc:
+        raise _raise_http(exc)
+
+
+@router.post("/api/digital-human/library/sync")
+async def sync_library(user: User = Depends(get_current_user_required)):
+    try:
+        result = await asyncio.to_thread(digital_human_service.sync_library, user.id, include_public=bool(user.is_admin))
+        return {"success": True, **result}
+    except DigitalHumanError as exc:
+        raise _raise_http(exc)
+
+
+@router.get("/api/digital-human/admin/library/{kind}")
+async def public_library(kind: Literal["avatars", "voices"], response: Response,
+                         user: User = Depends(get_current_admin_user)):
+    _apply_no_store_headers(response)
+    items = await asyncio.to_thread(library.list_items, user.id, kind, public_only=True)
+    return {"success": True, "items": items}
+
+
+@router.post("/api/digital-human/admin/library/{kind}/upload", status_code=201)
+async def upload_public_asset(
+    kind: Literal["avatars", "voices"],
+    file: UploadFile = File(...),
+    name: str = Form(..., min_length=1, max_length=80),
+    authorized: bool = Form(False),
+    ref_text: str = Form("", max_length=1000),
+    description: str = Form("", max_length=240),
+    gender: Literal["", "男", "女"] = Form(""),
+    default_voice_id: str = Form("", max_length=100),
+    green_screen: Optional[bool] = Form(None),
+    user: User = Depends(get_current_admin_user),
 ):
     try:
-        content, media_type = await asyncio.to_thread(
-            digital_human_service.fetch_library_media, user.id, "avatars", item_id, "preview"
+        item = await asyncio.to_thread(
+            library.store, kind=kind, user_id=None, filename=file.filename or "",
+            raw=await file.read(MAX_UPLOAD_BYTES + 1), name=name, authorized=authorized,
+            ref_text=ref_text, description=description, gender=gender,
+            default_voice_id=default_voice_id, green_screen=green_screen,
         )
-        return Response(
-            content=content,
-            media_type=media_type,
-            headers={"Cache-Control": "private, max-age=300"},
-        )
-    except Exception as exc:
+        return {"success": True, "item": item}
+    except DigitalHumanError as exc:
         raise _raise_http(exc)
+
+
+@router.patch("/api/digital-human/admin/library/{kind}/{item_id}")
+async def update_public_asset(kind: Literal["avatars", "voices"], item_id: str, body: PublicAssetBody,
+                              user: User = Depends(get_current_admin_user)):
+    try:
+        item = await asyncio.to_thread(
+            library.configure, user.id, kind, item_id, body.model_dump(exclude_unset=True), public_only=True
+        )
+        return {"success": True, "item": item}
+    except DigitalHumanError as exc:
+        raise _raise_http(exc)
+
+
+@router.delete("/api/digital-human/admin/library/{kind}/{item_id}")
+async def delete_public_asset(kind: Literal["avatars", "voices"], item_id: str,
+                              user: User = Depends(get_current_admin_user)):
+    try:
+        count = await asyncio.to_thread(library.remove, user.id, kind, [item_id], public_only=True)
+        return {"success": True, "removed": count}
+    except DigitalHumanError as exc:
+        raise _raise_http(exc)
+
+
+async def _local_media(user_id, kind, item_id, media="preview", *, public_only=False):
+    try:
+        path, mime = await asyncio.to_thread(
+            library.media_path, user_id, kind, item_id, media, public_only=public_only
+        )
+        return FileResponse(path, media_type=mime, headers={
+            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        })
+    except DigitalHumanError as exc:
+        raise _raise_http(exc)
+
+
+@router.get("/api/digital-human/admin/library/{kind}/{item_id}/{media}")
+async def public_media(kind: Literal["avatars", "voices"], item_id: str, media: Literal["preview", "video"],
+                       user: User = Depends(get_current_admin_user)):
+    return await _local_media(user.id, kind, item_id, media, public_only=True)
+
+
+@router.get("/api/digital-human/avatars/{item_id}/preview")
+async def preview_dh_avatar(item_id: str, user: User = Depends(get_current_user_required)):
+    return await _local_media(user.id, "avatars", item_id)
 
 
 @router.get("/api/digital-human/voices/{item_id}/preview")
-async def preview_dh_voice(
-    item_id: str,
-    user: User = Depends(get_current_user_required),
-):
-    try:
-        content, media_type = await asyncio.to_thread(
-            digital_human_service.fetch_library_media, user.id, "voices", item_id, "preview"
-        )
-        return Response(
-            content=content,
-            media_type=media_type,
-            headers={"Cache-Control": "private, max-age=300"},
-        )
-    except Exception as exc:
-        raise _raise_http(exc)
+async def preview_dh_voice(item_id: str, user: User = Depends(get_current_user_required)):
+    return await _local_media(user.id, "voices", item_id)
 
 
 @router.get("/api/digital-human/avatars/{item_id}/video")
-async def preview_dh_avatar_video(
-    item_id: str,
-    user: User = Depends(get_current_user_required),
-):
-    try:
-        content, media_type = await asyncio.to_thread(
-            digital_human_service.fetch_library_media, user.id, "avatars", item_id, "video"
-        )
-        return Response(
-            content=content,
-            media_type=media_type,
-            headers={"Cache-Control": "private, no-store"},
-        )
-    except Exception as exc:
-        raise _raise_http(exc)
+async def preview_dh_avatar_video(item_id: str, user: User = Depends(get_current_user_required)):
+    return await _local_media(user.id, "avatars", item_id, "video")
 
 
 @router.post("/api/digital-human/voice-preview")

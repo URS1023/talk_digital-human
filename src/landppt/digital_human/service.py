@@ -20,14 +20,12 @@ from sqlalchemy.orm import selectinload
 from ..banana_slides.models import BananaPage, BananaProject
 from ..database.database import SessionLocal
 from ..database.models import Project, SlideData, SpeechScript
+from . import library
 from .client import (
-    MIMO_PROVIDER,
-    SAFE_ID,
     TTS_MODEL,
     VIDEO_MODEL,
     AvatarStudioClient,
     DigitalHumanError,
-    filter_library_items,
     find_mimo_model,
     get_avatar_service_url,
     pick_fields,
@@ -36,15 +34,12 @@ from .client import (
 from .fast_2d import FAST_2D_AVATARS, compose_fast_2d_page
 from .frames import capture_sources, get_regions, job_frame, source_page
 from .pointer import match_narration
-from .models import DigitalHumanAsset, DigitalHumanAvatarSetting, DigitalHumanJob
+from .library import MAX_UPLOAD_BYTES
+from .models import DigitalHumanJob
 from .speech import EDGE_VOICES, edge_audio
 from .video_composition import check_ffmpeg_tools, compose_page, join_pages, render_html_slide_to_png
 
 logger = logging.getLogger(__name__)
-
-MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MiB
-_AVATAR_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mov"}
-_VOICE_EXTENSIONS = {".wav", ".mp3", ".m4a", ".flac"}
 
 
 def _storage_root() -> Path:
@@ -124,244 +119,41 @@ class DigitalHumanService:
     # Avatar Library & Voice Workshop
     # ------------------------------------------------------------------
 
-    def _owned_ids(self, db, user_id: int, kind: str) -> Set[str]:
-        rows = (
-            db.execute(
-                select(DigitalHumanAsset.asset_id).where(
-                    DigitalHumanAsset.user_id == user_id,
-                    DigitalHumanAsset.kind == kind,
-                )
-            )
-            .scalars()
-            .all()
-        )
-        return set(rows)
-
-    def _workspace_library(
-        self,
-        studio: AvatarStudioClient,
-        user_id: int,
-        kind: str,
-        *,
-        include_deleted: bool = False,
-    ) -> List[Dict[str, Any]]:
-        with SessionLocal() as db:
-            owned = self._owned_ids(db, user_id, kind)
-            items = filter_library_items(studio, kind, owned)
-            for item in items:
-                item["owned"] = item["id"] in owned
-            if kind != "avatars":
-                return items
-            rows = (
-                db.execute(
-                    select(DigitalHumanAvatarSetting).where(DigitalHumanAvatarSetting.user_id == user_id)
-                )
-                .scalars()
-                .all()
-            )
-            settings_map = {r.asset_id: r for r in rows}
-
-        visible: List[Dict[str, Any]] = []
-        for item in items:
-            row = settings_map.get(item["id"])
-            if row and row.deleted_at is not None and not include_deleted:
-                continue
-            if row:
-                item.update(row.get_config())
-            visible.append(item)
-        return visible
-
-    def _find_library_item(
-        self, studio: AvatarStudioClient, user_id: int, kind: str, item_id: str
-    ) -> Dict[str, Any]:
-        if SAFE_ID.fullmatch(item_id or ""):
-            for item in self._workspace_library(studio, user_id, kind):
-                if item["id"] == item_id:
-                    return item
-        raise DigitalHumanError(404, "avatar_item_missing", "找不到此工作区可用的形象或音色。")
-
     def list_library(self, user_id: int, kind: str) -> List[Dict[str, Any]]:
-        with AvatarStudioClient() as studio:
-            items = self._workspace_library(studio, user_id, kind)
-            if kind == "voices":
-                mimo = find_mimo_model(studio.get_json("models"))
-                if not mimo or not mimo.get("enabled") or not mimo.get("has_api_key"):
-                    return [item for item in items if item.get("tts_provider") != MIMO_PROVIDER]
-            return items
+        return library.list_items(user_id, kind)
 
     def configure_avatar(self, user_id: int, item_id: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        with AvatarStudioClient() as studio:
-            item = self._find_library_item(studio, user_id, "avatars", item_id)
-            default_voice_id = str(config.get("default_voice_id") or "").strip()
-            if default_voice_id:
-                self._find_library_item(studio, user_id, "voices", default_voice_id)
-
-        cleaned = {
-            "name": str(config.get("name") or item["name"]).strip()[:80],
-            "gender": str(config.get("gender") or "").strip()[:10],
-            "description": str(config.get("description") or "").strip()[:240],
-            "default_voice_id": default_voice_id,
-            "green_screen": bool(config.get("green_screen", False)),
-        }
-        with SessionLocal() as db:
-            row = (
-                db.execute(
-                    select(DigitalHumanAvatarSetting).where(
-                        DigitalHumanAvatarSetting.user_id == user_id,
-                        DigitalHumanAvatarSetting.asset_id == item_id,
-                    )
-                )
-                .scalars()
-                .first()
-            )
-            if row and row.deleted_at is not None:
-                raise DigitalHumanError(404, "avatar_item_missing", "此形象已从工作区删除。")
-            if row is None:
-                row = DigitalHumanAvatarSetting(
-                    user_id=user_id,
-                    asset_id=item_id,
-                    config_json=json.dumps(cleaned, ensure_ascii=False),
-                )
-                db.add(row)
-            else:
-                row.config_json = json.dumps(cleaned, ensure_ascii=False)
-                row.updated_at = time.time()
-            db.commit()
-        return {**item, **cleaned}
+        return library.configure(user_id, "avatars", item_id, config)
 
     def remove_avatars(self, user_id: int, ids: List[str]) -> int:
-        unique_ids = list(dict.fromkeys(str(i).strip() for i in ids if str(i).strip()))
-        if not unique_ids:
-            return 0
-        with AvatarStudioClient() as studio:
-            visible = {
-                item["id"]
-                for item in self._workspace_library(studio, user_id, "avatars", include_deleted=True)
-            }
-        if set(unique_ids) - visible:
-            raise DigitalHumanError(404, "avatar_item_missing", "有形象已不可用，请刷新形象库。")
+        return library.remove(user_id, "avatars", ids)
 
-        now = time.time()
-        with SessionLocal() as db:
-            for asset_id in unique_ids:
-                row = (
-                    db.execute(
-                        select(DigitalHumanAvatarSetting).where(
-                            DigitalHumanAvatarSetting.user_id == user_id,
-                            DigitalHumanAvatarSetting.asset_id == asset_id,
-                        )
-                    )
-                    .scalars()
-                    .first()
-                )
-                if row is None:
-                    db.add(
-                        DigitalHumanAvatarSetting(
-                            user_id=user_id,
-                            asset_id=asset_id,
-                            deleted_at=now,
-                        )
-                    )
-                elif row.deleted_at is None:
-                    row.deleted_at = now
-                    row.updated_at = now
-            db.commit()
-        return len(unique_ids)
+    def upload_library_asset(self, **kwargs) -> Dict[str, Any]:
+        return library.store(**kwargs)
 
-    def upload_library_asset(
-        self,
-        *,
-        user_id: int,
-        kind: str,
-        filename: str,
-        raw: bytes,
-        name: str,
-        authorized: bool,
-        ref_text: str = "",
-        description: str = "",
-        gender: str = "",
-        default_voice_id: str = "",
-        green_screen: Optional[bool] = None,
-    ) -> Dict[str, Any]:
-        if not authorized:
-            raise DigitalHumanError(422, "asset_permission_required", "请确认你有权使用该形象或声音。")
-        suffix = Path(filename or "").suffix.lower()
-        allowed_ext = _AVATAR_EXTENSIONS if kind == "avatars" else _VOICE_EXTENSIONS
-        if suffix not in allowed_ext or (kind == "voices" and not ref_text.strip()):
-            raise DigitalHumanError(422, "invalid_avatar_asset", "请选择受支持的素材格式，音色样本需填写录音原文。")
-        if not raw or len(raw) > MAX_UPLOAD_BYTES:
-            raise DigitalHumanError(413, "file_too_large", "素材必须小于 20 MiB。")
-        clean_name = (name or "").strip()[:80]
-        if not clean_name:
-            raise DigitalHumanError(422, "invalid_avatar_asset", "请输入素材名称。")
-
-        fields: Dict[str, str] = {"name": clean_name}
-        avatar_cfg: Optional[Dict[str, Any]] = None
-        if kind == "avatars":
-            fields["animate_image"] = "false"
-            avatar_cfg = {
-                "name": clean_name,
-                "gender": (gender or "").strip()[:10],
-                "description": (description or "").strip()[:240],
-                "default_voice_id": (default_voice_id or "").strip(),
-                "green_screen": bool(green_screen) if green_screen is not None else ("绿幕" in clean_name),
-            }
-        else:
-            fields.update(source_type="cloned", ref_text=ref_text.strip()[:1000])
-
-        with AvatarStudioClient() as studio:
-            if avatar_cfg and avatar_cfg["default_voice_id"]:
-                self._find_library_item(studio, user_id, "voices", avatar_cfg["default_voice_id"])
-            result = studio.request(
-                f"{kind}/upload",
-                "POST",
-                data=fields,
-                files={"file": (f"source{suffix}", raw)},
-            ).json()
-
-        asset_id = str(result["id"])
-        with SessionLocal() as db:
-            db.add(DigitalHumanAsset(user_id=user_id, kind=kind, asset_id=asset_id))
-            if avatar_cfg:
-                db.add(
-                    DigitalHumanAvatarSetting(
-                        user_id=user_id,
-                        asset_id=asset_id,
-                        config_json=json.dumps(avatar_cfg, ensure_ascii=False),
-                    )
-                )
-            db.commit()
-        return pick_fields(result, ("id", "name"))
+    def sync_library(self, user_id: int, *, include_public: bool) -> Dict[str, Any]:
+        with library.online(AvatarStudioClient) as studio:
+            return library.pull(studio, user_id, include_public=include_public)
 
     def fetch_library_media(
         self, user_id: int, kind: str, item_id: str, media: str = "preview"
     ) -> Tuple[bytes, str]:
-        with AvatarStudioClient() as studio:
-            item = self._find_library_item(studio, user_id, kind, item_id)
-            if kind == "avatars" and media == "video":
-                if item.get("media_type") != "video":
-                    raise DigitalHumanError(404, "avatar_video_missing", "这个数字人形象使用照片素材。")
-                upstream = f"avatars/{item_id}/video"
-            elif kind == "avatars":
-                upstream = f"avatars/{item_id}/preview"
-            else:
-                upstream = f"voices/{item_id}/audio"
-            resp = studio.request(upstream)
-            return resp.content, resp.headers.get("content-type") or "application/octet-stream"
+        path, mime = library.media_path(user_id, kind, item_id, media)
+        return path.read_bytes(), mime
 
     def synthesize_voice_preview(
         self, user_id: int, voice_id: str, text: str, speech_rate: float = 1.0
     ) -> bytes:
         if voice_id in EDGE_VOICES:
             return edge_audio((text or "你好，欢迎试听这段课件讲解。").strip()[:300], voice_id, speech_rate)
-        with AvatarStudioClient() as studio:
-            voice = self._find_library_item(studio, user_id, "voices", voice_id)
+        with library.online(AvatarStudioClient) as studio:
+            voice = library.push(studio, user_id, "voices", voice_id)
             tts_model = resolve_voice_tts_model(studio, voice)
             resp = studio.request(
                 "voices/preview",
                 "POST",
                 json={
-                    "voice_id": voice_id,
+                    "voice_id": voice["id"],
                     "text": (text or "你好，欢迎试听这段数字人讲解。").strip()[:300],
                     "speech_rate": max(0.7, min(1.3, float(speech_rate or 1.0))),
                     "tts_model_id": tts_model,
@@ -536,6 +328,15 @@ class DigitalHumanService:
                 page.update({key: stored.get(key) for key in ("slide_id", "script", "waypoints")})
             return result
 
+    def _prepare_remote_assets(self, user_id, mode, avatar_id, voice_id):
+        with library.online(AvatarStudioClient) as studio:
+            voice = library.push(studio, user_id, "voices", voice_id)
+            model = resolve_voice_tts_model(studio, voice)
+            remote_ids = {"voice_id": voice["id"]}
+            if mode != "fast_2d":
+                remote_ids["avatar_id"] = library.push(studio, user_id, "avatars", avatar_id)["id"]
+            return remote_ids, model
+
     def create_job(self, user_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
         check_ffmpeg_tools()
         source_type = str(payload.get("source_type") or "custom").strip().lower()
@@ -599,6 +400,7 @@ class DigitalHumanService:
             raise DigitalHumanError(422, "invalid_edge_voice", "请选择可用的备用音色。")
         if presenter_mode == "fast_2d":
             avatar_id = f"fast2d:{fast_2d_avatar}"
+        remote_ids = {}
         if voice_id in EDGE_VOICES:
             if presenter_mode != "fast_2d":
                 raise DigitalHumanError(422, "invalid_voice_track", "在线配音仅适用于轻量 2D 讲师。")
@@ -606,17 +408,14 @@ class DigitalHumanService:
             edge_fallback = None
         else:
             try:
-                with AvatarStudioClient() as studio:
-                    if presenter_mode != "fast_2d":
-                        self._find_library_item(studio, user_id, "avatars", avatar_id)
-                    voice = self._find_library_item(studio, user_id, "voices", voice_id)
-                    tts_model = resolve_voice_tts_model(studio, voice)
+                remote_ids, tts_model = self._prepare_remote_assets(user_id, presenter_mode, avatar_id, voice_id)
             except DigitalHumanError as exc:
                 if not edge_fallback or exc.status_code < 500:
                     raise
                 voice_id, tts_model = edge_fallback, "edge_tts"
 
         options = {
+            "remote_ids": remote_ids,
             "presenter_mode": presenter_mode,
             "source_version": source.get("version") if source_type == "landppt" else None,
             "edge_fallback": edge_fallback,
@@ -688,6 +487,20 @@ class DigitalHumanService:
             with self._lock:
                 if job.id in self._active_jobs:
                     return job.to_dict()
+            options = job.get_options()
+            if job.voice_id not in EDGE_VOICES and "remote_ids" in options:
+                try:
+                    ids, model = self._prepare_remote_assets(
+                        user_id, options["presenter_mode"], job.avatar_id, job.voice_id
+                    )
+                    options["remote_ids"] = ids
+                    job.tts_model_id = model
+                except DigitalHumanError as exc:
+                    if not options.get("edge_fallback") or exc.status_code < 500:
+                        raise
+                    options["remote_ids"] = {"voice_id": options["edge_fallback"]}
+                    job.tts_model_id = "edge_tts"
+                job.options_json = json.dumps(options, ensure_ascii=False)
             pages = job.get_pages()
             for p in pages:
                 if p.get("status") != "completed":
@@ -918,8 +731,8 @@ class DigitalHumanService:
                 options = job.get_options()
                 pages = job.get_pages()
                 submit_settings = {
-                    "avatar_id": job.avatar_id,
-                    "voice_id": job.voice_id,
+                    "avatar_id": options.get("remote_ids", {}).get("avatar_id", job.avatar_id),
+                    "voice_id": options.get("remote_ids", {}).get("voice_id", job.voice_id),
                     "tts_model_id": job.tts_model_id,
                     "speech_rate": options.get("speech_rate", 1.0),
                 }

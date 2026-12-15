@@ -17,6 +17,43 @@ def _new_job_id() -> str:
     return uuid.uuid4().hex
 
 
+class _LocalMedia:
+    """Durable source files. A NULL owner denotes a site-wide, administrator-managed asset."""
+
+    id: Mapped[str] = mapped_column(String(100), primary_key=True, default=_new_job_id)
+    owner_user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(80))
+    gender: Mapped[str] = mapped_column(String(10), default="")
+    description: Mapped[str] = mapped_column(String(240), default="")
+    media_type: Mapped[str] = mapped_column(String(12))
+    file_path: Mapped[str] = mapped_column(String(255))
+    preview_path: Mapped[str] = mapped_column(String(255))
+    remote_asset_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    remote_synced_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    remote_node_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[float] = mapped_column(Float, default=time.time)
+    deleted_at: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+
+
+class LocalAvatar(_LocalMedia, Base):
+    __tablename__ = "dh_local_avatars"
+
+    default_voice_id: Mapped[str] = mapped_column(String(100), default="")
+    green_screen: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class LocalVoice(_LocalMedia, Base):
+    __tablename__ = "dh_local_voices"
+
+    tts_provider: Mapped[str] = mapped_column(String(64), default="qwen3_tts_local")
+    sample_audio_path: Mapped[str] = mapped_column(String(255))
+    reference_text: Mapped[str] = mapped_column(Text, default="")
+    language: Mapped[str] = mapped_column(String(24), default="")
+    duration_sec: Mapped[float] = mapped_column(Float, default=0.0)
+
+
 class DigitalHumanAsset(Base):
     """Tracks user-uploaded avatars and voices owned by each LandPPT user."""
 
@@ -120,7 +157,7 @@ class DigitalHumanJob(Base):
             "avatar_id": self.avatar_id,
             "voice_id": self.voice_id,
             "tts_model_id": self.tts_model_id,
-            "options": self.get_options(),
+            "options": {k: v for k, v in self.get_options().items() if k != "remote_ids"},
             "pages": public_pages,
             "finished": self.finished_count,
             "total": self.total_count,

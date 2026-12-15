@@ -3,6 +3,7 @@ import { App, Button, Checkbox, Empty, Popconfirm, Space, Spin, Tag } from 'antd
 import { CloudUploadOutlined, DeleteOutlined, EyeOutlined, PlayCircleOutlined, SettingOutlined, UserOutlined } from '@ant-design/icons';
 import { request } from '../api';
 import { useAvatarForms } from '../components/digital-human/avatar-forms';
+import { SyncLibrary } from '../components/digital-human/library-actions';
 import { useMediaPreview } from '../components/digital-human/use-media-preview';
 import { MediaHeader, useMediaResource, videoHref, type DHAvatarItem } from '../components/digital-human/studio';
 import { YUNZHI_BG, YUNZHI_ICONS } from '../components/yunzhi-assets';
@@ -78,6 +79,7 @@ export default function AvatarLibrary() {
         error={error}
         refresh={refreshAll}
       >
+        <SyncLibrary refresh={refreshAll} />
         <Button type="primary" icon={<CloudUploadOutlined />} onClick={() => setUploadAvatarOpen(true)}>
           上传数字人形象
         </Button>

@@ -276,6 +276,8 @@ def _make_fake_client_cls(state: _FakeStudioState):
                 return _FakeStudioResponse(json_data={"id": new_id, "name": name})
             if method == "GET" and clean.endswith("/preview"):
                 return _FakeStudioResponse(content=_make_sample_slide_png(), content_type="image/png")
+            if method == "GET" and clean.endswith("/audio"):
+                return _FakeStudioResponse(content=state.sample_wav.read_bytes(), content_type="audio/wav")
             if method == "GET" and clean.endswith("/video"):
                 return _FakeStudioResponse(content=state.sample_mp4.read_bytes(), content_type="video/mp4")
             if method == "POST" and clean == "voices/preview":
@@ -470,6 +472,7 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
     from landppt.main import app
 
     monkeypatch.setenv("LANDPPT_DIGITAL_HUMAN_DIR", str(tmp_path / "dh_store"))
+    monkeypatch.setenv("LANDPPT_DIGITAL_HUMAN_LIBRARY_DIR", str(tmp_path / "library"))
     asyncio.run(init_db(bootstrap_admin=True))
 
     with SessionLocal() as db:
@@ -609,10 +612,14 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
             assert len(models_body["models"]) == 3
             assert {m["id"] for m in models_body["models"]} == {TTS_MODEL, VIDEO_MODEL, "tts_mimo_001"}
 
-            # 4. Toggle MiMo off -> MiMo voices hidden; toggle back on -> restored
+            # 4. A node toggle affects inference only. Cached media remains available offline.
+            sync = client.post("/api/digital-human/library/sync")
+            assert sync.status_code == 200 and sync.json()["imported"] == 4, sync.text
             assert client.patch("/api/digital-human/models/mimo", json={"enabled": False}).status_code == 200
             voices_no_mimo = client.get("/api/digital-human/voices").json()["items"]
-            assert [v["id"] for v in voices_no_mimo] == ["voice-qwen-1"]
+            assert [v["id"] for v in voices_no_mimo] == ["voice-qwen-1", "voice-mimo-1"]
+            assert client.get("/api/digital-human/voices/voice-mimo-1/preview").content == sample_wav.read_bytes()
+            assert client.post("/api/digital-human/voice-preview", json={"voice_id": "voice-mimo-1"}).status_code == 409
 
             assert client.patch("/api/digital-human/models/mimo", json={"enabled": True}).status_code == 200
             voices_with_mimo = client.get("/api/digital-human/voices").json()["items"]
@@ -862,6 +869,11 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
                 row = db.get(DigitalHumanJob, jid)
                 if row:
                     db.delete(row)
+            from landppt.digital_human.models import LocalAvatar, LocalVoice
+            db.query(LocalAvatar).filter(LocalAvatar.id.in_(["avatar-preset-video", "avatar-preset-photo"])).delete()
+            db.query(LocalVoice).filter(LocalVoice.id.in_(["voice-qwen-1", "voice-mimo-1"])).delete()
+            if "uploaded_id" in locals():
+                db.query(LocalAvatar).filter_by(id=uploaded_id, owner_user_id=user_id).delete()
             db.query(DigitalHumanAvatarSetting).filter(
                 DigitalHumanAvatarSetting.user_id == user_id,
                 DigitalHumanAvatarSetting.asset_id.in_(["avatar-preset-video"])

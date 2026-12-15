@@ -38,7 +38,7 @@ export function useMediaPreview() {
 
   const openVoiceAudition = async (voice: DHVoiceItem) => {
     revokePreviewUrl();
-    if (voice.tts_provider === MIMO_PROVIDER) {
+    if (!voice.preview_url && voice.tts_provider === MIMO_PROVIDER) {
       setPreviewModal({ open: true, title: `试听 · ${voice.name}`, kind: 'audio', src: '', loading: true });
       const controller = new AbortController();
       pending.current = controller;

@@ -1,6 +1,7 @@
 import { Button, Card, Empty, Space } from 'antd';
 import { AudioOutlined, UserOutlined } from '@ant-design/icons';
 import { useVoiceForm } from '../components/digital-human/voice-form';
+import { VoiceActions } from '../components/digital-human/library-actions';
 import { useAvatarForms } from '../components/digital-human/avatar-forms';
 import { useMediaPreview } from '../components/digital-human/use-media-preview';
 import { MediaHeader, useMediaResource, videoHref, type DHAvatarItem, type DHVoiceItem } from '../components/digital-human/studio';
@@ -73,6 +74,7 @@ export default function Customizations() {
               <AudioOutlined /><strong>{voice.name}</strong>
               <Space wrap>
                 <Button size="small" onClick={() => void openVoiceAudition(voice)}>试听</Button>
+                <VoiceActions voice={voice} refresh={voices.refresh} />
                 <Button size="small" type="primary" href={videoHref({ voice: voice.id })}>用于制片</Button>
               </Space>
             </div>

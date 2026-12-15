@@ -37,6 +37,7 @@ export interface DHAvatarItem {
 }
 
 export interface DHVoiceItem {
+  preview_url?: string;
   owned?: boolean;
   id: string;
   name: string;

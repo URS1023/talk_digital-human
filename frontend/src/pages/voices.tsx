@@ -1,6 +1,7 @@
 import { Button, Empty, Space, Spin, Tag } from 'antd';
 import { AudioOutlined, SoundOutlined } from '@ant-design/icons';
 import { useVoiceForm } from '../components/digital-human/voice-form';
+import { SyncLibrary, VoiceActions } from '../components/digital-human/library-actions';
 import { useMediaPreview } from '../components/digital-human/use-media-preview';
 import { MediaHeader, MIMO_PROVIDER, useMediaResource, videoHref, type DHVoiceItem } from '../components/digital-human/studio';
 import { YUNZHI_BG, YUNZHI_ICONS, YunzhiIcon } from '../components/yunzhi-assets';
@@ -22,7 +23,7 @@ export default function Voices() {
     <div className="dh-studio">
       <MediaHeader
         title="音色工坊"
-        description="在线试听自然与优选讲解音色，或上传 10 秒授权录音克隆个人专属声音。"
+        description="上传已获授权的录音，离线试听和管理本地样本。合成新语音时再连接算力节点。"
         icon={<SoundOutlined />}
         iconSrc={YUNZHI_ICONS.navVoices}
         bannerBg={YUNZHI_BG.moduleVoices}
@@ -30,6 +31,7 @@ export default function Voices() {
         error={error}
         refresh={refresh}
       >
+        <SyncLibrary refresh={refresh} />
         <Button type="primary" icon={<AudioOutlined />} onClick={() => setUploadVoiceOpen(true)}>
           添加自定义音色
         </Button>
@@ -63,13 +65,14 @@ export default function Voices() {
                       </Space>
                     </div>
                   </div>
-                  <div className="dh-voice-card__actions">
-                    <Button size="small" icon={<SoundOutlined />} onClick={() => void openVoiceAudition(voice)}>
+                  <div className="dh-voice-card__actions" style={{ flexWrap: 'wrap' }}>
+                    <Button size="small" aria-label="试听" icon={<SoundOutlined />} onClick={() => void openVoiceAudition(voice)}>
                       试听
                     </Button>
                     <Button size="small" type="link" href={videoHref({ voice: voice.id })}>
                       用于制片
                     </Button>
+                    <VoiceActions voice={voice} refresh={refresh} />
                   </div>
                 </article>
               );
