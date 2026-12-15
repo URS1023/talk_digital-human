@@ -1,6 +1,14 @@
 import { lazy, Suspense } from 'react';
 import { Button } from 'antd';
-import { ArrowRightOutlined, BookOutlined, FilePptOutlined, FileTextOutlined, PictureOutlined, RocketOutlined } from '@ant-design/icons';
+import {
+  ArrowRightOutlined,
+  BookOutlined,
+  FilePptOutlined,
+  FileTextOutlined,
+  RocketOutlined,
+  ThunderboltOutlined,
+  VideoCameraOutlined,
+} from '@ant-design/icons';
 import type { ApiData } from '../api';
 import '../components/ambient-wizard.css';
 import './creation/creation.css';
@@ -10,37 +18,127 @@ const DocumentPage = lazy(() => import('./creation/document'));
 const ImagePage = lazy(() => import('./creation/image'));
 const UploadPage = lazy(() => import('./creation/pptx'));
 
-const choices = [
-  { key: 'topic', title: '从主题创建', description: '给出主题和教学目标，生成大纲与可编辑页面。', Icon: RocketOutlined, href: '/create/topic', Page: TopicPage },
-  { key: 'document', title: '导入文档', description: '从 Word、PDF、文本或网页中提取内容，重新编排。', Icon: FileTextOutlined, href: '/create/document', Page: DocumentPage },
-  { key: 'image2k', title: '创建视觉课件', description: '确认逐页内容和画面风格后，生成 2K 图片页。', Icon: PictureOutlined, href: '/create/image2k', Page: ImagePage },
-  { key: 'textbook', title: '教材拆章', description: '根据 PDF 章节或页码划分课次，保留原书插图。', Icon: BookOutlined, href: '/eduslide' },
-  { key: 'pptx', title: '导入已有 PPTX', description: '保留原页和备注讲稿，继续编辑或制作讲解视频。', Icon: FilePptOutlined, href: '/create/pptx', Page: UploadPage },
+type CreationChoice = {
+  key: string;
+  title: string;
+  description: string;
+  badge?: { text: string; tone: 'new' | 'hot' | 'indigo' };
+  accent: string;
+  Icon: typeof RocketOutlined;
+  href: string;
+  Page?: typeof TopicPage;
+};
+
+const choices: CreationChoice[] = [
+  {
+    key: 'topic',
+    title: '主题一键生成',
+    description: '输入主题、受众与教学目标，AI 自动规划大纲并生成可编辑矢量课件。',
+    accent: 'var(--ac-pastel-indigo)',
+    Icon: RocketOutlined,
+    href: '/create/topic',
+    Page: TopicPage,
+  },
+  {
+    key: 'image2k',
+    title: '2K 视觉生图 PPT',
+    description: '先确认逐页结构与 9 套视觉风格预设，再生成高清整页图片，支持局部重绘。',
+    badge: { text: '上新', tone: 'new' },
+    accent: 'var(--ac-pastel-violet)',
+    Icon: ThunderboltOutlined,
+    href: '/create/image2k',
+    Page: ImagePage,
+  },
+  {
+    key: 'textbook',
+    title: '教材 PDF 深度拆章',
+    description: '自动识别长教材章节并裁剪保留原书高清插图，按课次批量备课并登记主课件。',
+    badge: { text: '热门', tone: 'hot' },
+    accent: 'var(--ac-pastel-cream)',
+    Icon: BookOutlined,
+    href: '/eduslide',
+  },
+  {
+    key: 'document',
+    title: '导入文档 / 文本',
+    description: '上传 Word、PDF、Markdown 或粘贴长文与网页资料，智能提炼页面内容。',
+    accent: 'var(--ac-pastel-mint)',
+    Icon: FileTextOutlined,
+    href: '/create/document',
+    Page: DocumentPage,
+  },
+  {
+    key: 'pptx',
+    title: '导入已有 PPTX',
+    description: '保留原始可见页画面与演讲者备注讲稿，自动跳过隐藏页，继续精修或配音制片。',
+    accent: 'var(--ac-pastel-sky)',
+    Icon: FilePptOutlined,
+    href: '/create/pptx',
+    Page: UploadPage,
+  },
+  {
+    key: 'video',
+    title: 'PPT 转数字人视频',
+    description: '直接选择已有课件或自由口播，双轨切换极速 2D / 真人绿幕并叠加智能指针。',
+    badge: { text: '双轨', tone: 'indigo' },
+    accent: 'var(--ac-pastel-azure)',
+    Icon: VideoCameraOutlined,
+    href: '/video-studio',
+  },
 ];
 
 export default function CreateProject({ data }: { data: ApiData }) {
   const choice = choices.find(item => item.key === data.creationMode);
   const Page = choice?.Page;
-  return <div className="create-project-page ac-wizard-wrap">
-    <div className="ac-ambient-bg" aria-hidden="true">
-      <div className="ac-ambient-blob ac-ambient-blob--blue" />
-      <div className="ac-ambient-blob ac-ambient-blob--pink" />
-    </div>
-    <div className="page-heading ac-wizard-hero">
-      <div>
-        <h1>{choice?.title || '创建课件'}</h1>
-        <p>{choice?.description || '选择手头的内容，开始一份新课件。'}</p>
+
+  return (
+    <div className="create-project-page ac-wizard-wrap">
+      <div className="ac-ambient-bg" aria-hidden="true">
+        <div className="ac-ambient-blob ac-ambient-blob--blue" />
+        <div className="ac-ambient-blob ac-ambient-blob--pink" />
+        <div className="ac-ambient-blob ac-ambient-blob--purple" />
+        <div className="ac-glass-ring ac-glass-ring--left" />
+        <div className="ac-glass-ring ac-glass-ring--right" />
       </div>
-      {Page && <Button href="/create">更换创建方式</Button>}
+
+      <div className="page-heading ac-wizard-hero">
+        <div>
+          <h1>{choice?.title || '选择创作方式'}</h1>
+          <p>{choice?.description || '根据手头素材选择对应引擎，每项任务都在独立纯净页面中完成。'}</p>
+        </div>
+        {Page ? (
+          <Button href="/create">更换创作方式</Button>
+        ) : (
+          <Button href="/projects">查看我的课件</Button>
+        )}
+      </div>
+
+      {Page ? (
+        <Suspense fallback={<p role="status">正在加载创作工作台…</p>}>
+          <Page data={data} />
+        </Suspense>
+      ) : (
+        <div className="creation-options" aria-label="选择创建方式">
+          {choices.map(({ key, title, description, badge, accent, Icon, href }) => (
+            <a className="creation-option" href={href} key={key}>
+              <div className="creation-option__head">
+                <span className="creation-icon" style={{ background: accent }}>
+                  <Icon aria-hidden />
+                </span>
+                <div className="creation-option__title-row">
+                  <strong>{title}</strong>
+                  {badge && <span className={`ac-badge ac-badge--${badge.tone}`}>{badge.text}</span>}
+                </div>
+              </div>
+              <p className="creation-option__desc">{description}</p>
+              <div className="creation-option__cta">
+                <span>立即进入</span>
+                <ArrowRightOutlined aria-hidden />
+              </div>
+            </a>
+          ))}
+        </div>
+      )}
     </div>
-    {Page ? <Suspense fallback={<p role="status">正在加载…</p>}><Page data={data} /></Suspense> :
-      <div className="creation-options" aria-label="选择创建方式">
-        {choices.map(({ key, title, description, Icon, href }) =>
-          <a className="creation-option" href={href} key={key}>
-            <span className="creation-icon"><Icon aria-hidden /></span>
-            <span><strong>{title}</strong><span>{description}</span></span>
-            <ArrowRightOutlined aria-hidden />
-          </a>)}
-      </div>}
-  </div>;
+  );
 }
