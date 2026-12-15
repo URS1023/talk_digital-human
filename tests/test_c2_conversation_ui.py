@@ -256,3 +256,102 @@ def test_new_and_restored_chats_use_their_own_conversation_for_provider_requests
     assert payloads[2]["sessionId"] == payloads[0]["sessionId"]
     assert len({item["runId"] for item in payloads}) == 3
     assert not state["errors"]
+
+
+def test_only_the_active_chat_sends_its_documents_and_images(ui_page):
+    import base64
+
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    editor = page.get_by_role("region", name="AI 编辑助手", exact=True)
+    field = editor.get_by_role("textbox", name="AI 编辑指令")
+    payloads = []
+
+    def complete(route):
+        payloads.append(route.request.post_data_json)
+        result = {"type": "run_finished", "status": "completed", "summary": f"已完成第{len(payloads)}轮"}
+        route.fulfill(content_type="text/event-stream", body="data: " + json.dumps(result) + "\n\n")
+
+    def send(value):
+        field.fill(value)
+        number = len(payloads) + 1
+        with page.expect_response("**/slide-edit-agent/stream"):
+            field.press("Enter")
+        expect(editor.get_by_text(f"已完成第{number}轮", exact=True)).to_be_visible()
+        return payloads[-1]
+
+    page.route("**/slide-edit-agent/stream", complete)
+    page.route("**/api/image/upload", lambda route: route.fulfill(json={"success": True, "image_id": "mine"}))
+    page.route("**/api/image/mine/info", lambda route: route.fulfill(json={"success": True, "image_info": {"name": "参考.png"}}))
+    page.route("**/slide-edit-agent/references", lambda r: r.fulfill(json={"name": "资料.txt", "text": "只供第一轮参考"}))
+    data = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQukAAAAASUVORK5CYII=")
+    page.locator("#aiImageFileInput").set_input_files(dict(name="参考.png", mimeType="image/png", buffer=data))
+    editor.locator('input[aria-label="选择参考资料"]').set_input_files(
+        dict(name="资料.txt", mimeType="text/plain", buffer="只供第一轮参考".encode()))
+    remove = editor.get_by_role("button", name="移除资料 资料.txt")
+    preview = page.locator("#aiUploadedImages img")
+    expect(remove).to_be_visible()
+    expect(preview).to_have_attribute("alt", "参考.png")
+    first = send("参考这个例子检查标题")
+    assert first["references"][0]["text"] == "只供第一轮参考"
+    assert first["images"][0]["url"].startswith("data:image/png;base64,")
+    with page.expect_response("**/slide-edit-agent/*/sessions"):
+        editor.get_by_role("button", name="新建会话").click()
+    expect(remove).to_have_count(0)
+    expect(preview).to_have_count(0)
+    second = send("单独检查布局")
+    assert not second.get("images") and not second.get("references")
+    assert first["sessionId"] != second["sessionId"]
+    editor.get_by_role("combobox", name="历史会话").click()
+    page.locator(".ant-select-dropdown:visible .ant-select-item-option").last.click()
+    expect(remove).to_be_visible()
+    expect(preview).to_have_attribute("alt", "参考.png")
+    page.locator(".slide-thumbnail").nth(1).click()
+    expect(remove).to_have_count(0)
+    expect(preview).to_have_count(0)
+    third = send("新页面")
+    assert not third.get("images") and not third.get("references")
+    page.locator(".slide-thumbnail").first.click()
+    expect(remove).to_be_visible()
+    expect(preview).to_have_attribute("alt", "参考.png")
+    clear = editor.get_by_role("button", name="移除图片 参考.png")
+    assert clear.bounding_box()["width"] >= 24 and clear.bounding_box()["height"] >= 24
+    expect(clear).to_have_css("opacity", "1")
+    clear.click()
+    expect(preview).to_have_count(0)
+    expect(page.locator("#imagePreviewOverlay")).not_to_be_visible()
+    remove.click()
+    last = send("不带附件继续")
+    assert last["sessionId"] == first["sessionId"] and not last.get("images") and not last.get("references")
+    assert not state["errors"]
+
+
+def test_delayed_reference_and_upload_stay_on_the_original_page(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    held = {}
+    page.route("**/api/image/upload", lambda route: held.update(image=route))
+    page.route("**/slide-edit-agent/references", lambda route: held.update(doc=route))
+    editor = page.get_by_role("region", name="AI 编辑助手", exact=True)
+    with page.expect_request("**/slide-edit-agent/references"):
+        editor.locator('input[aria-label="选择参考资料"]').set_input_files(
+            dict(name="首屏.txt", mimeType="text/plain", buffer=b"teaching notes"))
+    with page.expect_request("**/api/image/upload"):
+        page.locator("#aiImageFileInput").set_input_files(
+            dict(name="首屏.svg", mimeType="image/svg+xml",
+                 buffer=b'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"></svg>'))
+    page.locator(".slide-thumbnail").nth(1).click()
+    expect(editor.get_by_text("本页 · 2", exact=True)).to_be_visible()
+    with page.expect_response("**/slide-edit-agent/references"):
+        held["doc"].fulfill(json={"name": "首屏.txt", "text": "teaching notes"})
+    with page.expect_response("**/api/image/upload"):
+        held["image"].fulfill(status=503, json={"success": False, "detail": "离线"})
+    expect(editor.get_by_text("提取正文中", exact=True)).to_have_count(0)
+    expect(page.locator("#aiUploadedImages img")).to_have_count(0)
+    expect(editor.get_by_role("button", name="移除资料 首屏.txt")).to_have_count(0)
+    page.locator(".slide-thumbnail").first.click()
+    expect(editor.get_by_role("button", name="移除资料 首屏.txt")).to_be_visible()
+    expect(page.locator("#aiUploadedImages img")).to_have_attribute("alt", "首屏.svg")
+    assert not state["errors"]

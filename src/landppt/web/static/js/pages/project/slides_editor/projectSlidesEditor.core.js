@@ -241,7 +241,6 @@ function newLandPPTConversationId() {
 let uploadedImages = window.uploadedImages || [];
 window.uploadedImages = uploadedImages;
 let isImageUploadExpanded = false;
-let isUploading = false;
 let currentPreviewImage = null; // 当前预览的图片信息
 let selectedLibraryImages = []; // 从图床选择的图片
 let libraryImages = []; // 图床中的所有图片

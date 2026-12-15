@@ -270,6 +270,17 @@
 .editor-ant-assistant .ai-input-container { flex: 0 0 auto; }
 .editor-ant-assistant .ai-input-buttons { flex-wrap: wrap; gap: 8px; }
 .editor-ant-assistant .ai-uploaded-images { max-height: 120px; overflow-y: auto; }
+.editor-ant-assistant #aiUploadedImages .ai-uploaded-image { width: 66px; height: 66px; transform: none; }
+.editor-ant-assistant #aiUploadedImages .editor-image-preview {
+  display: block; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in;
+}
+.editor-ant-assistant #aiUploadedImages .ai-image-remove {
+  top: 2px; right: 2px; width: 26px; height: 26px; padding: 0; opacity: 1; transform: none;
+  color: var(--lp-danger); background: var(--lp-surface); border: 1px solid var(--lp-border);
+  font: 20px/1 system-ui; box-shadow: 0 1px 4px rgb(0 0 0 / 18%);
+}
+.editor-ant-assistant #aiUploadedImages .ai-image-info { pointer-events: none; }
+.editor-ant-assistant #aiUploadedImages button:focus-visible { outline: 2px solid var(--lp-primary); outline-offset: -2px; }
 .editor-ant-assistant .ai-input-container { padding: 12px; background: var(--lp-surface); }
 .editor-ant-assistant .ai-input-box { font-size: 14px; border: 1px solid var(--lp-border); border-radius: 6px; }
 .editor-ant-assistant .ai-input-box:focus { border-color: var(--lp-border-strong); box-shadow: none; }

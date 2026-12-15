@@ -190,6 +190,7 @@
 
         async function confirmImageSelection() {
             if (selectedLibraryImages.length === 0) return;
+            const target = uploadedImages;
 
             let addedCount = 0;
 
@@ -211,9 +212,9 @@
                     };
 
                     // 检查是否已经存在
-                    const exists = uploadedImages.find(img => img.id === imageData.id);
+                    const exists = target.find(img => img.id === imageData.id);
                     if (!exists) {
-                        uploadedImages.push(imageData);
+                        target.push(imageData);
                         addedCount++;
                     }
                 } catch (error) {
@@ -226,15 +227,15 @@
                         file: null
                     };
 
-                    const exists = uploadedImages.find(img => img.id === imageData.id);
+                    const exists = target.find(img => img.id === imageData.id);
                     if (!exists) {
-                        uploadedImages.push(imageData);
+                        target.push(imageData);
                         addedCount++;
                     }
                 }
             }
 
-            renderUploadedImages();
+            if (target === uploadedImages) renderUploadedImages();
             closeImageLibrary();
 
             if (addedCount > 0) {

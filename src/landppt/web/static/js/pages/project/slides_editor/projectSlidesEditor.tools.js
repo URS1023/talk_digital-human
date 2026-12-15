@@ -1,6 +1,6 @@
 // 图片上传相关函数
         function triggerImageUpload() {
-            if (isUploading) {
+            if (visibleChat?.composer.uploading) {
                 showNotification('正在上传中，请稍候...', 'warning');
                 return;
             }
@@ -107,12 +107,13 @@
         }
 
         function handleFileSelect(e) {
-            const files = e.target.files;
+            const files = Array.from(e.target.files);
+            e.target.value = '';
             handleFiles(files);
         }
 
         function handleFiles(files) {
-            if (isUploading) {
+            if (visibleChat?.composer.uploading) {
                 showNotification('正在上传中，请稍候...', 'warning');
                 return;
             }
@@ -175,14 +176,16 @@
         async function uploadFiles(files) {
             if (files.length === 0) return;
 
-            isUploading = true;
+            const composer = visibleChat?.composer;
+            if (!composer || composer.uploading) return;
+            composer.uploading = true;
             showUploadProgress(true);
 
             try {
                 let addedCount = 0;
                 for (let i = 0; i < files.length; i++) {
                     const file = files[i];
-                    updateUploadProgress((i / files.length) * 100, `上传中 ${i + 1}/${files.length}: ${file.name}`);
+                    if (visibleChat?.composer === composer) updateUploadProgress((i / files.length) * 100, `上传中 ${i + 1}/${files.length}: ${file.name}`);
 
                     let dataUrl = null;
                     try {
@@ -197,7 +200,7 @@
                         addUploadedImage({
                             ...result.data,
                             dataUrl: dataUrl
-                        });
+                        }, composer.images);
                         addedCount++;
                     } else {
                         // 即使上传失败，仍允许用 dataUrl 参与对话（视觉模式）
@@ -209,7 +212,7 @@
                                 url: '',
                                 file: file,
                                 dataUrl: dataUrl
-                            });
+                            }, composer.images);
                             addedCount++;
                             showNotification(`上传失败，已改用本地图片参与对话：${file.name}`, 'warning');
                         } else {
@@ -218,8 +221,8 @@
                     }
                 }
 
+                if (visibleChat?.composer !== composer) return;
                 updateUploadProgress(100, '上传完成');
-                setTimeout(() => showUploadProgress(false), 1000);
 
                 if (addedCount > 0) {
                     showNotification(`已添加 ${addedCount} 张图片`, 'success');
@@ -230,8 +233,8 @@
             } catch (error) {
                 showNotification('上传失败，请重试', 'error');
             } finally {
-                isUploading = false;
-                setTimeout(() => showUploadProgress(false), 1000);
+                composer.uploading = false;
+                if (visibleChat?.composer === composer) showUploadProgress(false);
             }
         }
 
@@ -296,6 +299,7 @@
 
         function showUploadProgress(show) {
             const progressDiv = document.getElementById('aiUploadProgress');
+            if (!progressDiv) return;
             progressDiv.style.display = show ? 'block' : 'none';
 
             if (!show) {
@@ -311,15 +315,16 @@
             progressText.textContent = text;
         }
 
-        function addUploadedImage(imageData) {
-            uploadedImages.push(imageData);
-            renderUploadedImages();
+        function addUploadedImage(imageData, target = uploadedImages) {
+            target.push(imageData);
+            if (target === uploadedImages) renderUploadedImages();
         }
 
         function renderUploadedImages() {
             const container = document.getElementById('aiUploadedImages');
             const uploadBtn = document.getElementById('aiImageUploadBtn');
 
+            if (!container || !uploadBtn) return;
             container.innerHTML = '';
 
             // 更新上传按钮状态
@@ -335,23 +340,25 @@
             uploadedImages.forEach((image, index) => {
                 const imageDiv = document.createElement('div');
                 imageDiv.className = 'ai-uploaded-image';
-                imageDiv.title = `${image.name} (${formatFileSize(image.size)}) - 点击查看大图`;
+                const previewBtn = document.createElement('button');
+                previewBtn.type = 'button';
+                previewBtn.className = 'editor-image-preview';
+                previewBtn.title = `${image.name} (${formatFileSize(image.size)}) - 点击查看大图`;
+                previewBtn.setAttribute('aria-label', '预览图片 ' + image.name);
+                previewBtn.addEventListener('click', () => showImagePreview(image));
 
                 // 创建图片预览
                 const img = document.createElement('img');
-                if (image.file) {
-                    // 本地上传的图片
-                    img.src = URL.createObjectURL(image.file);
-                } else {
-                    // 从图床选择的图片
-                    img.src = image.url;
-                }
+                // Reuse the data URL read for the model instead of leaking a blob URL per render.
+                img.src = image.dataUrl || image.url;
                 img.alt = image.name;
 
                 // 创建删除按钮
                 const removeBtn = document.createElement('button');
                 removeBtn.className = 'ai-image-remove';
-                removeBtn.innerHTML = '<i class="fas fa-times"></i>';
+                removeBtn.type = 'button';
+                removeBtn.setAttribute('aria-label', '移除图片 ' + image.name);
+                removeBtn.textContent = '×';
                 removeBtn.onclick = (e) => {
                     e.stopPropagation();
                     removeUploadedImage(index);
@@ -362,14 +369,10 @@
                 infoDiv.className = 'ai-image-info';
                 infoDiv.textContent = formatFileSize(image.size);
 
-                imageDiv.appendChild(img);
+                previewBtn.appendChild(img);
+                imageDiv.appendChild(previewBtn);
                 imageDiv.appendChild(removeBtn);
                 imageDiv.appendChild(infoDiv);
-
-                // 点击图片显示全屏预览
-                imageDiv.addEventListener('click', () => {
-                    showImagePreview(image);
-                });
 
                 container.appendChild(imageDiv);
             });
@@ -377,11 +380,6 @@
 
         function removeUploadedImage(index) {
             if (index >= 0 && index < uploadedImages.length) {
-                const image = uploadedImages[index];
-                // 释放blob URL（仅对本地上传的图片）
-                if (image.file) {
-                    URL.revokeObjectURL(URL.createObjectURL(image.file));
-                }
                 uploadedImages.splice(index, 1);
                 renderUploadedImages();
                 showNotification('图片已移除', 'info');
@@ -399,13 +397,7 @@
         }
 
         function clearUploadedImages() {
-            // 释放所有blob URLs（仅对本地上传的图片）
-            uploadedImages.forEach(image => {
-                if (image.file) {
-                    URL.revokeObjectURL(URL.createObjectURL(image.file));
-                }
-            });
-            uploadedImages = [];
+            uploadedImages.length = 0;
             renderUploadedImages();
         }
 
@@ -415,8 +407,8 @@
         function autoEmbedUploadedImages(message) { return message; }
 
         // 获取所有已上传的图片信息
-        function getAllUploadedImages() {
-            return uploadedImages.map(image => ({
+        function getAllUploadedImages(images = uploadedImages) {
+            return images.map(image => ({
                 name: image.name,
                 // 视觉模式优先使用 dataUrl，避免外部模型无法访问私有URL
                 url: image.dataUrl || (image.id && !image.url?.startsWith('data:') ? '/api/image/view/' + encodeURIComponent(image.id) : image.url || ''),
@@ -508,7 +500,7 @@
             if (!currentPreviewImage) return;
 
             const link = document.createElement('a');
-            link.href = currentPreviewImage.url;
+            link.href = currentPreviewImage.dataUrl || currentPreviewImage.url;
             link.download = currentPreviewImage.name;
             document.body.appendChild(link);
             link.click();
@@ -533,7 +525,7 @@
                 return;
             }
 
-            const index = uploadedImages.findIndex(img => img.id === currentPreviewImage.id);
+            const index = uploadedImages.indexOf(currentPreviewImage);
             if (index !== -1) {
                 if (await Notify.confirm(`确定要删除图片 "${currentPreviewImage.name}" 吗？`, { danger: true })) {
                     removeUploadedImage(index);

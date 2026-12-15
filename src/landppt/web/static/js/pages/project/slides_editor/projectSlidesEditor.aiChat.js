@@ -172,14 +172,27 @@ const editorChats = new Map();
 let visibleChat = null;
 let editorScope = 'slide';
 let editorSelectedPages = [];
-let editorReferences = [];
-let editorAttaching = false;
 const editorQueue = [];
 
+// Keep unsent files in memory with the page and conversation that received them.
+// Async readers retain this object even when the visible page changes.
+function emptyComposer() {
+    return { references: [], images: [], attaching: false, uploading: false };
+}
+
+function showComposer(bucket) {
+    if (bucket !== visibleChat) return;
+    window.uploadedImages = uploadedImages = bucket.composer.images;
+    if (typeof renderUploadedImages === 'function') renderUploadedImages();
+    if (typeof showUploadProgress === 'function') showUploadProgress(bucket.composer.uploading);
+}
+
 function notifyChatControls() {
+    const composer = visibleChat?.composer;
     window.dispatchEvent(new CustomEvent('landppt:editor-conversation', {detail: {
         active: visibleChat?.active, sessions: visibleChat?.sessions || [],
-        queued: editorQueue.length, pending: editorAttaching, references: [...editorReferences],
+        queued: editorQueue.length, pending: !!composer?.attaching,
+        references: (composer?.references || []).map(({name, truncated}) => ({name, truncated})),
     }}));
 }
 
@@ -222,7 +235,12 @@ async function loadChat(bucket, { create = false, id, replace = false } = {}) {
         if (create) throw new Error('会话未能创建，请检查服务状态');
         return;
     }
-    if (replace) resetBucket(bucket);
+    if (replace) {
+        resetBucket(bucket);
+        if (bucket.active) bucket.composers.set(bucket.active, bucket.composer);
+        bucket.composer = bucket.composers.get(result.active) || emptyComposer();
+        showComposer(bucket);
+    }
     bucket.active = result.active;
     bucket.sessions = result.sessions;
     if (bucket.scope === 'slide' && bucket.active) aiChatSessionIds[bucket.index] = bucket.active;
@@ -258,10 +276,12 @@ function showEditorConversation(scope = editorScope, index = currentSlideIndex, 
     }
     let bucket = editorChats.get(key);
     if (!bucket) {
-        bucket = {scope, key, index, sessions: [], active: null, parked: document.createDocumentFragment(), history: [], running: 0};
+        bucket = {scope, key, index, sessions: [], active: null, parked: document.createDocumentFragment(),
+            history: [], running: 0, composer: emptyComposer(), composers: new Map()};
         editorChats.set(key, bucket);
     }
     visibleChat = bucket;
+    showComposer(bucket);
     bucket.index = index;
     aiChatDomKey = key;
     if (scope === 'slide') aiChatHistory[index] = bucket.history;
@@ -306,9 +326,10 @@ async function switchChatSession(id) {
 }
 
 async function attachEditorFiles(files) {
-    if (editorAttaching) return;
-    if (files.length + editorReferences.length > 4) return showNotification('最多挂载 4 份参考资料', 'info');
-    editorAttaching = true;
+    const composer = visibleChat?.composer;
+    if (!composer || composer.attaching) return;
+    if (files.length + composer.references.length > 4) return showNotification('最多挂载 4 份参考资料', 'info');
+    composer.attaching = true;
     notifyChatControls();
     try {
         for (const file of files) {
@@ -318,19 +339,19 @@ async function attachEditorFiles(files) {
             const response = await fetch('/api/ai/slide-edit-agent/references', {method: 'POST', body: data});
             const parsed = await response.json();
             if (!response.ok || !parsed.text) throw new Error(parsed.detail || '未提取到可用文字');
-            editorReferences.push(parsed);
+            composer.references.push(parsed);
         }
     } catch (error) {
         showNotification(error.message, 'error');
     } finally {
-        editorAttaching = false;
+        composer.attaching = false;
         notifyChatControls();
     }
 }
 
 window.landpptEditorChat = {
     show: showEditorConversation, switchSession: switchChatSession, attach: attachEditorFiles,
-    detach(index) { editorReferences.splice(index, 1); notifyChatControls(); },
+    detach(index) { visibleChat?.composer.references.splice(index, 1); notifyChatControls(); },
     review() { sendAIMessage({ messageOverride: editorScope === 'all' ? '审查全部页面问题' : '检查所选页面问题', action: 'review' }); }
 };
 window.dispatchEvent(new Event('landppt:editor-chat-ready'));
@@ -339,10 +360,11 @@ async function sendAIMessage(options = {}) {
     const box = document.getElementById('aiInputBox');
     const message = (options.messageOverride ?? box.value).trim();
     if (!message || !validateCurrentSlideIndex()) return;
-    if (editorAttaching) return showNotification('请等待参考资料提取完成', 'info');
     if (!visibleChat) showEditorConversation();
     const bucket = options.bucket || visibleChat;
     if (!bucket || bucket.switching) return showNotification('请等待会话加载', 'info');
+    const composer = bucket.composer;
+    if (composer.attaching || composer.uploading) return showNotification('请等待附件处理完成', 'info');
     const indices = options.indices || [...editorSelectedPages];
     if (bucket.scope === 'selected' && !indices.length) return showNotification('请先选择页面', 'warning');
     if (options.messageOverride === undefined) {
@@ -350,9 +372,10 @@ async function sendAIMessage(options = {}) {
         box.dispatchEvent(new Event('input', {bubbles: true}));
     }
     bucket.running++;
+    const images = getAllUploadedImages(composer.images);
     const turn = {bucket, index: bucket.index, message, indices, action: options.action, issues: options.issues,
-        images: getAllUploadedImages(), references: [...editorReferences], history: options.chatHistoryOverride,
-        files: [...getAllUploadedImages(), ...editorReferences].map(item => item.name)};
+        images, references: [...composer.references], history: options.chatHistoryOverride,
+        files: [...images, ...composer.references].map(item => item.name)};
     // Resolve the initial history before appending local turns. Later inputs remain editable.
     await bucket.loaded;
     if (options.appendUserMessage !== false) {
