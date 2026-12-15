@@ -234,7 +234,7 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
   async function generate() {
     await save();
     const value = await request(api + '/generate', 'POST', { units: units.filter((_, i) => selected.includes(i)), template,
-      teaching_style: style, subtitles, draft, video, tts: { voice }, use_figures: useFigures });
+      teaching_style: style, subtitles, draft, video: video && capabilities.tts?.configured !== false, tts: { voice }, use_figures: useFigures });
     setBook(prev => prev ? { ...prev, jobs: [...prev.jobs, value.id] } : null);
     chooseJob(value.id); setJob(value as Job); message.success('已开始生成，离开页面后可在教材中查看结果。');
   }
@@ -312,10 +312,13 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
               <Select aria-label="教学方式" value={style} onChange={setStyle} options={[{ value: 'explain', label: '知识讲解' }, { value: 'case', label: '案例教学' }, { value: 'socratic', label: '启发式提问' }]} />
               <Checkbox checked={useFigures} onChange={e => setUseFigures(e.target.checked)}>使用原书插图</Checkbox>
               <Checkbox checked={draft} onChange={e => setDraft(e.target.checked)}>本地草稿</Checkbox>
-              <Checkbox checked={video} onChange={e => setVideo(e.target.checked)}>同时生成配音视频</Checkbox>
+              {capabilities.tts?.configured !== false &&
+                <Checkbox checked={video} onChange={e => setVideo(e.target.checked)}>同时生成配音视频</Checkbox>}
             </Space>
             {capabilities.llm?.configured === false && !draft && <Alert type="info" title="智能编写暂未启用，可勾选本地草稿直接生成课件。" />}
-            {video && <Space wrap><Select aria-label="配音音色" value={voice} options={optionItems(voices)} onChange={v => { setVoice(v); setAudio(''); }} />
+            {capabilities.tts?.configured === false && <Alert type="info" showIcon title="教材批量配音未启用"
+              description="课件和逐页讲稿可正常生成。完成后点击课次旁的「转视频」，即可在演播室选择配音和讲师。" />}
+            {video && capabilities.tts?.configured !== false && <Space wrap><Select aria-label="配音音色" value={voice} options={optionItems(voices)} onChange={v => { setVoice(v); setAudio(''); }} />
               <Button disabled={working} icon={<SoundOutlined />} onClick={() => run(preview)}>试听</Button>
               <Checkbox checked={subtitles} onChange={e => setSubtitles(e.target.checked)}>生成字幕</Checkbox>
               {audio && <audio controls autoPlay src={audio} />}</Space>}

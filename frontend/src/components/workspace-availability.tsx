@@ -3,7 +3,7 @@ import { Button, Popover, Tag } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { request } from '../api';
 
-const tools = { renderer: 'PPTX 转换', textbook: '教材深度解析', presenter: '数字人制作', llm: '教材编写', tts: '教材配音' };
+const tools = { renderer: 'PPTX 转换', textbook: '教材深度解析', presenter: '数字人制作', llm: '教材编写', tts: '教材批量配音' };
 const labels: Record<string, string> = { online: '在线', offline: '暂不可用', configured: '已配置', unconfigured: '未启用', unverified: '未验证' };
 export default function WorkspaceAvailability({ admin }: { admin: boolean }) {
   const [states, setStates] = useState<Record<string, string>>();
@@ -21,7 +21,8 @@ export default function WorkspaceAvailability({ admin }: { admin: boolean }) {
     return () => controller.abort();
   }, [revision]);
   const items = Object.entries(tools);
-  const unavailable = items.filter(([key]) => ['offline', 'unconfigured'].includes(states?.[key] || '')).length;
+  const unavailable = items.filter(([key]) => states?.[key] === 'offline').length;
+  const optional = items.filter(([key]) => states?.[key] === 'unconfigured').length;
   const detail = <div className="cw-availability">
     {states && items.map(([key, label]) => {
       const state = states[key];
@@ -34,7 +35,7 @@ export default function WorkspaceAvailability({ admin }: { admin: boolean }) {
   </div>;
   return <Popover trigger="click" title="创作工具状态" content={detail} placement="bottomRight">
     <button className="ac-pill-status" type="button" aria-label="查看创作工具状态">
-      {loading ? '检查工具中…' : failed ? '状态未获取' : unavailable ? unavailable + ' 项暂不可用' : '创作工具状态'}
+      {loading ? '检查工具中…' : failed ? '状态未获取' : unavailable ? unavailable + ' 项暂不可用' : optional ? optional + ' 项未启用' : '创作工具状态'}
     </button>
   </Popover>;
 }
