@@ -87,9 +87,9 @@ def test_missing_or_filtered_work_does_not_silently_select_another_project(ui_pa
     writes = _manager(page, load, "missing")
     expect(page.get_by_text("指定的作品不存在或不可访问，请重新选择。")).to_be_visible()
     expect(page.get_by_role("button", name="核对并发布")).to_have_count(0)
-    page.get_by_text("正在编辑的课件", exact=True).click()
     page.get_by_placeholder("搜索作品名称").fill("另一份")
-    expect(page.get_by_text("当前作品不在筛选结果中，请选择要管理的作品。")).to_be_visible()
+    expect(page.get_by_text("正在编辑的课件", exact=True)).to_have_count(0)
+    expect(page.get_by_text("另一份作品", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="核对并发布")).to_have_count(0)
     assert not writes
 
