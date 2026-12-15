@@ -10,6 +10,13 @@ COVER = "/api/projects/ui-detail/cover?v=" + "a" * 64
 SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#17263e"/><text x="40" y="160" fill="white" font-size="40">Saved first slide</text></svg>'
 
 
+def assert_title_art(link):
+    art = link.locator("img.project-title-cover__bg")
+    expect(art).to_have_count(1)
+    expect(art).to_have_attribute("alt", "")
+    assert art.evaluate("async image => { await image.decode(); return image.naturalWidth > 0; }")
+
+
 def project_values(project):
     return dict(project, updated_at=project["created_at"], cover_url=COVER)
 
@@ -46,8 +53,12 @@ def test_saved_cover_keeps_ratio_links_actions_and_responsive_bounds(
     link = page.locator(".project-cover-link:visible")
     link.scroll_into_view_if_needed()
     expect(link.locator(".project-cover--loaded")).to_be_visible()
-    image = link.locator("img")
+    assert_title_art(link)
+    image = link.locator("img.project-cover-image")
+    expect(image).to_have_count(1)
     expect(image).to_have_attribute("src", COVER)
+    expect(image).to_have_css("object-fit", "contain")
+    expect(link.locator(".project-title-cover")).not_to_be_visible()
     assert image.evaluate("e => e.complete && e.naturalWidth === 640")
     bounds = image.bounding_box()
     assert abs(bounds["width"] / bounds["height"] - 16 / 9) < 0.02
@@ -79,7 +90,9 @@ def test_cover_failure_keeps_title_and_card_actions_without_error_dialog(
     open_deck(page, load, project)
     link = page.locator(".project-cover-link:visible")
     link.scroll_into_view_if_needed()
-    expect(link.locator("img")).to_have_count(0)
+    assert_title_art(link)
+    expect(link.locator("img.project-cover-image")).to_have_count(0)
+    expect(link.locator(".project-cover--loaded")).to_have_count(0)
     expect(link.locator(".project-title-cover strong")).to_have_text(project["title"])
     assert page.get_by_role("dialog").count() == 0
     assert page.locator(".ant-message-notice").count() == 0
@@ -105,9 +118,14 @@ def test_loading_does_not_replace_title_until_image_arrives_or_shift_card(
     page.reload(wait_until="domcontentloaded")
     link = page.locator(".project-cover-link:visible")
     link.scroll_into_view_if_needed()
-    expect(link.locator("img")).to_have_count(1)
+    assert_title_art(link)
+    thumbnail = link.locator("img.project-cover-image")
+    expect(thumbnail).to_have_count(1)
+    expect(thumbnail).to_have_attribute("src", COVER)
+    assert not thumbnail.evaluate("image => image.complete")
     before = link.bounding_box()
     assert not link.locator(".project-cover--loaded").count()
+    expect(link.locator(".project-title-cover")).to_be_visible()
     expect(link.locator(".project-title-cover strong")).to_have_text(
         detail_project["title"]
     )
@@ -144,3 +162,26 @@ def test_direct_list_route_does_not_load_hidden_covers(library_ui, detail_projec
     load("pages/project/projects_list.html", path="/library/courseware?view=list", collection="courseware")
     expect(page.locator(".cw-assets--list .project-title")).to_have_text(project["title"])
     assert not page.locator(".project-cover-image").count() and not requests
+
+
+@pytest.mark.parametrize(("width", "height"), [(900, 1600), (900, 1200), (900, 900)])
+def test_image_deck_cover_fits_the_entire_original_format(library_ui, width, height):
+    page, load = library_ui
+    url = "/api/banana-slides/files/poster/cover.webp"
+    row = dict(kind="banana", id="poster", title="宣传海报", folder="", status="completed",
+               page_count=1, ready_pages=1, updated_at=1760000000, cover_url=url,
+               href="/courseware/artwork/poster")
+    page.route("**/api/workspace/assets?*", lambda r: r.fulfill(json=response([row])))
+    page.route("**" + url, lambda r: r.fulfill(
+        body=f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"></svg>',
+        content_type="image/svg+xml",
+    ))
+    load("pages/project/projects_list.html", path="/projects?collection=images")
+    link = page.locator(".cw-asset .project-cover-link")
+    link.scroll_into_view_if_needed()
+    image = link.locator(".project-cover--loaded img.project-cover-image")
+    expect(image).to_be_visible()
+    expect(image).to_have_css("object-fit", "contain")
+    assert image.evaluate("e => [e.naturalWidth, e.naturalHeight]") == [width, height]
+    expect(link.locator(".project-title-cover")).to_be_hidden()
+    expect(link).to_have_attribute("href", "/courseware/artwork/poster")
