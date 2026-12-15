@@ -207,6 +207,24 @@ def test_image_sources_keep_library_placement_and_selected_order(owner, tmp_path
     assert not updated[pid]["policy"]["share_ppt_enabled"]
     revoke = client.put("/api/distribution/policy/banana/" + source, json={"share_ppt_enabled": False})
     assert revoke.is_success and len(targets()) == 1
+    first = client.get(base).json()["slides"][0]
+    url = base + "/slides/" + first["id"]
+    assert client.patch(url, json={"version": 2, "script": "人工修订稿"}).is_success
+    with SessionLocal() as db:
+        source_page = db.get(BananaPage, ids[0])
+        source_page.current_version_number = 2
+        source_page.current_image_path = "new.png"
+        Image.new("RGB", (120, 90), "blue").save(root / "new.png")
+        db.commit()
+    before = client.get(url).json()
+    assert before["artwork_change"]["version"] == 2 and before["digest"] == first["digest"]
+    assert client.patch(url, json={"version": 3, "source_version": 1}).status_code == 409
+    assert client.patch(url, json={"version": 3, "source_version": 2}).is_success
+    after = client.get(url).json()
+    assert not after["artwork_change"] and after["digest"] != before["digest"]
+    assert client.get(base).json()["slides"][0]["script"] == "人工修订稿"
+    assert client.patch(url, json={"version": 4, "restore": 3}).is_success
+    assert client.get(url).json()["digest"] == before["digest"]
 
 
 def test_script_preview_uses_the_speech_role_without_overwriting_or_uploading_image(owner, monkeypatch):

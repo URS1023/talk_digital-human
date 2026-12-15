@@ -9,7 +9,7 @@ import './courseware-studio.css';
 type Rect = { x: number; y: number; w: number; h: number };
 type Line = Rect & { text: string; confidence: number; suggestion?: string };
 type Slide = { id: string; index: number; kind: string; title: string; script: string; digest: string };
-type Info = { book_id?: string; source_pages?: number[]; html: string; digest: string; version: number; reference: string; regions: Line[]; history: { version: number; label: string; created: number }[] };
+type Info = { artwork_change?: { image: string; version: number }; book_id?: string; source_pages?: number[]; html: string; digest: string; version: number; reference: string; regions: Line[]; history: { version: number; label: string; created: number }[] };
 type Deck = { version: number; title: string; slides: Slide[] };
 type Tool = '校对' | '插图' | '重绘' | '插页' | '历史';
 const fit = (num: number, max = 1) => Math.max(0, Math.min(max, num));
@@ -51,6 +51,7 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
   const [busy, setBusy] = useState('正在打开课件');
   const [error, setError] = useState('');
   const [script, setScript] = useState('');
+  const [compareSource, setCompareSource] = useState(false);
   const [draftOpen, setDraftOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [instruction, setInstruction] = useState('');
@@ -183,6 +184,7 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
       <main className="cw-work">
         <div className="cw-context"><Tag color="blue">{modeLabel(row.kind)}</Tag>
           <b>{row.index + 1} / {deck.slides.length}　{row.title}</b>
+          {info.artwork_change && <Button size="small" disabled={saving || pending} onClick={() => setCompareSource(true)}>原图有更新</Button>}
           <Button type="text" size="small" icon={<HistoryOutlined />} onClick={() => switchTo('历史')}>版本</Button>
         </div>
         <div className="cw-canvas-wrap">
@@ -222,6 +224,15 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
           <Input.TextArea aria-label="本页讲稿" disabled={saving} value={script} onChange={e => setScript(e.target.value)}
             autoSize={{ minRows: 2, maxRows: 5 }} maxLength={40000} variant="borderless" placeholder="输入本页讲解内容，制片和互动发布都会沿用。" />
         </div>
+        {info.artwork_change && <Modal title="核对原图更新" width={920} open={compareSource} confirmLoading={saving}
+          okText="用新版替换本页" cancelText="保留当前画面" onCancel={() => setCompareSource(false)}
+          onOk={async () => { if (await edit({ source_version: info.artwork_change?.version }, '正在更新原图')) setCompareSource(false); }}>
+          <div className="cw-source-compare">
+            <div><strong>当前课件</strong><SlideDocument html={info.html} title="当前课件" sandboxed /></div>
+            <div><strong>新版原图 · v{info.artwork_change.version}</strong><img src={info.artwork_change.image} alt="新版原图" /></div>
+          </div>
+          <p>替换时保留讲稿，清除旧画面的识别框和标点。当前画面、插图与标点可在历史中恢复。</p>
+        </Modal>}
         <Modal title={'第 ' + (row.index + 1) + ' 页 · ' + row.title} open={draftOpen} closable={!drafting}
           onCancel={() => { if (!drafting) setDraftOpen(false); }} footer={<Space wrap>
             <Button disabled={drafting} onClick={() => setDraftOpen(false)}>保留原稿</Button>

@@ -63,6 +63,7 @@ class Edit(Version):
     layer: Layer | None = None
     restore: int | None = Field(None, ge=1)
     replacement: ImageData | None = None
+    source_version: int | None = Field(None, ge=0)
 
 
 class Insert(Version):
@@ -92,7 +93,7 @@ def detail(pid: str, sid: str, user: Owner):
 @router.patch("/slides/{sid}")
 def revise(pid: str, sid: str, body: Edit, user: Owner):
     data = body.model_dump(exclude_none=True)
-    if len({"restore", "replacement", "layer"} & data.keys()) > 1:
+    if len({"restore", "replacement", "layer", "source_version"} & data.keys()) > 1:
         raise HTTPException(422, "请一次提交一种画面操作")
     if not (data.keys() - {"version", "digest"}):
         raise HTTPException(422, "请先编辑页面")

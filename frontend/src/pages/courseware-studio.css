@@ -86,3 +86,6 @@
 @media (max-width: 365px) {
   .cw-head .ant-btn-icon { display: none; }
 }
+.cw-source-compare { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
+.cw-source-compare img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; }
+@media (max-width: 630px) { .cw-source-compare { grid-template-columns: 1fr; } }

@@ -91,6 +91,20 @@ def textbook_excerpt(uid, metadata):
         return ""  # Removing the original book must never make its saved lessons unreadable.
 
 
+def artwork_change(db, uid, deck, md):
+    """A revised source is an offer to update, never permission to overwrite work."""
+    if md.get("source_kind") != "banana" or not md.get("source_page_id"):
+        return None
+    from ..banana_slides.models import BananaPage, BananaProject
+
+    source = md.get("source_id") or (deck.project_metadata or {}).get("source_id")
+    item = db.scalar(select(BananaPage).join(BananaProject).where(
+        BananaProject.user_id == uid, BananaPage.project_id == source, BananaPage.id == md["source_page_id"]))
+    if not item or not item.current_image_path or item.current_version_number == md.get("source_version"):
+        return None
+    return {"source": source, "version": item.current_version_number, "image": item.image_url(source)}
+
+
 def describe(uid, pid, sid):
     with SessionLocal() as db:
         p = project(db, uid, pid)
@@ -107,6 +121,7 @@ def describe(uid, pid, sid):
         history = db.scalars(select(PageRevision).options(defer(PageRevision.snapshot))
                              .filter_by(project_id=pid, slide_id=sid).order_by(PageRevision.id.desc()).limit(30))
         return dict(html=row.html_content, version=p.version, digest=digest(row), reference=reference,
+                    artwork_change=artwork_change(db, uid, p, md),
                     book_id=md.get("book_id"), source_pages=md.get("source_pages") or [],
                     regions=md.get("ocr_regions") or [], history=[
                         dict(version=r.version, label=r.label, created=r.created_at) for r in history])
@@ -220,6 +235,14 @@ def revise(uid, pid, sid, payload):
                 raise HTTPException(404, "找不到这一页的历史版本")
             r.html_content, md, next_script = (rev.snapshot[k] for k in ("html", "metadata", "script"))
             action = f"恢复到 v{rev.version}"
+        elif "source_version" in payload:
+            change = artwork_change(db, uid, p, md)
+            if not change or change["version"] != payload["source_version"]:
+                raise HTTPException(409, "原图版本已变化，请重新核对")
+            _, markup, _, origin = next(image_pages(db, uid, change["source"], [md["source_page_id"]]))
+            r.html_content = markup
+            md.update(origin, ocr_regions=[], pointer_waypoints=[])
+            action = "更新原图"
         elif "replacement" in payload:
             image = decode_image(payload["replacement"])
             r.html_content = image_html(image, r.title, lossless=True)
