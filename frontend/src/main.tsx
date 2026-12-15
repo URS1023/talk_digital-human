@@ -71,8 +71,10 @@ function LandPPT({ initial }: { initial: ShellData & Record<string, any> }) {
   const data = view.data as typeof initial;
   const page = useMemo(() => {
     const Page = view.Page || pages[data.page];
+    const animated = !['slides-editor', 'presentation', 'courseware-studio'].includes(data.page);
+    const content = Page ? <Page data={data} /> : <Result status="404" title="页面不存在" extra={<Button href="/dashboard">返回首页</Button>} />;
     return <PageBoundary key={view.key}><Suspense fallback={data.page === 'slides-editor' ? <EditorStartup /> : <div className="page-loading page-placeholder" role="status" aria-label="正在打开页面"><span /><span /><span /></div>}>
-      {Page ? <Page data={data} /> : <Result status="404" title="页面不存在" extra={<Button href="/dashboard">返回首页</Button>} />}
+      {animated ? <div className="ac-route-stage">{content}</div> : content}
     </Suspense></PageBoundary>;
   }, [view]);
   return <CreationDraftProvider key={`${data.user?.username || 'guest'}:${!!data.user?.is_admin}`}><NavigationPending.Provider value={pending}>{['presentation', 'courseware-studio'].includes(data.page) ? page : <Shell data={data}>{page}</Shell>}</NavigationPending.Provider></CreationDraftProvider>;

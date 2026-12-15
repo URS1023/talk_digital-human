@@ -151,10 +151,16 @@
 @keyframes acQaScanPass { 0% { top: 4%; opacity: 0; } 8%, 90% { opacity: 0.96; } 100% { top: 93%; opacity: 0; } }
 @keyframes acStatusStream { 0% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
 @keyframes acModalEnter { 0% { opacity: 0; transform: scale(0.96) translateY(8px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
+@keyframes acPageEnter { 0% { opacity: 0; transform: translateY(14px) scale(0.992); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes acStaggerRise { 0% { opacity: 0; transform: translateY(16px); } 100% { opacity: 1; transform: translateY(0); } }
+@keyframes acCheckPop { 0% { opacity: 0; transform: scale(0.45); } 70% { opacity: 1; transform: scale(1.12); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes acNavSweep { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .ac-ambient-blob, .ac-glass-ring, .ac-deck-stack, .ac-deck-layer, .ac-stream-fill, .ac-qa-beam {
+  .ac-ambient-blob, .ac-glass-ring, .ac-deck-stack, .ac-deck-layer, .ac-stream-fill, .ac-qa-beam,
+  .ac-route-stage, .ac-stagger > *, .ac-select-card__check, .navigation-progress {
     animation: none !important;
+    transition: none !important;
   }
 }
 
@@ -166,6 +172,62 @@ body {
   background-image: var(--ac-bg-shell);
   background-attachment: fixed;
   color: var(--ac-ink-primary);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+/* Keep the full-screen legacy AI slides editor compact & crisp */
+body.landppt-editor {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Smooth page transition entrance */
+.ac-route-stage {
+  animation: acPageEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ac-stagger > * {
+  animation: acStaggerRise 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ac-stagger > *:nth-child(2) { animation-delay: 40ms; }
+.ac-stagger > *:nth-child(3) { animation-delay: 80ms; }
+.ac-stagger > *:nth-child(4) { animation-delay: 120ms; }
+.ac-stagger > *:nth-child(5) { animation-delay: 160ms; }
+.ac-stagger > *:nth-child(6) { animation-delay: 200ms; }
+.ac-stagger > *:nth-child(7) { animation-delay: 240ms; }
+.ac-stagger > *:nth-child(8) { animation-delay: 280ms; }
+
+/* Luminous SPA Route Progress Bar */
+.navigation-progress {
+  height: 3px !important;
+  background: linear-gradient(90deg, #3b82f6, #6366f1, #a855f7, #3b82f6) !important;
+  background-size: 200% 100% !important;
+  animation: acNavSweep 1.1s linear infinite !important;
+  box-shadow: 0 2px 10px rgba(99, 102, 241, 0.45);
+}
+
+/* Global Tactile Click Micro-Interactions */
+.ant-btn:not(:disabled),
+.app-nav a,
+.cw-back a,
+.ac-media-card,
+.ac-select-card,
+.ac-lib-quick-card,
+.creation-option {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms ease,
+    border-color 180ms ease,
+    background 200ms ease,
+    color 180ms ease;
+}
+.ant-btn:not(:disabled):active,
+.app-nav a:active,
+.cw-back a:active,
+.ac-select-card:active,
+.ac-lib-quick-card:active,
+.creation-option:active {
+  transform: scale(0.975) !important;
 }
 
 .app-shell {
@@ -187,17 +249,17 @@ body {
 }
 
 .app-sidebar {
-  width: 214px;
+  width: 228px;
   inset: 14px auto 16px 16px;
-  border-radius: 20px;
+  border-radius: 22px;
   background: var(--ac-bg-surface-glass);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.72);
-  border-right: 1px solid rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  border-right: 1px solid rgba(255, 255, 255, 0.78);
   box-shadow: var(--ac-shadow-section);
-  padding: 18px 14px 14px;
-  gap: 10px;
+  padding: 20px 14px 16px;
+  gap: 12px;
 }
 
 :root[data-theme="dark"] .app-sidebar {
@@ -205,8 +267,8 @@ body {
 }
 
 .app-body {
-  width: calc(100% - 244px);
-  margin-left: 244px;
+  width: calc(100% - 260px);
+  margin-left: 260px;
 }
 
 .app-shell.sidebar-collapsed .app-sidebar {
@@ -248,12 +310,12 @@ body {
 }
 
 .app-nav a {
-  border-radius: 10px;
-  min-height: 38px;
-  padding: 8px 12px;
+  border-radius: 12px;
+  min-height: 42px;
+  padding: 9px 14px;
+  font-size: 14.5px;
   color: var(--ac-ink-muted);
   font-weight: 500;
-  transition: color 220ms cubic-bezier(.4, 0, .2, 1), background 200ms ease;
 }
 .app-nav a:hover {
   background: rgba(237, 238, 247, 0.65);
@@ -362,30 +424,45 @@ body {
 .ac-badge--hot { background: var(--ac-badge-hot-bg); }
 .ac-badge--indigo { background: var(--ac-ai-gradient-indigo); }
 
-/* Primary AI Gradient Button */
+/* Primary AI Gradient Button with Luminous Sheen */
 .ac-btn-ai {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 8px 18px;
+  gap: 8px;
+  padding: 11px 24px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--ac-ai-gradient);
   color: #ffffff !important;
-  font-size: 14px;
+  font-size: 15.5px;
   font-weight: 700;
   box-shadow: var(--ac-shadow-cta);
   cursor: pointer;
   text-decoration: none !important;
-  transition: transform 180ms ease, box-shadow 180ms ease;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+}
+.ac-btn-ai::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.32) 50%, transparent 75%);
+  transform: translateX(-120%);
+  transition: transform 550ms ease;
+  pointer-events: none;
+}
+.ac-btn-ai:hover:not(:disabled)::after {
+  transform: translateX(120%);
 }
 .ac-btn-ai:hover:not(:disabled) {
-  transform: scale(1.03);
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 10px 26px rgba(99, 102, 241, 0.42);
   color: #ffffff !important;
 }
 .ac-btn-ai:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.97) !important;
 }
 .ac-btn-ai:disabled {
   opacity: 0.45;
@@ -503,10 +580,271 @@ body {
 
 /* Standalone full-screen creation & studio pages (no portal sidebar) */
 .app-shell.cw-standalone > .app-body { width:100%; margin:0; }
-.cw-standalone .app-header { min-height:54px; padding:6px clamp(12px,3vw,48px); gap:10px; background:var(--ac-bg-surface-glass); border-bottom:1px solid var(--lp-border); backdrop-filter:blur(12px); }
-.cw-standalone .cw-brand { display:inline-flex; align-items:center; gap:9px; color:var(--lp-text); font-weight:700; white-space:nowrap; }
-.cw-standalone .cw-brand svg { width:30px; height:30px; }
-.cw-standalone:not(.workspace-shell) .app-main:not(.auth-main, .home-main) { max-width:1480px; margin-inline:auto; padding:clamp(16px,2.2vw,32px) clamp(12px,3vw,44px) 44px; }
+.cw-standalone .app-header { min-height:62px; padding:8px clamp(14px,3vw,48px); gap:12px; background:var(--ac-bg-surface-glass); border-bottom:1px solid rgba(255,255,255,0.75); backdrop-filter:blur(16px); box-shadow:0 2px 14px rgba(79,70,229,0.04); }
+:root[data-theme="dark"] .cw-standalone .app-header { border-bottom-color:var(--lp-border); }
+.cw-standalone .cw-brand { display:inline-flex; align-items:center; gap:10px; color:var(--lp-text); font-size:18px; font-weight:800; white-space:nowrap; }
+.cw-standalone .cw-brand svg { width:34px; height:34px; }
+.cw-standalone:not(.workspace-shell) .app-main:not(.auth-main, .home-main) { max-width:1480px; margin-inline:auto; padding:clamp(22px,2.8vw,38px) clamp(14px,3vw,48px) 56px; }
+
+/* ==========================================================================
+   Image-5 Ambient Card-Wizard Primitives (Guide Bubble, Spec Bar, Visual Select Cards)
+   ========================================================================== */
+.ac-guide-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding: 12px 20px;
+  border-radius: 18px 18px 18px 6px;
+  background: var(--ac-bg-surface);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 8px 24px rgba(79, 70, 229, 0.08);
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--ac-ink-primary);
+}
+:root[data-theme="dark"] .ac-guide-bubble {
+  border-color: var(--ac-border-lavender);
+}
+.ac-guide-bubble__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--ac-ai-gradient);
+  box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.16);
+}
+
+.ac-config-card {
+  border-radius: 24px;
+  background: var(--ac-bg-surface-glass);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 18px 48px rgba(79, 70, 229, 0.09), 0 2px 10px rgba(15, 23, 42, 0.03);
+  padding: clamp(22px, 3vw, 36px);
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+:root[data-theme="dark"] .ac-config-card {
+  border-color: var(--ac-border-lavender);
+}
+
+.ac-config-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ac-border-subtle);
+}
+.ac-config-card__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ac-ink-heading);
+}
+.ac-config-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ac-config-section__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--ac-ink-primary);
+}
+.ac-config-section__label small {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ac-ink-muted);
+}
+
+/* Horizontal Pill-Border Specification Row (like Image 5 "1. 核心参数") */
+.ac-spec-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 14px;
+}
+.ac-spec-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  min-height: 48px;
+  border-radius: 14px;
+  background: var(--ac-bg-surface);
+  border: 1.5px solid var(--ac-border-lavender);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.02);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+.ac-spec-pill:focus-within,
+.ac-spec-pill:hover {
+  border-color: var(--ac-border-focus);
+  box-shadow: 0 4px 16px rgba(99, 102, 241, 0.1);
+}
+.ac-spec-pill__label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ac-ink-muted);
+  white-space: nowrap;
+  padding-right: 10px;
+  border-right: 1px solid var(--ac-border-subtle);
+}
+.ac-spec-pill .ant-select {
+  flex: 1;
+  min-width: 0;
+}
+.ac-spec-pill .ant-select-selector {
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding-left: 2px !important;
+}
+
+/* Visual Selectable Card Grid with Generated 3D Icons + Active Gradient Wash & Checkmark */
+.ac-select-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 16px;
+}
+.ac-select-grid--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ac-select-grid--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ac-select-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1.5px solid var(--ac-border-lavender);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.96) 0%, rgba(246, 247, 255, 0.92) 100%);
+  text-align: left;
+  cursor: pointer;
+  color: var(--ac-ink-primary);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
+  overflow: hidden;
+}
+:root[data-theme="dark"] .ac-select-card {
+  background: linear-gradient(145deg, rgba(30, 41, 59, 0.92) 0%, rgba(25, 34, 54, 0.9) 100%);
+}
+.ac-select-card:hover:not(:disabled) {
+  transform: translateY(-3px);
+  border-color: var(--ac-border-focus);
+  box-shadow: 0 12px 26px rgba(99, 102, 241, 0.14);
+}
+.ac-select-card.is-active {
+  border-color: #6366f1;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.14) 0%, rgba(99, 102, 241, 0.14) 45%, rgba(147, 197, 253, 0.24) 100%);
+  box-shadow: 0 10px 28px rgba(99, 102, 241, 0.22), inset 0 0 0 1px rgba(129, 140, 248, 0.35);
+}
+:root[data-theme="dark"] .ac-select-card.is-active {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.28) 0%, rgba(59, 130, 246, 0.24) 100%);
+}
+.ac-select-card:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.ac-select-card__img {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  object-fit: cover;
+  flex-shrink: 0;
+  box-shadow: 0 6px 16px rgba(79, 70, 229, 0.14);
+}
+.ac-select-card__body {
+  min-width: 0;
+  flex: 1;
+}
+.ac-select-card__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15.5px;
+  font-weight: 750;
+  color: var(--ac-ink-heading);
+  line-height: 1.3;
+}
+.ac-select-card__desc {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--ac-ink-secondary);
+  line-height: 1.45;
+}
+.ac-select-card__check {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--ac-ai-gradient-indigo);
+  color: #ffffff;
+  font-size: 12px;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 10px rgba(99, 102, 241, 0.42);
+  animation: acCheckPop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* Generated 3D Icon & Cover Image Utility Classes */
+.ac-3d-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  object-fit: cover;
+  flex-shrink: 0;
+  box-shadow: 0 6px 16px rgba(79, 70, 229, 0.14);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ac-3d-icon--lg {
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
+}
+.ac-3d-icon--sm {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+*:hover > .ac-3d-icon,
+.creation-option:hover .ac-3d-icon,
+.ac-lib-quick-card:hover .ac-3d-icon,
+.ac-select-card:hover .ac-select-card__img,
+.dh-custom-tile:hover .ac-3d-icon {
+  transform: scale(1.06) translateY(-2px);
+}
+
+@media (max-width: 960px) {
+  .ac-select-grid--3,
+  .ac-select-grid--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .ac-select-grid--3,
+  .ac-select-grid--4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ac-config-card {
+    padding: 18px 16px;
+    border-radius: 18px;
+    gap: 20px;
+  }
+}
 .cw-standalone .app-account { min-width:0; }
 .cw-standalone .account-name { max-width:160px; text-overflow:ellipsis; overflow:hidden; }
 .app-sidebar .sidebar-bottom { margin-top:auto; padding-top:8px; border-top:1px solid var(--ac-border-subtle); display:flex; flex-direction:column; gap:2px; }
