@@ -52,7 +52,7 @@ export default function Home({ data }: { data: ApiData }) {
       <figure className="home-showreel" aria-label="演示设计示例">
         <div className={`home-deck home-deck-${example.theme}`}>
           <div className="home-deck-inner" key={example.theme}>
-            <div className="home-slide-top"><span>LANDPPT / STUDIO</span><span>{String(selected + 1).padStart(2, '0')}</span></div>
+            <div className="home-slide-top"><span>云智课件 · 课堂演示</span><span>{String(selected + 1).padStart(2, '0')}</span></div>
             <div className="home-slide-copy"><span>{example.kicker}</span><h2>{example.heading}</h2><p>{example.title}</p></div>
             <SlideArt theme={example.theme} />
             <div className="home-slide-bottom"><span>{example.footer}</span><span>AN IDEA WORTH SHARING ↗</span></div>
