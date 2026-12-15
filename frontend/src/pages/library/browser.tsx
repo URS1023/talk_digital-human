@@ -68,8 +68,10 @@ export default function LibraryBrowser({
   bannerDescription,
 }: Props) {
   const { message } = App.useApp();
-  const [activeCollection, setActiveCollection] = useState<Collection>(initialCollection);
-  useEffect(() => { setActiveCollection(initialCollection); }, [initialCollection]);
+  const requested = new URLSearchParams(location.search).get('collection');
+  const initialTab = subFilters?.find(item => item.collection === requested)?.collection ?? initialCollection;
+  const [activeCollection, setActiveCollection] = useState<Collection>(initialTab);
+  useEffect(() => { setActiveCollection(initialTab); }, [initialTab]);
 
   const entry = collections[activeCollection];
   const [filters, setFilters] = useState(readFilters);
@@ -113,7 +115,7 @@ export default function LibraryBrowser({
     setLibrary(null);
     setFailure('');
     setLoading(true);
-    saveFilters(updated, view);
+    saveFilters(updated, view, subFilters ? activeCollection : undefined);
   }
 
   function switchCollection(next: Collection) {
@@ -123,13 +125,15 @@ export default function LibraryBrowser({
     setLibrary(null);
     setFailure('');
     setLoading(true);
-    setFilters(prev => ({ ...prev, page: 1 }));
+    const updated = { ...filters, page: 1 };
+    setFilters(updated);
+    saveFilters(updated, view, next);
   }
 
   function switchView(next: 'cards' | 'list') {
     if (next === 'cards') setCoversShown(true);
     setView(next);
-    saveFilters(filters, next);
+    saveFilters(filters, next, subFilters ? activeCollection : undefined);
   }
 
   useEffect(() => {
@@ -192,7 +196,7 @@ export default function LibraryBrowser({
 
   const allFilters = new URLSearchParams(location.search);
   allFilters.delete('page');
-  const actionHref = activeCollection === 'favorites' && allFilters.size ? href + '?' + allFilters : href;
+  const actionHref = initialCollection === 'favorites' && allFilters.size ? href + '?' + allFilters : href;
 
   return (
     <div className="projects-page library-browser">
@@ -413,9 +417,7 @@ export default function LibraryBrowser({
               className="ac-lib-empty"
               image={YUNZHI_BG.emptyStudio}
               description={filters.search ? '没有找到匹配的作品' : filtered ? '没有符合当前筛选的作品' : empty}
-            >
-              <Button type="primary" href={actionHref}>{action}</Button>
-            </Empty>
+            />
           ) : loading && <div className="cw-wait" />}
         </Spin>
 

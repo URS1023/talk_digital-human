@@ -221,9 +221,12 @@ async def web_projects_list(
     favorite: bool = False,
     user: User = Depends(get_current_user_required),
 ):
-    """作品库只提供分组入口。旧收藏、分类和搜索链接保留查询条件。"""
+    """保留课件库来源、搜索和分页。旧版链接仍进入对应独立作品分类。"""
     params = request.query_params
-    if any(key in params for key in ("tab", "favorite", "page", "sort", "search", "status", "folder")):
+    deck_filter = params.get("collection") in {"decks", "courseware", "images", "imports", "lessons", "favorites"}
+    if "tab" in params or "favorite" in params or (
+        not deck_filter and any(key in params for key in ("page", "sort", "search", "status", "folder"))
+    ):
         target = LEGACY_LIBRARY_TABS.get(params.get("tab"), "favorites" if favorite else "all")
         url = request.url.replace(path=f"/library/{target}").remove_query_params(["tab", "favorite"])
         return RedirectResponse(url.path + ("?" + url.query if url.query else ""), status_code=303)

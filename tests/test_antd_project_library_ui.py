@@ -144,3 +144,38 @@ def test_refresh_failure_keeps_saved_flags_and_unsubmitted_search(library_ui, da
     trigger.click()
     expect(page.get_by_role("menuitem", name="取消收藏", exact=True)).to_be_visible()
     assert writes == [{"is_favorite": True}]
+
+
+@pytest.mark.parametrize("width", [1440, 320])
+def test_creator_deck_filter_survives_reload_and_clears_old_page(catalogue, width):
+    page, visit = catalogue
+    page.set_viewport_size(dict(width=width, height=844))
+    requests = []
+
+    def read(route):
+        params = parse_qs(urlsplit(route.request.url).query)
+        requests.append(params)
+        tab = params["tab"][0]
+        row = asset("banana" if tab == "banana" else "landppt", f"作品-{tab}", page_count=4, ready_pages=1)
+        result = response([row])
+        result.update(page=int(params["page"][0]), total=42, counts={tab: 42})
+        route.fulfill(json=result)
+
+    page.route("**/api/workspace/assets?*", read)
+    visit("", "?collection=decks&page=3&status=draft&search=课程&view=list")
+    expect(page.locator(".cw-assets--list .project-title")).to_have_text("作品-decks")
+    page.get_by_role("tab", name="2K 视觉").click()
+    expect(page.locator(".cw-assets--list .project-title")).to_have_text("作品-banana")
+    assert requests[-1]["page"] == ["1"]
+    assert parse_qs(urlsplit(page.url).query) == {
+        "collection": ["images"], "status": ["draft"], "search": ["课程"], "view": ["list"],
+    }
+    count = len(requests)
+    page.reload(wait_until="networkidle")
+    expect(page.get_by_role("tab", name="2K 视觉")).to_have_attribute("aria-selected", "true")
+    expect(page.locator(".cw-assets--list .project-title")).to_have_text("作品-banana")
+    assert len(requests) == count + 1 and requests[-1]["tab"] == ["banana"]
+    page.get_by_role("tab", name="我的收藏").click()
+    expect(page.locator(".cw-assets--list .project-title")).to_have_text("作品-favorites")
+    expect(page.get_by_role("link", name="新建课件", exact=True)).to_have_attribute("href", "/create")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")

@@ -25,8 +25,9 @@ export function readFilters(): Filters {
   };
 }
 
-export function saveFilters(filters: Filters, view: 'cards' | 'list') {
+export function saveFilters(filters: Filters, view: 'cards' | 'list', collection?: Collection) {
   const url = new URL(location.href);
+  if (collection) url.searchParams.set('collection', collection);
   const values = {
     ...filters,
     page: filters.page > 1 ? String(filters.page) : '',

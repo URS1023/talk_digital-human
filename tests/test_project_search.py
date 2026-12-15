@@ -248,3 +248,20 @@ def test_web_query_is_normalized_and_scoped_to_authenticated_user(monkeypatch, t
         assert first["items"][0]["id"] == "match-0"
         assert {item["id"] for item in first["items"] + data["items"]} == {f"match-{i}" for i in range(13)}
     engine.dispose()
+
+
+@pytest.mark.parametrize("group", ["decks", "courseware", "images", "imports", "lessons", "favorites"])
+def test_scoped_deck_filters_keep_the_current_collection_on_reload(group):
+    from landppt.auth.middleware import get_current_user_required
+    from landppt.web.route_modules import project_lifecycle_routes
+
+    app = FastAPI()
+    app.include_router(project_lifecycle_routes.router)
+    app.dependency_overrides[get_current_user_required] = lambda: SimpleNamespace(id=17, username="owner", is_admin=False)
+    with TestClient(app) as client:
+        response = client.get("/projects", params={"collection": group, "page": 2, "status": "draft", "search": "课程"})
+        assert response.status_code == 200 and not response.history
+        assert response.url.path == "/projects"
+        assert '"page": "projects"' in response.text
+        previous = client.get("/projects", params={"tab": "banana", "collection": group, "search": "课程"})
+        assert previous.url.path == "/library/images" and previous.url.params["search"] == "课程"
