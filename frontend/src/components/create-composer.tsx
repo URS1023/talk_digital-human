@@ -1,16 +1,17 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Alert, Button, Card, Checkbox, Empty, Form, Input, InputNumber, Modal, Select, Space, Spin, Tag, Tooltip, Upload } from 'antd';
 import {
+  ArrowLeftOutlined,
   ArrowRightOutlined,
   CheckOutlined,
-  FileTextOutlined,
+  DownOutlined,
+  EditOutlined,
   InboxOutlined,
   InfoCircleOutlined,
   LinkOutlined,
-  MessageOutlined,
   PaperClipOutlined,
   ReloadOutlined,
-  SlidersOutlined,
+  UpOutlined,
 } from '@ant-design/icons';
 import { errorText, request, type ApiData } from '../api';
 import { useCreationDraft } from './creation-draft';
@@ -19,23 +20,48 @@ import { creationModeFields, pptStyleChanges, pptStyleOptions, pptStyleSelection
 import { modalFocus } from './modal-focus';
 import { useTemplateModalFocus } from './templates';
 import { contentSource, sourceExtensions as extensions } from './source-materials';
-import { YUNZHI_ASSETS } from './yunzhi-assets';
+import { YUNZHI_ICONS, YunzhiIcon } from './yunzhi-assets';
+import { navigatePage } from '../navigation';
 
 const TemplatePackages = lazy(() => import('../pages/template-packages'));
 
-const audienceOptions = ['企业管理层', '技术团队', '销售团队', '学生群体', '学术研究者', '投资人', '客户群体', '培训学员', '项目团队', '行业专家', '普通大众', '自定义'];
+const AUDIENCE_META: Array<{ value: string; desc: string; icon: string }> = [
+  { value: '普通大众', desc: '通俗易懂，逻辑清晰直观', icon: YUNZHI_ICONS.wizSmart },
+  { value: '学生群体', desc: '知识拆解与课堂互动导向', icon: YUNZHI_ICONS.sceneEducation },
+  { value: '企业管理层', desc: '结论先行，突出战略与数据', icon: YUNZHI_ICONS.sceneBusiness },
+  { value: '技术团队', desc: '架构图解、原理与工程细节', icon: YUNZHI_ICONS.sceneTech },
+  { value: '培训学员', desc: '实操步骤与案例拆解为主', icon: YUNZHI_ICONS.sceneTraining },
+  { value: '销售团队', desc: '卖点提炼、场景对比与转化', icon: YUNZHI_ICONS.sceneMarketing },
+  { value: '学术研究者', desc: '严谨论证、实验方法与文献', icon: YUNZHI_ICONS.sceneReport },
+  { value: '投资人', desc: '商业模式、增长与财务指标', icon: YUNZHI_ICONS.sceneFinance },
+  { value: '客户群体', desc: '价值主张、方案演示与落地', icon: YUNZHI_ICONS.sceneBusiness },
+  { value: '项目团队', desc: '里程碑、分工与进度复盘', icon: YUNZHI_ICONS.sceneReport },
+  { value: '行业专家', desc: '前沿趋势与专业深度洞察', icon: YUNZHI_ICONS.sceneMedical },
+  { value: '自定义', desc: '手动填写专属受众画像', icon: YUNZHI_ICONS.wizCustomStyle },
+];
+
+const LANGUAGE_META = [
+  { value: 'zh', label: '中文', desc: '简体中文专业排版', icon: YUNZHI_ICONS.wizOutline },
+  { value: 'en', label: 'English', desc: 'English Keynote Layout', icon: YUNZHI_ICONS.wizEditorial },
+];
+
+const PAGE_COUNT_META = [
+  { value: 'ai_decide', label: '智能决策', desc: 'AI 自动规划 8~15 页最佳节奏', icon: YUNZHI_ICONS.wizSmart },
+  { value: 'custom_range', label: '自定义页数', desc: '手动设定最少与最多页数范围', icon: YUNZHI_ICONS.wizDetailed },
+];
+
 const choices = (pairs: string[][]) => pairs.map(([value, label]) => ({ value, label }));
 const speechStages = ['speech_script', 'narration_audio', 'video'];
 const stages = choices([['outline', '生成大纲'], ['template', '选择模板'], ['ppt', '生成 PPT'], ['speech_script', '生成演讲稿'], ['narration_audio', '生成配音'], ['video', '导出讲解视频']]);
 const defaults = { topic: '', requirements: '', content_mode: 'presentation', scenario: 'general', audience_type: '普通大众', custom_audience: '', page_count_mode: 'ai_decide', min_pages: 8, max_pages: 15, ppt_style: 'general', custom_style_prompt: '', language: 'zh', render_mode: 'html', generation_mode: 'freeform', package_version_id: '', network_mode: false, include_transition_pages: false, include_page_numbers: true, file_processing_mode: 'markitdown', content_analysis_depth: 'fast', content_urls: '', unattended_mode: false, unattended_template_mode: 'auto', unattended_template_id: '', unattended_speech_template_id: '', stop_at_stage: 'ppt', unattended_notify_in_app: true, unattended_notify_email: false };
 const urls = (value: string) => String(value || '').split(/[\n,;\t ]+/).map(item => item.trim()).filter(Boolean).slice(0, 50);
 
-const STYLE_CARDS: Record<string, { desc: string; image: string }> = {
-  general: { desc: '智能平衡排版密度与视觉层次，适合大多数授课与汇报', image: YUNZHI_ASSETS.paramSmart },
-  keynote: { desc: '大气留白与强对比金句卡片，适合产品发布与公开演讲', image: YUNZHI_ASSETS.paramVisual },
-  editorial: { desc: '杂志网格与精炼排版逻辑，重点清晰、专业克制', image: YUNZHI_ASSETS.paramConcise },
-  [videoExplainer]: { desc: '面向无旁白动态图解与视觉化演绎的 HTML 分镜镜头', image: YUNZHI_ASSETS.modeImage2k },
-  custom: { desc: '自行描述主色、字体、行业氛围或参考视觉语言', image: YUNZHI_ASSETS.modeTopic },
+const STYLE_CARDS: Record<string, { desc: string; image: string; swatches: string[] }> = {
+  general: { desc: '智能平衡排版密度与视觉层次，适合大多数汇报', image: YUNZHI_ICONS.wizSmart, swatches: ['#4f6ef7', '#8b5cf6', '#e0e7ff'] },
+  keynote: { desc: '大气留白与强对比金句卡片，适合公开演讲', image: YUNZHI_ICONS.wizKeynote, swatches: ['#0f172a', '#3b82f6', '#38bdf8'] },
+  editorial: { desc: '杂志网格与精炼排版逻辑，重点清晰克制', image: YUNZHI_ICONS.wizEditorial, swatches: ['#1e293b', '#f97316', '#fef3c7'] },
+  [videoExplainer]: { desc: '面向无旁白动态图解与视觉化演绎的分镜镜头', image: YUNZHI_ICONS.wizDiagram, swatches: ['#0d9488', '#6366f1', '#ccfbf1'] },
+  custom: { desc: '自行描述主色、字体或行业氛围视觉语言', image: YUNZHI_ICONS.wizCustomStyle, swatches: ['#ec4899', '#8b5cf6', '#fbcfe8'] },
 };
 
 function projectURL(value: unknown) {
@@ -51,6 +77,7 @@ function CreationTemplatePicker({ children, onClose }: { children: ReactNode; on
 export default function CreateComposer({ data }: { data: ApiData }) {
   const { draft, feedback, setFeedback } = useCreationDraft();
   const [form] = Form.useForm();
+  const fromStartStep = new URLSearchParams(location.search).get('step') === 'params';
   const [initial] = useState(() => ({
     ...defaults,
     scenario: data.selectedScenario || 'general',
@@ -61,6 +88,8 @@ export default function CreateComposer({ data }: { data: ApiData }) {
     ...(new URLSearchParams(location.search).has('scenario') ? { scenario: data.selectedScenario || 'general' } : {}),
   }));
   const [pickingTemplate, setPickingTemplate] = useState(false);
+  const [topicExpanded, setTopicExpanded] = useState(() => !(fromStartStep && String(initial.topic || '').trim()));
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const pptStyleId = useId();
   const watched = Form.useWatch(values => values, { form, preserve: true });
   const values = creationModeFields({ ...initial, ...watched });
@@ -90,9 +119,10 @@ export default function CreateComposer({ data }: { data: ApiData }) {
   const fast = values.generation_mode === 'package';
   const links = urls(values.content_urls);
   const source = contentSource(files.length, links.length);
-  const sourceSummary = [files.length ? `${files.length} 个附件` : '', links.length ? `${links.length} 个链接` : ''].filter(Boolean).join(' · ') || '未添加资料';
+  const sourceSummary = [files.length ? `${files.length} 个附件` : '', links.length ? `${links.length} 个链接` : ''].filter(Boolean).join(' · ') || '仅主题与需求';
   const [speechTemplates, setSpeechTemplates] = useState<ApiData[] | null>(null);
   const wantsSpeechTemplates = !!data.user?.is_admin && !!values.unattended_mode && speechStages.includes(values.stop_at_stage);
+  const selectedPackage = packages.find(item => String(item.id) === String(values.package_version_id));
 
   useEffect(() => {
     if (!wantsSpeechTemplates || speechTemplates) return;
@@ -251,6 +281,7 @@ export default function CreateComposer({ data }: { data: ApiData }) {
     onFinishFailed: ({ errorFields }: { errorFields: { name: (string | number)[] }[] }) => {
       const first = errorFields[0];
       if (!first) return;
+      if (first.name.includes('topic')) setTopicExpanded(true);
       requestAnimationFrame(() => { if (mounted.current) form.scrollToField(first.name, { focus: true }); });
     },
   };
@@ -263,23 +294,59 @@ export default function CreateComposer({ data }: { data: ApiData }) {
     </CreationTemplatePicker>
   );
 
+  const extraActiveCount = [
+    values.network_mode,
+    values.include_transition_pages,
+    values.render_mode === 'svg',
+    values.unattended_mode,
+    values.scenario && values.scenario !== 'general',
+  ].filter(Boolean).length;
+
   return (
     <div className="creation-composer">
-      <div className="ac-guide-bubble">
-        <span className="ac-guide-bubble__dot" aria-hidden="true" />
-        <span>已进入 PPT 参数配置。确认主题与参数后，我会为你生成可编辑的 PPT 大纲。</span>
+      <div className="ac-wizard-topbar">
+        <div className="ac-guide-bubble">
+          <span className="ac-guide-bubble__dot" aria-hidden="true" />
+          <span>已进入参数配置。确认后，我会为你生成可编辑的 PPT 大纲。</span>
+        </div>
+
+        <Space size={8} wrap>
+          {String(values.topic || '').trim() && (
+            <button
+              type="button"
+              className="ac-topic-pill"
+              onClick={() => setTopicExpanded(v => !v)}
+            >
+              <EditOutlined style={{ color: 'var(--ac-primary)' }} aria-hidden />
+              <span className="ac-topic-pill__text">{values.topic}</span>
+              <span className="ac-topic-pill__edit">{topicExpanded ? '收起' : '修改'}</span>
+            </button>
+          )}
+          <Button
+            icon={<ArrowLeftOutlined />}
+            onClick={() => { remember(); navigatePage('/create'); }}
+          >
+            上一步
+          </Button>
+        </Space>
       </div>
 
       <Form {...formProps}>
         <div className="ac-config-card">
           <div className="ac-config-card__header">
             <span className="ac-config-card__title">
-              <SlidersOutlined aria-hidden />
+              <YunzhiIcon src={YUNZHI_ICONS.navSettings} size={26} />
               <span>PPT 参数配置</span>
             </span>
-            <Space size={10} wrap>
+            <Space size={8} wrap>
+              {!topicExpanded && (
+                <Tag color="geekblue" style={{ margin: 0, borderRadius: 999, padding: '2px 10px' }}>
+                  {sourceSummary}
+                </Tag>
+              )}
               <Button
-                icon={<MessageOutlined aria-hidden />}
+                size="small"
+                icon={<YunzhiIcon src={YUNZHI_ICONS.wizAiChat} size={18} />}
                 aria-pressed={chatOpen}
                 disabled={pending}
                 onClick={() => openChat(!chatOpen)}
@@ -295,14 +362,9 @@ export default function CreateComposer({ data }: { data: ApiData }) {
             </Card>
           )}
 
-          {/* Section 0: Topic & Reference Materials */}
-          <div className="ac-config-section">
-            <div className="ac-config-section__label">
-              <span>1. 演示主题与参考资料</span>
-              <small>{sourceSummary}</small>
-            </div>
-
-            <div className="ac-ai-prompt-box">
+          {/* Compact Topic / Reference Block (hidden neatly when already entered on Step 1) */}
+          <div style={{ display: topicExpanded ? 'flex' : 'none', flexDirection: 'column', gap: 14 }}>
+            <div className="ac-ai-prompt-box" style={{ minHeight: 132 }}>
               <Form.Item name="topic" rules={[{ required: true, whitespace: true, message: '请先填写 PPT 主题' }]} style={{ margin: 0 }}>
                 <Input
                   variant="borderless"
@@ -320,8 +382,8 @@ export default function CreateComposer({ data }: { data: ApiData }) {
                 <Input.TextArea
                   variant="borderless"
                   aria-label="具体需求"
-                  autoSize={{ minRows: 3, maxRows: 8 }}
-                  placeholder="补充说明（选填）：重点内容、章节思路、数据素材、目标受众或风格偏好…"
+                  autoSize={{ minRows: 2, maxRows: 5 }}
+                  placeholder="补充说明（选填）：重点内容、章节思路、目标受众或风格偏好…"
                 />
               </Form.Item>
             </div>
@@ -330,9 +392,9 @@ export default function CreateComposer({ data }: { data: ApiData }) {
               <>
                 <div className="creation-composer__source-pills" role="group" aria-label="添加参考资料方式">
                   {[
-                    { value: 'manual', label: '仅用主题与需求', icon: <SlidersOutlined aria-hidden />, disabled: source !== 'manual' },
-                    { value: 'file', label: '上传参考文档', icon: <FileTextOutlined aria-hidden />, disabled: false },
-                    { value: 'url', label: '添加网页链接', icon: <LinkOutlined aria-hidden />, disabled: false },
+                    { value: 'manual', label: '仅用主题与需求', icon: <YunzhiIcon src={YUNZHI_ICONS.wizOutline} size={18} />, disabled: source !== 'manual' },
+                    { value: 'file', label: '上传参考文档', icon: <YunzhiIcon src={YUNZHI_ICONS.wizUpload} size={18} />, disabled: false },
+                    { value: 'url', label: '添加网页链接', icon: <YunzhiIcon src={YUNZHI_ICONS.wizUrl} size={18} />, disabled: false },
                   ].map(tab => (
                     <button
                       key={tab.value}
@@ -357,7 +419,7 @@ export default function CreateComposer({ data }: { data: ApiData }) {
 
                 {sourceTab === 'url' && (
                   <Form.Item name="content_urls" label="参考网页链接" extra="每行一个或逗号分隔，最多使用前 50 个链接。">
-                    <Input.TextArea aria-label="内容链接" autoSize={{ minRows: 3, maxRows: 6 }} placeholder="https://example.com/article" />
+                    <Input.TextArea aria-label="内容链接" autoSize={{ minRows: 2, maxRows: 5 }} placeholder="https://example.com/article" />
                   </Form.Item>
                 )}
 
@@ -405,34 +467,96 @@ export default function CreateComposer({ data }: { data: ApiData }) {
             )}
           </div>
 
-          {/* Section 1: Core Specifications (Image 5 Horizontal Pill Bar) */}
+          {/* Section 1: Core Specifications (Image 3 Clean 3-Pill Bar with Rich Dropdown Previews) */}
           <div className="ac-config-section">
             <div className="ac-config-section__label">
-              <span>2. 核心参数 (Specifications)</span>
+              <span>1. 核心参数 (Specifications)</span>
             </div>
             <div className="ac-spec-row">
               <div className="ac-spec-pill">
                 <span className="ac-spec-pill__label">语言</span>
                 <Form.Item name="language" style={{ flex: 1, margin: 0 }}>
-                  <Select aria-label="语言" disabled={pending} options={choices([['zh', '中文'], ['en', 'English']])} />
+                  <Select
+                    aria-label="语言"
+                    disabled={pending}
+                    options={LANGUAGE_META.map(item => ({ value: item.value, label: item.label, data: item }))}
+                    optionRender={opt => (
+                      <div className="ac-select-opt">
+                        <YunzhiIcon src={opt.data.data.icon} size={24} />
+                        <div className="ac-select-opt__copy">
+                          <strong>{opt.data.label}</strong>
+                          <small>{opt.data.data.desc}</small>
+                        </div>
+                      </div>
+                    )}
+                    labelRender={item => {
+                      const found = LANGUAGE_META.find(m => m.value === item.value);
+                      return (
+                        <span className="ac-select-val">
+                          {found && <YunzhiIcon src={found.icon} size={18} />}
+                          <span>{item.label}</span>
+                        </span>
+                      );
+                    }}
+                  />
                 </Form.Item>
               </div>
+
               <div className="ac-spec-pill">
                 <span className="ac-spec-pill__label">受众</span>
                 <Form.Item name="audience_type" style={{ flex: 1, margin: 0 }}>
-                  <Select aria-label="目标受众" disabled={pending} options={audienceOptions.map(v => ({ value: v, label: v }))} />
+                  <Select
+                    aria-label="目标受众"
+                    disabled={pending}
+                    options={AUDIENCE_META.map(item => ({ value: item.value, label: item.value, data: item }))}
+                    optionRender={opt => (
+                      <div className="ac-select-opt">
+                        <YunzhiIcon src={opt.data.data.icon} size={24} />
+                        <div className="ac-select-opt__copy">
+                          <strong>{opt.data.label}</strong>
+                          <small>{opt.data.data.desc}</small>
+                        </div>
+                      </div>
+                    )}
+                    labelRender={item => {
+                      const found = AUDIENCE_META.find(m => m.value === item.value);
+                      return (
+                        <span className="ac-select-val">
+                          {found && <YunzhiIcon src={found.icon} size={18} />}
+                          <span>{item.label}</span>
+                        </span>
+                      );
+                    }}
+                  />
                 </Form.Item>
               </div>
+
               <div className="ac-spec-pill">
                 <span className="ac-spec-pill__label">页数</span>
                 <Form.Item name="page_count_mode" style={{ flex: 1, margin: 0 }}>
-                  <Select aria-label="页数" disabled={pending} options={choices([['ai_decide', 'AI 智能决定'], ['custom_range', '自定义范围']])} />
-                </Form.Item>
-              </div>
-              <div className="ac-spec-pill">
-                <span className="ac-spec-pill__label">场景</span>
-                <Form.Item name="scenario" style={{ flex: 1, margin: 0 }}>
-                  <Select aria-label="场景" disabled={pending} options={scenarioList} />
+                  <Select
+                    aria-label="页数"
+                    disabled={pending}
+                    options={PAGE_COUNT_META.map(item => ({ value: item.value, label: item.label, data: item }))}
+                    optionRender={opt => (
+                      <div className="ac-select-opt">
+                        <YunzhiIcon src={opt.data.data.icon} size={24} />
+                        <div className="ac-select-opt__copy">
+                          <strong>{opt.data.label}</strong>
+                          <small>{opt.data.data.desc}</small>
+                        </div>
+                      </div>
+                    )}
+                    labelRender={item => {
+                      const found = PAGE_COUNT_META.find(m => m.value === item.value);
+                      return (
+                        <span className="ac-select-val">
+                          {found && <YunzhiIcon src={found.icon} size={18} />}
+                          <span>{item.label}</span>
+                        </span>
+                      );
+                    }}
+                  />
                 </Form.Item>
               </div>
             </div>
@@ -454,7 +578,7 @@ export default function CreateComposer({ data }: { data: ApiData }) {
           {!isVideo && (
             <div className="ac-config-section">
               <div className="ac-config-section__label">
-                <span>3. 生成方式 (Generation Mode)</span>
+                <span>2. 生成方式 (Generation Mode)</span>
                 <Form.Item name="generation_mode" hidden><Input /></Form.Item>
               </div>
               <div className="ac-select-grid" role="radiogroup" aria-label="生成方式">
@@ -466,9 +590,9 @@ export default function CreateComposer({ data }: { data: ApiData }) {
                   className={`ac-select-card${!fast ? ' is-active' : ''}`}
                   onClick={() => chooseGenerationMode('freeform')}
                 >
-                  <img className="ac-select-card__img" src={YUNZHI_ASSETS.paramSmart} alt="" />
+                  <YunzhiIcon src={YUNZHI_ICONS.wizFreeform} size={52} className="ac-select-card__img" />
                   <div className="ac-select-card__body">
-                    <div className="ac-select-card__title">自由设计 · AI 智能排版</div>
+                    <div className="ac-select-card__title">智能自由设计</div>
                     <div className="ac-select-card__desc">AI 按大纲自动设计专属配色与版式，支持单页与超级母版</div>
                   </div>
                   {!fast && <span className="ac-select-card__check" aria-hidden><CheckOutlined /></span>}
@@ -482,10 +606,10 @@ export default function CreateComposer({ data }: { data: ApiData }) {
                   className={`ac-select-card${fast ? ' is-active' : ''}`}
                   onClick={() => chooseGenerationMode('package')}
                 >
-                  <img className="ac-select-card__img" src={YUNZHI_ASSETS.modePptx} alt="" />
+                  <YunzhiIcon src={YUNZHI_ICONS.wizPackage} size={52} className="ac-select-card__img" />
                   <div className="ac-select-card__body">
                     <div className="ac-select-card__title">快速模式 · 模板包</div>
-                    <div className="ac-select-card__desc">按已发布模板包规范快速填充大纲与版式，统一视觉标准</div>
+                    <div className="ac-select-card__desc">按已发布模板包规范快速填充版式，统一视觉标准</div>
                   </div>
                   {fast && <span className="ac-select-card__check" aria-hidden><CheckOutlined /></span>}
                 </button>
@@ -498,14 +622,43 @@ export default function CreateComposer({ data }: { data: ApiData }) {
                       aria-label="已发布模板包"
                       disabled={pending || packageLoading || !!packageError}
                       loading={packageLoading}
-                      placeholder="请选择模板包"
-                      options={packages.map(item => ({ value: String(item.id), label: `${item.template_name} · v${item.version}` }))}
+                      placeholder="请选择已发布的模板包"
+                      options={packages.map(item => ({
+                        value: String(item.id),
+                        label: `${item.template_name} · v${item.version}`,
+                        item,
+                      }))}
+                      optionRender={opt => (
+                        <div className="ac-select-opt">
+                          <YunzhiIcon src={YUNZHI_ICONS.wizPackage} size={26} />
+                          <div className="ac-select-opt__copy">
+                            <strong>{opt.data.item.template_name} <Tag color="blue" style={{ marginLeft: 4 }}>v{opt.data.item.version}</Tag></strong>
+                            <small>{opt.data.item.description || opt.data.item.manifest?.description || `包含 ${(opt.data.item.manifest?.components || []).length} 个版式组件`}</small>
+                          </div>
+                        </div>
+                      )}
                     />
                   </Form.Item>
+                  {selectedPackage && (
+                    <div className="ac-preview-card">
+                      <Space size={12}>
+                        <YunzhiIcon src={YUNZHI_ICONS.wizPackage} size={36} />
+                        <div>
+                          <strong style={{ display: 'block', fontSize: 14.5 }}>{selectedPackage.template_name} · v{selectedPackage.version}</strong>
+                          <span className="subtle" style={{ fontSize: 12.5 }}>
+                            {selectedPackage.description || selectedPackage.manifest?.description || `已就绪 ${(selectedPackage.manifest?.components || []).length} 套规范版式`}
+                          </span>
+                        </div>
+                      </Space>
+                      <Space size={8}>
+                        <Button size="small" onClick={() => setPickingTemplate(true)}>可视预览选择</Button>
+                        <Button size="small" href="/template-packages" target="_blank" rel="noopener">管理模板包</Button>
+                      </Space>
+                    </div>
+                  )}
                   <Space wrap style={{ marginTop: 10 }}>
-                    <Button disabled={pending || packageLoading} onClick={() => setPickingTemplate(true)}>浏览模板包</Button>
-                    <Button icon={<ReloadOutlined aria-hidden />} loading={packageLoading} disabled={pending} onClick={() => setRefresh(v => v + 1)}>刷新模板包</Button>
-                    <a href="/template-packages" target="_blank" rel="noopener">管理模板包</a>
+                    <Button disabled={pending || packageLoading} onClick={() => setPickingTemplate(true)}>浏览全部模板包</Button>
+                    <Button icon={<ReloadOutlined aria-hidden />} loading={packageLoading} disabled={pending} onClick={() => setRefresh(v => v + 1)}>刷新列表</Button>
                   </Space>
                   {packageError ? <Alert className="page-error" type="error" title={packageError} /> : !packageLoading && !packages.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无已发布模板包" /> : null}
                 </div>
@@ -513,10 +666,10 @@ export default function CreateComposer({ data }: { data: ApiData }) {
             </div>
           )}
 
-          {/* Section 3: Visual Style Visual Cards (Image 5 Selectable Grid) */}
+          {/* Section 3: Visual Style Cards with Mini Color Swatch Previews */}
           <div className="ac-config-section">
             <div className="ac-config-section__label">
-              <span id={pptStyleId}>4. 演示视觉风格 (Visual Style)</span>
+              <span id={pptStyleId}>3. 视觉风格 (Visual Style)</span>
               {isVideo && <small>采用 HTML 动态镜头与 AI 自由模板</small>}
             </div>
             <div className="ac-select-grid ac-select-grid--3" role="radiogroup" aria-labelledby={pptStyleId}>
@@ -537,6 +690,11 @@ export default function CreateComposer({ data }: { data: ApiData }) {
                     <div className="ac-select-card__body">
                       <div className="ac-select-card__title">{opt.label}</div>
                       <div className="ac-select-card__desc">{meta.desc}</div>
+                      <div className="ac-style-swatches" aria-hidden="true">
+                        {meta.swatches.map(color => (
+                          <i key={color} style={{ background: color }} />
+                        ))}
+                      </div>
                     </div>
                     {active && <span className="ac-select-card__check" aria-hidden><CheckOutlined /></span>}
                   </button>
@@ -549,45 +707,74 @@ export default function CreateComposer({ data }: { data: ApiData }) {
                 <Input.TextArea aria-label="自定义风格描述" autoSize={{ minRows: 2, maxRows: 5 }} placeholder="描述主色调、版式氛围、字体或参考风格…" />
               </Form.Item>
             )}
+          </div>
 
-            <div className="creation-composer__toggles">
-              {check('network_mode', '联网深度研究')}
-              <Tooltip title="联网研究需先在系统配置填写 Tavily Key / SearXNG 地址。">
-                <a className="create-research-help" href="/research" aria-label="查看研究状态"><InfoCircleOutlined aria-hidden /></a>
-              </Tooltip>
-              {check('include_transition_pages', '章节过渡页')}
-              {check('include_page_numbers', '页码 / Footer')}
-              {!isVideo && (
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
-                  <span className="subtle" style={{ fontSize: 13 }}>页面绘制</span>
-                  <Form.Item name="render_mode" style={{ margin: 0 }}>
-                    <Select aria-label="页面绘制方式" size="small" disabled={pending || fast} style={{ width: 136 }} options={choices([['html', 'HTML（默认）'], ['svg', 'SVG（实验）']])} />
+          {/* Section 4: Collapsible Advanced Settings (Tucked away cleanly by default) */}
+          <div className="ac-config-section">
+            <button
+              type="button"
+              className="ac-advanced-toggle"
+              aria-expanded={advancedOpen}
+              onClick={() => setAdvancedOpen(v => !v)}
+            >
+              <span>
+                更多高级选项（应用场景、联网研究、过渡页、绘制方式{data.user?.is_admin ? '、无人值守' : ''}）
+                {extraActiveCount > 0 && (
+                  <Tag color="purple" style={{ marginLeft: 8, borderRadius: 999 }}>已启用 {extraActiveCount} 项</Tag>
+                )}
+              </span>
+              {advancedOpen ? <UpOutlined aria-hidden /> : <DownOutlined aria-hidden />}
+            </button>
+
+            <div style={{ display: advancedOpen ? 'flex' : 'none', flexDirection: 'column', gap: 14 }}>
+              <div className="ac-spec-row">
+                <div className="ac-spec-pill">
+                  <span className="ac-spec-pill__label">应用场景</span>
+                  <Form.Item name="scenario" style={{ flex: 1, margin: 0 }}>
+                    <Select aria-label="场景" disabled={pending} options={scenarioList} />
                   </Form.Item>
                 </div>
-              )}
-              {data.user?.is_admin && check('unattended_mode', '无人值守')}
-            </div>
-
-            {data.user?.is_admin && values.unattended_mode && (
-              <div className="create-unattended">
-                <p className="subtle">自动执行到所选阶段，无需人工确认。</p>
-                <div className="create-field-grid">
-                  {select('stop_at_stage', '停止阶段', stages)}
-                  {!isVideo && select('unattended_template_mode', '无人值守模板', choices([['auto', '使用我的默认模板'], ['global', '指定已有模板'], ['free', '自由模板（AI 按大纲生成）']]))}
-                  {values.unattended_template_mode === 'global' && (
-                    <Form.Item name="unattended_template_id" label="选择模板">
-                      <Select aria-label="选择模板" placeholder="暂无可用模板" options={(data.templateOptions || []).map((item: ApiData) => ({ value: String(item.id), label: item.name + (item.is_default ? '（默认）' : '') }))} />
+                {!isVideo && (
+                  <div className="ac-spec-pill">
+                    <span className="ac-spec-pill__label">页面绘制</span>
+                    <Form.Item name="render_mode" style={{ flex: 1, margin: 0 }}>
+                      <Select aria-label="页面绘制方式" disabled={pending || fast} options={choices([['html', 'HTML（默认）'], ['svg', 'SVG（实验）']])} />
                     </Form.Item>
-                  )}
-                  {wantsSpeechTemplates && (
-                    <Form.Item name="unattended_speech_template_id" label="演讲稿风格模板">
-                      <Select aria-label="演讲稿风格模板" loading={!speechTemplates} disabled={pending} options={[{ value: '', label: '默认风格' }, ...(speechTemplates || []).map((item: ApiData) => ({ value: String(item.id), label: item.name }))]} />
-                    </Form.Item>
-                  )}
-                </div>
-                <div className="create-option-row">{check('unattended_notify_in_app', '系统通知')}{check('unattended_notify_email', '邮件通知')}</div>
+                  </div>
+                )}
               </div>
-            )}
+
+              <div className="creation-composer__toggles">
+                {check('network_mode', '联网深度研究')}
+                <Tooltip title="联网研究需先在系统配置填写 Tavily Key / SearXNG 地址。">
+                  <a className="create-research-help" href="/research" aria-label="查看研究状态"><InfoCircleOutlined aria-hidden /></a>
+                </Tooltip>
+                {check('include_transition_pages', '章节过渡页')}
+                {check('include_page_numbers', '页码 / Footer')}
+                {data.user?.is_admin && check('unattended_mode', '无人值守')}
+              </div>
+
+              {data.user?.is_admin && values.unattended_mode && (
+                <div className="create-unattended">
+                  <p className="subtle">自动执行到所选阶段，无需人工确认。</p>
+                  <div className="create-field-grid">
+                    {select('stop_at_stage', '停止阶段', stages)}
+                    {!isVideo && select('unattended_template_mode', '无人值守模板', choices([['auto', '使用我的默认模板'], ['global', '指定已有模板'], ['free', '自由模板（AI 按大纲生成）']]))}
+                    {values.unattended_template_mode === 'global' && (
+                      <Form.Item name="unattended_template_id" label="选择模板">
+                        <Select aria-label="选择模板" placeholder="暂无可用模板" options={(data.templateOptions || []).map((item: ApiData) => ({ value: String(item.id), label: item.name + (item.is_default ? '（默认）' : '') }))} />
+                      </Form.Item>
+                    )}
+                    {wantsSpeechTemplates && (
+                      <Form.Item name="unattended_speech_template_id" label="演讲稿风格模板">
+                        <Select aria-label="演讲稿风格模板" loading={!speechTemplates} disabled={pending} options={[{ value: '', label: '默认风格' }, ...(speechTemplates || []).map((item: ApiData) => ({ value: String(item.id), label: item.name }))]} />
+                      </Form.Item>
+                    )}
+                  </div>
+                  <div className="create-option-row">{check('unattended_notify_in_app', '系统通知')}{check('unattended_notify_email', '邮件通知')}</div>
+                </div>
+              )}
+            </div>
           </div>
 
           {error && (
@@ -603,7 +790,7 @@ export default function CreateComposer({ data }: { data: ApiData }) {
           <div className="creation-composer__footer">
             <span className="creation-composer__hint">
               <InfoCircleOutlined aria-hidden />
-              <span>{pending ? '正在创建项目并准备大纲…' : '确认参数后，AI 将为你生成可编辑的 PPT 大纲 · Ctrl / ⌘ + Enter'}</span>
+              <span>{pending ? '正在创建项目并准备大纲…' : '确认参数后，AI 将为你生成可编辑的 PPT 大纲'}</span>
             </span>
             <button
               type="submit"

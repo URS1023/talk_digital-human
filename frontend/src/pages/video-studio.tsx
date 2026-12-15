@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, App, Button, Card, Checkbox, Input, InputNumber, Modal, Segmented, Select, Space, Spin, Switch, Tag } from 'antd';
-import { DeleteOutlined, PlayCircleOutlined, PlusOutlined, SoundOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { ArrowRightOutlined, DeleteOutlined, EyeOutlined, PlayCircleOutlined, PlusOutlined, SoundOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { openImageDeck } from '../components/courseware/import-pptx';
 import { PointerEditor, type Waypoint } from '../components/digital-human/PointerEditor';
 import { MediaHeader, MIMO_PROVIDER, type DHAvatarItem, type DHVoiceItem, type DHModelsPayload } from '../components/digital-human/studio';
+import { YUNZHI_ASSETS, YUNZHI_BG, YUNZHI_ICONS, YunzhiIcon } from '../components/yunzhi-assets';
 import VideoTask, { type SourceMode, type DHJobItem } from '../components/digital-human/VideoTask';
+import '../components/ambient-wizard.css';
 
 interface PPTSourceProject {
   source_type: 'landppt' | 'banana';
@@ -26,34 +28,34 @@ interface DraftSlideScript {
 }
 
 const FAST_2D_OPTIONS = [
-  { value: 'girl', label: '小雅（知性女讲师 · 2D 头像）' },
-  { value: 'pro', label: '小林（商务男主播 · 2D 头像）' },
-  { value: 'boy', label: '小明（清爽科普 · 2D 头像）' },
-  { value: 'robot', label: '小智（AI 助教 · 2D 头像）' },
+  { value: 'girl', label: '小雅（知性女讲师 · 2D 头像）', desc: '温和知性 · 适合课程与科普讲解', tone: 'linear-gradient(135deg, #6366f1, #ec4899)', icon: YUNZHI_ICONS.navAvatars },
+  { value: 'pro', label: '小林（商务男主播 · 2D 头像）', desc: '稳重干练 · 适合汇报与企业培训', tone: 'linear-gradient(135deg, #2563eb, #0ea5e9)', icon: YUNZHI_ICONS.sceneBusiness },
+  { value: 'boy', label: '小明（清爽科普 · 2D 头像）', desc: '活力亲切 · 适合青少年与通识课', tone: 'linear-gradient(135deg, #10b981, #3b82f6)', icon: YUNZHI_ICONS.sceneEducation },
+  { value: 'robot', label: '小智（AI 助教 · 2D 头像）', desc: '科技感萌宠 · 适合 AI 与编程演示', tone: 'linear-gradient(135deg, #8b5cf6, #06b6d4)', icon: YUNZHI_ICONS.sceneTech },
 ];
 
 const EDGE_OPTIONS = [
-  { value: 'edge-xiaoxiao', label: '晓晓 · 中文女声（微软在线）' },
-  { value: 'edge-yunxi', label: '云希 · 中文男声（微软在线）' },
-  { value: 'edge-jenny', label: 'Jenny · 英语女声（微软在线）' },
+  { value: 'edge-xiaoxiao', label: '晓晓 · 中文女声（微软在线）', desc: '自然清晰 · 微软云端合成' },
+  { value: 'edge-yunxi', label: '云希 · 中文男声（微软在线）', desc: '沉稳流畅 · 微软云端合成' },
+  { value: 'edge-jenny', label: 'Jenny · 英语女声（微软在线）', desc: '标准美音 · 双语外语课件' },
 ];
 
 const isOnlineVoice = (voiceId: string) => EDGE_OPTIONS.some(voice => voice.value === voiceId);
 
 const POINTER_SHAPE_OPTIONS = [
-  { value: 'hand', label: '大号指向手势（推荐）' },
-  { value: 'arrow', label: '立体箭头' },
-  { value: 'diamond', label: '菱形指示标' },
-  { value: 'pin', label: '图钉定位' },
-  { value: 'dot', label: '高亮点光斑' },
-  { value: 'crosshair', label: '十字准星' },
+  { value: 'hand', label: '大号指向手势（推荐）', glyph: '👆' },
+  { value: 'arrow', label: '立体箭头', glyph: '➤' },
+  { value: 'diamond', label: '菱形指示标', glyph: '◆' },
+  { value: 'pin', label: '图钉定位', glyph: '📌' },
+  { value: 'dot', label: '高亮点光斑', glyph: '●' },
+  { value: 'crosshair', label: '十字准星', glyph: '✛' },
 ];
 
 const POINTER_COLOR_OPTIONS = [
-  { value: 'auto', label: '智能背景反色' },
-  { value: '#ffffff', label: '高对比纯白' },
-  { value: '#111827', label: '深墨黑' },
-  { value: '#f43f5e', label: '珊瑚高亮红' },
+  { value: 'auto', label: '智能背景反色', swatch: 'linear-gradient(135deg, #111827 50%, #ffffff 50%)' },
+  { value: '#ffffff', label: '高对比纯白', swatch: '#ffffff' },
+  { value: '#111827', label: '深墨黑', swatch: '#111827' },
+  { value: '#f43f5e', label: '珊瑚高亮红', swatch: '#f43f5e' },
 ];
 
 export default function VideoStudio({ data }: { data: ApiData }) {
@@ -100,6 +102,7 @@ export default function VideoStudio({ data }: { data: ApiData }) {
   const [pointerShape, setPointerShape] = useState<'hand' | 'arrow' | 'diamond' | 'pin' | 'dot' | 'crosshair'>('hand');
   const [pointerColor, setPointerColor] = useState<'auto' | '#ffffff' | '#111827' | '#f43f5e'>('auto');
   const [voiceTestUrl, setVoiceTestUrl] = useState('');
+  const [avatarModalOpen, setAvatarModalOpen] = useState(false);
   const voiceTestUrlRef = useRef('');
 
   const sampleRequest = useRef<AbortController | null>(null);
@@ -385,18 +388,38 @@ export default function VideoStudio({ data }: { data: ApiData }) {
   const sourceChoices = useMemo(() => [...sources.landppt, ...sources.banana]
     .sort((a, b) => b.updated_at - a.updated_at)
     .map(item => ({
-      value: `${item.source_type}/${item.id}`, label: `${item.title}（${item.slide_count} 页）`,
-      mode: item.source_type, id: item.id,
+      value: `${item.source_type}/${item.id}`,
+      label: `${item.title}（${item.slide_count} 页）`,
+      title: item.title,
+      slideCount: item.slide_count,
+      mode: item.source_type,
+      id: item.id,
     })), [sources]);
   const selectedSource = pickedProjectId ? `${sourceMode}/${pickedProjectId}` : undefined;
-
+  const selectedSourceMeta = sourceChoices.find(item => item.value === selectedSource);
+  const selectedAvatarObj = avatars.find(a => a.id === chosenAvatarId);
+  const selectedFast2dObj = FAST_2D_OPTIONS.find(a => a.value === fast2dAvatar) || FAST_2D_OPTIONS[0];
+  const selectedVoiceObj = voices.find(v => v.id === chosenVoiceId);
+  const selectedEdgeObj = EDGE_OPTIONS.find(v => v.value === chosenVoiceId);
+  const selectedPointerShape = POINTER_SHAPE_OPTIONS.find(p => p.value === pointerShape) || POINTER_SHAPE_OPTIONS[0];
+  const selectedPointerColor = POINTER_COLOR_OPTIONS.find(c => c.value === pointerColor) || POINTER_COLOR_OPTIONS[0];
   const hasSource = !!pickedProjectId && sourceMode !== 'custom';
+  const firstPreviewSlide = draftPages.find(p => p.selected && p.slide_id) || draftPages.find(p => p.slide_id);
+  const deckThumbUrl = sourceMode === 'banana' ? YUNZHI_BG.moduleImage2k : YUNZHI_ASSETS.coverDefaultDeck;
 
   return (
-    <div className="dh-studio">
-      <MediaHeader title="视频制作" description="选择讲解内容，校对讲稿与指针，再设置讲师和配音。"
-        icon={<VideoCameraOutlined />} loading={loading} refresh={refreshAll}>
-        <Button href="/library/videos">我的视频</Button>
+    <div className="dh-studio dh-studio--ambient">
+      <div className="ac-ambient-bg" aria-hidden="true">
+        <div className="ac-ambient-blob ac-ambient-blob--blue" />
+        <div className="ac-ambient-blob ac-ambient-blob--pink" />
+        <div className="ac-ambient-blob ac-ambient-blob--purple" />
+        <div className="ac-glass-ring ac-glass-ring--left" />
+        <div className="ac-glass-ring ac-glass-ring--right" />
+      </div>
+
+      <MediaHeader title="视频制作" description="选择讲解内容，实时预览课件画面、数字人形象与配音，一键合成播讲视频。"
+        icon={<VideoCameraOutlined />} iconSrc={YUNZHI_ICONS.navVideo} bannerBg={YUNZHI_BG.moduleVideo} vivid loading={loading} refresh={refreshAll}>
+        <Button size="large" href="/library/videos">我的视频</Button>
       </MediaHeader>
       {previousScript && <Alert type="info" showIcon closable onClose={() => setPreviousScript('')} title="原课件已更新，制片页已载入新版。"
         action={<Button onClick={() => setReviewOpen(true)}>查看之前的讲稿</Button>} />}
@@ -427,10 +450,15 @@ export default function VideoStudio({ data }: { data: ApiData }) {
             }} />
         )}
         <Card
-          title="讲解内容"
+          className="dh-glass-card"
+          title={
+            <span className="dh-card-title-icon">
+              <YunzhiIcon src={YUNZHI_ICONS.navDecks} size={24} />
+              <span>1. 讲解内容与讲稿</span>
+            </span>
+          }
           extra={
             <Segmented
-              size="small"
               value={sourceMode === 'custom' ? 'custom' : 'landppt'}
               onChange={v => void loadDraft(v as SourceMode, '')}
               options={[
@@ -442,42 +470,96 @@ export default function VideoStudio({ data }: { data: ApiData }) {
         >
           <Space orientation="vertical" size={14} style={{ width: '100%' }}>
             {sourceMode !== 'custom' && (
-              <Space wrap style={{ width: '100%' }}>
-                <Select
-                  style={{ width: 'min(300px, 66vw)' }}
-                  placeholder="搜索或选择已有课件…"
-                  value={selectedSource}
-                  labelRender={({ label }) => label || (sourceLoading ? '正在读取课件…' : videoTitle)}
-                  showSearch={{ optionFilterProp: 'label' }}
-                  loading={sourceLoading}
-                  onChange={key => {
-                    const item = sourceChoices.find(source => source.value === key);
-                    if (item) void loadDraft(item.mode, item.id);
-                  }}
-                  options={sourceChoices}
-                />
-                {hasSource && (sourceMode === 'banana'
-                  ? <Button onClick={() => void openImageDeck(pickedProjectId, 'edit_url').catch(err => message.error(err.message))}>
-                      返回课件编辑
-                    </Button>
-                  : <Button href={`/projects/${encodeURIComponent(pickedProjectId)}/edit`}>返回课件编辑</Button>)}
-                {draftPages.length > 1 && (
-                  <Space size={6}>
-                    <Button
-                      size="small"
-                      onClick={() => setDraftPages(prev => prev.map((p, i) => ({ ...p, selected: i === 0 })))}
-                    >
-                      仅选第一页
-                    </Button>
-                    <Button
-                      size="small"
-                      onClick={() => setDraftPages(prev => prev.map(p => ({ ...p, selected: true })))}
-                    >
-                      全选
-                    </Button>
-                  </Space>
+              <>
+                <Space wrap style={{ width: '100%' }}>
+                  <Select
+                    size="large"
+                    style={{ width: 'min(380px, 72vw)' }}
+                    placeholder="搜索或选择已有课件…"
+                    value={selectedSource}
+                    labelRender={({ label }) => (
+                      <span className="ac-select-val">
+                        <YunzhiIcon src={sourceMode === 'banana' ? YUNZHI_ICONS.mod2kRedraw : YUNZHI_ICONS.navDecks} size={18} />
+                        <span>{label || (sourceLoading ? '正在读取课件…' : videoTitle)}</span>
+                      </span>
+                    )}
+                    optionRender={opt => (
+                      <div className="ac-select-opt">
+                        <YunzhiIcon src={opt.data.mode === 'banana' ? YUNZHI_ICONS.mod2kRedraw : YUNZHI_ICONS.navDecks} size={26} />
+                        <div className="ac-select-opt__copy">
+                          <strong>{opt.data.title}</strong>
+                          <small>
+                            {opt.data.mode === 'banana' ? '2K 视觉课件' : '矢量课件'} · 共 {opt.data.slideCount} 页
+                          </small>
+                        </div>
+                      </div>
+                    )}
+                    showSearch={{ optionFilterProp: 'label' }}
+                    loading={sourceLoading}
+                    onChange={key => {
+                      const item = sourceChoices.find(source => source.value === key);
+                      if (item) void loadDraft(item.mode, item.id);
+                    }}
+                    options={sourceChoices}
+                  />
+                  {draftPages.length > 1 && (
+                    <Space size={6}>
+                      <Button
+                        size="small"
+                        onClick={() => setDraftPages(prev => prev.map((p, i) => ({ ...p, selected: i === 0 })))}
+                      >
+                        仅选第一页
+                      </Button>
+                      <Button
+                        size="small"
+                        onClick={() => setDraftPages(prev => prev.map(p => ({ ...p, selected: true })))}
+                      >
+                        全选
+                      </Button>
+                    </Space>
+                  )}
+                </Space>
+
+                {hasSource && (
+                  <div className="dh-selected-preview">
+                    <div className="dh-selected-preview__thumb dh-selected-preview__thumb--deck">
+                      <img
+                        src={deckThumbUrl}
+                        alt={selectedSourceMeta?.title || videoTitle}
+                        onError={event => {
+                          event.currentTarget.onerror = null;
+                          event.currentTarget.src = YUNZHI_ASSETS.coverDefaultDeck;
+                        }}
+                      />
+                    </div>
+                    <div className="dh-selected-preview__info">
+                      <div className="dh-selected-preview__tags">
+                        <Tag color={sourceMode === 'banana' ? 'purple' : 'blue'} style={{ margin: 0 }}>
+                          {sourceMode === 'banana' ? '2K 视觉课件' : '矢量课件'}
+                        </Tag>
+                        <Tag style={{ margin: 0 }}>已选 {draftPages.filter(p => p.selected).length} / {draftPages.length} 页</Tag>
+                      </div>
+                      <strong>{selectedSourceMeta?.title || videoTitle}</strong>
+                      <div className="dh-selected-preview__links">
+                        {sourceMode === 'banana' ? (
+                          <Button size="small" onClick={() => void openImageDeck(pickedProjectId, 'edit_url').catch(err => message.error(err.message))}>
+                            返回课件编辑
+                          </Button>
+                        ) : (
+                          <Button size="small" href={`/projects/${encodeURIComponent(pickedProjectId)}/edit`}>
+                            返回课件编辑
+                          </Button>
+                        )}
+                        {firstPreviewSlide?.slide_id && (
+                          <Button size="small" icon={<EyeOutlined />} onClick={() => setEditingPage(firstPreviewSlide)}>
+                            预览画面与指针
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 )}
-              </Space>
+              </>
             )}
 
             {sourceLoading && <Spin tip="正在读取作品…"><div style={{ height: 60 }} /></Spin>}
@@ -561,10 +643,19 @@ export default function VideoStudio({ data }: { data: ApiData }) {
             </div>
           </Space>
         </Card>
-        <Card title="讲师与讲解设置">
-          <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+        <Card
+          className="dh-glass-card"
+          title={
+            <span className="dh-card-title-icon">
+              <YunzhiIcon src={YUNZHI_ICONS.navAvatars} size={24} />
+              <span>2. 讲师、音色与实时预览</span>
+            </span>
+          }
+        >
+          <Space orientation="vertical" size={14} style={{ width: '100%' }}>
             <Space wrap align="center" style={{ justifyContent: 'space-between', width: '100%' }}>
               <Segmented
+                size="large"
                 value={presenterMode}
                 onChange={val => {
                   setPresenterMode(val as 'realtime_dh' | 'fast_2d');
@@ -575,19 +666,26 @@ export default function VideoStudio({ data }: { data: ApiData }) {
                   { label: '轻量 2D 讲师', value: 'fast_2d' },
                 ]}
               />
-              <Tag color={presenterMode === 'fast_2d' ? 'cyan' : 'purple'}>
-                {presenterMode === 'fast_2d' ? '跟随语音自动匹配口型' : '1080p 真人口播合成'}
+              <Tag color={presenterMode === 'fast_2d' ? 'cyan' : 'purple'} style={{ margin: 0, borderRadius: 999, padding: '2px 10px' }}>
+                {presenterMode === 'fast_2d' ? '极速 2D · 语音驱动口型' : '1080p 真人口播合成'}
               </Tag>
             </Space>
 
-            <Space wrap size={12} style={{ width: '100%' }}>
+            {/* Presenter Selector + Live Visual Preview Card */}
+            <div className="dh-visual-picker-block">
+              <div className="dh-visual-picker-label">
+                <span>{presenterMode === 'realtime_dh' ? '数字人形象' : '轻量 2D 讲师形象'}</span>
+                <a href="/avatars" className="dh-jump-link">浏览全部形象库 <ArrowRightOutlined aria-hidden /></a>
+              </div>
+
               {presenterMode === 'realtime_dh' ? (
-                <div style={{ minWidth: 210, flex: 1 }}>
-                  <div style={{ fontSize: 12, marginBottom: 4 }}>数字人形象</div>
+                <>
                   <Select
+                    size="large"
                     style={{ width: '100%' }}
                     aria-label="数字人形象"
                     value={chosenAvatarId || undefined}
+                    placeholder="请选择数字人讲师形象…"
                     onChange={id => {
                       setChosenAvatarId(id);
                       const av = avatars.find(a => a.id === id);
@@ -601,35 +699,174 @@ export default function VideoStudio({ data }: { data: ApiData }) {
                     options={avatars.map(a => ({
                       value: a.id,
                       label: `${a.name}${a.green_screen ? '（绿幕）' : ''}`,
+                      avatar: a,
                     }))}
+                    labelRender={item => {
+                      const av = avatars.find(a => a.id === item.value);
+                      return (
+                        <span className="ac-select-val">
+                          {av && (
+                            <img
+                              className="dh-select-mini-avatar"
+                              src={`/api/digital-human/avatars/${encodeURIComponent(av.id)}/preview`}
+                              alt=""
+                            />
+                          )}
+                          <span>{item.label}</span>
+                        </span>
+                      );
+                    }}
+                    optionRender={opt => {
+                      const av = opt.data.avatar as DHAvatarItem;
+                      return (
+                        <div className="ac-select-opt">
+                          <img
+                            className="dh-select-opt-avatar"
+                            src={`/api/digital-human/avatars/${encodeURIComponent(av.id)}/preview`}
+                            alt=""
+                          />
+                          <div className="ac-select-opt__copy">
+                            <strong>{av.name}</strong>
+                            <small>
+                              {av.green_screen ? '绿幕透明抠像' : '原生实景'} · {av.media_type === 'video' ? '视频动态' : '高清照片'}
+                            </small>
+                          </div>
+                        </div>
+                      );
+                    }}
                   />
-                </div>
+
+                  {selectedAvatarObj && (
+                    <div className="dh-selected-preview">
+                      <button
+                        type="button"
+                        className="dh-selected-preview__thumb dh-selected-preview__thumb--portrait"
+                        onClick={() => setAvatarModalOpen(true)}
+                        aria-label={`放大预览 ${selectedAvatarObj.name}`}
+                      >
+                        <img
+                          src={`/api/digital-human/avatars/${encodeURIComponent(selectedAvatarObj.id)}/preview`}
+                          alt={selectedAvatarObj.name}
+                        />
+                        <span className="dh-selected-preview__zoom"><EyeOutlined /></span>
+                      </button>
+                      <div className="dh-selected-preview__info">
+                        <div className="dh-selected-preview__tags">
+                          <Tag color={selectedAvatarObj.green_screen ? 'green' : 'blue'} style={{ margin: 0 }}>
+                            {selectedAvatarObj.green_screen ? '绿幕抠像' : '原景画面'}
+                          </Tag>
+                          <Tag style={{ margin: 0 }}>{selectedAvatarObj.media_type === 'video' ? '动态视频形象' : '照片驱动'}</Tag>
+                        </div>
+                        <strong>{selectedAvatarObj.name}</strong>
+                        <div className="dh-selected-preview__links">
+                          <Button size="small" icon={<EyeOutlined />} onClick={() => setAvatarModalOpen(true)}>大图试看</Button>
+                          <Button size="small" href="/avatars">去形象库换人</Button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </>
               ) : (
-                <div style={{ minWidth: 210, flex: 1 }}>
-                  <div style={{ fontSize: 12, marginBottom: 4 }}>轻量 2D 讲师形象</div>
+                <>
                   <Select
+                    size="large"
                     style={{ width: '100%' }}
                     value={fast2dAvatar}
                     onChange={val => setFast2dAvatar(val as 'girl' | 'pro' | 'boy' | 'robot')}
                     options={FAST_2D_OPTIONS}
+                    optionRender={opt => (
+                      <div className="ac-select-opt">
+                        <span className="dh-2d-pill-badge" style={{ background: opt.data.tone }}>
+                          <YunzhiIcon src={opt.data.icon} size={22} />
+                        </span>
+                        <div className="ac-select-opt__copy">
+                          <strong>{opt.data.label}</strong>
+                          <small>{opt.data.desc}</small>
+                        </div>
+                      </div>
+                    )}
                   />
+                  <div className="dh-selected-preview">
+                    <div className="dh-selected-preview__thumb dh-selected-preview__thumb--2d" style={{ background: selectedFast2dObj.tone }}>
+                      <YunzhiIcon src={selectedFast2dObj.icon} size={46} />
+                    </div>
+                    <div className="dh-selected-preview__info">
+                      <Tag color="cyan" style={{ width: 'fit-content', margin: 0 }}>极速 2D 讲师</Tag>
+                      <strong>{selectedFast2dObj.label}</strong>
+                      <span className="subtle" style={{ fontSize: 12.5 }}>{selectedFast2dObj.desc}</span>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Voice Selector + Live Audition Preview Card */}
+            <div className="dh-visual-picker-block">
+              <div className="dh-visual-picker-label">
+                <span>配音音色</span>
+                <a href="/voices" className="dh-jump-link">前往音色工坊 <ArrowRightOutlined aria-hidden /></a>
+              </div>
+              <Select
+                size="large"
+                style={{ width: '100%' }}
+                aria-label="音色"
+                value={chosenVoiceId || undefined}
+                onChange={setChosenVoiceId}
+                placeholder="请选择讲解配音音色…"
+                options={[
+                  ...voices.map(v => ({
+                    value: v.id,
+                    label: v.name,
+                    desc: v.tts_provider === MIMO_PROVIDER ? 'MiMo 云端拟真音色' : '本地高保真音色',
+                    icon: v.tts_provider === MIMO_PROVIDER ? YUNZHI_ICONS.navVoices : YUNZHI_ICONS.modAudition,
+                  })),
+                  ...(presenterMode === 'fast_2d'
+                    ? EDGE_OPTIONS.map(v => ({ ...v, icon: YUNZHI_ICONS.modAudition }))
+                    : []),
+                ]}
+                labelRender={item => (
+                  <span className="ac-select-val">
+                    <YunzhiIcon src={YUNZHI_ICONS.modAudition} size={18} />
+                    <span>{item.label}</span>
+                  </span>
+                )}
+                optionRender={opt => (
+                  <div className="ac-select-opt">
+                    <YunzhiIcon src={opt.data.icon} size={24} />
+                    <div className="ac-select-opt__copy">
+                      <strong>{opt.data.label}</strong>
+                      <small>{opt.data.desc}</small>
+                    </div>
+                  </div>
+                )}
+              />
+
+              {(selectedVoiceObj || selectedEdgeObj) && (
+                <div className="dh-selected-preview dh-selected-preview--compact">
+                  <Space size={10} style={{ minWidth: 0, flex: 1 }}>
+                    <YunzhiIcon src={YUNZHI_ICONS.navVoices} size={32} />
+                    <div style={{ minWidth: 0 }}>
+                      <strong style={{ display: 'block', fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {selectedVoiceObj?.name || selectedEdgeObj?.label}
+                      </strong>
+                      <span className="subtle" style={{ fontSize: 12 }}>
+                        {selectedEdgeObj ? '微软在线语音' : selectedVoiceObj?.tts_provider === MIMO_PROVIDER ? 'MiMo 音色引擎' : '工作区本地音色'} · 语速 {speechRate.toFixed(2)}x
+                      </span>
+                    </div>
+                  </Space>
+                  <Button
+                    size="small"
+                    icon={<SoundOutlined />}
+                    loading={busyAction === 'voice-test'}
+                    disabled={!chosenVoiceId || unavailableVoice}
+                    onClick={() => void handleVoiceTestInGenerator()}
+                  >
+                    试听配音
+                  </Button>
                 </div>
               )}
-              <div style={{ minWidth: 230, flex: 1 }}>
-                <div style={{ fontSize: 12, marginBottom: 4 }}>音色</div>
-                <Select
-                  style={{ width: '100%' }}
-                  aria-label="音色"
-                  value={chosenVoiceId || undefined}
-                  onChange={setChosenVoiceId}
-                  placeholder="选择配音"
-                  options={[
-                    ...voices.map(v => ({ value: v.id, label: v.name })),
-                    ...(presenterMode === 'fast_2d' ? EDGE_OPTIONS : []),
-                  ]}
-                />
-              </div>
-            </Space>
+              {voiceTestUrl && <audio src={voiceTestUrl} controls style={{ width: '100%', marginTop: 6 }} />}
+            </div>
 
             {presenterMode === 'fast_2d' && <Space orientation="vertical" size={6}>
               {!isOnlineVoice(chosenVoiceId) && <Space wrap>
@@ -644,76 +881,94 @@ export default function VideoStudio({ data }: { data: ApiData }) {
                 title="使用在线配音时，会将需要朗读的讲稿发送给微软语音服务。不会上传你的形象和录音。" />}
             </Space>}
 
-            <Space wrap size={16}>
-              {presenterMode === 'realtime_dh' && (
-                <span>
-                  人物背景：
-                  <Select
+            {/* Visual Screen & Pointer Fine-Tuning Box */}
+            <div className="dh-tweak-panel">
+              <div className="dh-tweak-panel__row">
+                {presenterMode === 'realtime_dh' && (
+                  <span className="dh-tweak-chip">
+                    <span>人物背景</span>
+                    <Select
+                      size="small"
+                      value={backgroundMode}
+                      onChange={v => setBackgroundMode(v as 'original' | 'green')}
+                      style={{ width: 124 }}
+                      options={[
+                        { label: '绿幕抠像', value: 'green' },
+                        { label: '保留原背景', value: 'original' },
+                      ]}
+                    />
+                  </span>
+                )}
+                <span className="dh-tweak-chip">
+                  <span>语速</span>
+                  <InputNumber
                     size="small"
-                    value={backgroundMode}
-                    onChange={v => setBackgroundMode(v as 'original' | 'green')}
-                    style={{ width: 120 }}
-                    options={[
-                      { label: '绿幕抠像', value: 'green' },
-                      { label: '保留素材背景', value: 'original' },
-                    ]}
+                    min={0.7}
+                    max={1.3}
+                    step={0.05}
+                    value={speechRate}
+                    onChange={v => setSpeechRate(Number(v || 1.0))}
+                    style={{ width: 74 }}
                   />
                 </span>
-              )}
-              <span>
-                语速：
-                <InputNumber
-                  size="small"
-                  min={0.7}
-                  max={1.3}
-                  step={0.05}
-                  value={speechRate}
-                  onChange={v => setSpeechRate(Number(v || 1.0))}
-                  style={{ width: 74 }}
-                />
-              </span>
-              <Space size={6}>
-                <Switch size="small" checked={burnSubtitles} onChange={setBurnSubtitles} />
-                <span style={{ fontSize: 13 }}>烧录中文字幕</span>
-              </Space>
-            </Space>
+                <Space size={6}>
+                  <Switch size="small" checked={burnSubtitles} onChange={setBurnSubtitles} />
+                  <span style={{ fontSize: 13.5, fontWeight: 600 }}>烧录中文字幕</span>
+                </Space>
+              </div>
 
-            {sourceMode !== 'custom' && <Space wrap size={12} align="center">
-              <Space size={6}>
-                <Switch size="small" checked={pointerEnabled} onChange={setPointerEnabled} />
-                <span style={{ fontSize: 13, fontWeight: 500 }}>智能手势讲解指针</span>
-              </Space>
-              {pointerEnabled && (
-                <>
-                  <Select
-                    size="small"
-                    style={{ width: 158 }}
-                    value={pointerShape}
-                    onChange={v => setPointerShape(v as typeof pointerShape)}
-                    options={POINTER_SHAPE_OPTIONS}
-                  />
-                  <Select
-                    size="small"
-                    style={{ width: 132 }}
-                    value={pointerColor}
-                    onChange={v => setPointerColor(v as typeof pointerColor)}
-                    options={POINTER_COLOR_OPTIONS}
-                  />
-                </>
+              {sourceMode !== 'custom' && (
+                <div className="dh-tweak-panel__row">
+                  <Space size={6}>
+                    <Switch size="small" checked={pointerEnabled} onChange={setPointerEnabled} />
+                    <span style={{ fontSize: 13.5, fontWeight: 600 }}>智能手势讲解指针</span>
+                  </Space>
+                  {pointerEnabled && (
+                    <>
+                      <Select
+                        size="small"
+                        style={{ width: 172 }}
+                        value={pointerShape}
+                        onChange={v => setPointerShape(v as typeof pointerShape)}
+                        options={POINTER_SHAPE_OPTIONS}
+                        optionRender={opt => (
+                          <span className="ac-select-val">
+                            <span style={{ width: 18, textAlign: 'center' }}>{opt.data.glyph}</span>
+                            <span>{opt.data.label}</span>
+                          </span>
+                        )}
+                      />
+                      <Select
+                        size="small"
+                        style={{ width: 140 }}
+                        value={pointerColor}
+                        onChange={v => setPointerColor(v as typeof pointerColor)}
+                        options={POINTER_COLOR_OPTIONS}
+                        optionRender={opt => (
+                          <span className="ac-select-val">
+                            <i className="dh-color-dot" style={{ background: opt.data.swatch }} />
+                            <span>{opt.data.label}</span>
+                          </span>
+                        )}
+                      />
+                      <span className="dh-pointer-live-chip" title="当前指针样式预览">
+                        <span style={{ color: pointerColor === 'auto' ? 'var(--ac-primary)' : pointerColor === '#ffffff' ? '#6366f1' : pointerColor }}>
+                          {selectedPointerShape.glyph}
+                        </span>
+                        <small>{selectedPointerColor.label}</small>
+                      </span>
+                    </>
+                  )}
+                </div>
               )}
-            </Space>}
+            </div>
 
-            <Space wrap>
+            <div className="dh-submit-row">
               <Button
-                icon={<SoundOutlined />}
-                loading={busyAction === 'voice-test'}
-                disabled={!chosenVoiceId || unavailableVoice}
-                onClick={() => void handleVoiceTestInGenerator()}
-              >
-                试听配音
-              </Button>
-              <Button
+                size="large"
                 type="primary"
+                className="ac-btn-ai"
+                style={{ width: '100%', height: 48, fontSize: 16 }}
                 icon={<PlayCircleOutlined />}
                 loading={busyAction === 'submit-job'}
                 disabled={unavailableAvatar || unavailableVoice || (loading && !isOnlineVoice(chosenVoiceId)) || sourceLoading || !!sourceError || !draftPages.some(page => page.selected) || !chosenVoiceId || (presenterMode === 'realtime_dh' && !chosenAvatarId)}
@@ -721,13 +976,38 @@ export default function VideoStudio({ data }: { data: ApiData }) {
               >
                 {presenterMode === 'fast_2d' ? '生成 2D 讲解视频' : '生成数字人讲解视频'}
               </Button>
-            </Space>
-
-            {voiceTestUrl && <audio src={voiceTestUrl} controls style={{ width: '100%' }} />}
+            </div>
           </Space>
         </Card>
 
       </div>
+
+      <Modal
+        open={avatarModalOpen && !!selectedAvatarObj}
+        title={selectedAvatarObj ? `数字人试看 · ${selectedAvatarObj.name}` : ''}
+        footer={selectedAvatarObj ? <Button type="primary" href="/avatars">前往数字人形象库</Button> : null}
+        onCancel={() => setAvatarModalOpen(false)}
+        destroyOnHidden
+        width={520}
+      >
+        {selectedAvatarObj && (
+          selectedAvatarObj.media_type === 'video' ? (
+            <video
+              src={`/api/digital-human/avatars/${encodeURIComponent(selectedAvatarObj.id)}/video`}
+              controls
+              autoPlay
+              playsInline
+              style={{ width: '100%', maxHeight: 440, borderRadius: 12, background: '#0f172a' }}
+            />
+          ) : (
+            <img
+              src={`/api/digital-human/avatars/${encodeURIComponent(selectedAvatarObj.id)}/preview`}
+              alt={selectedAvatarObj.name}
+              style={{ width: '100%', maxHeight: 440, objectFit: 'contain', borderRadius: 12 }}
+            />
+          )
+        )}
+      </Modal>
     </div>
   );
 }

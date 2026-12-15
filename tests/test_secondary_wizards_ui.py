@@ -62,19 +62,21 @@ def test_secondary_creation_wizards_render_image5_cards_and_3d_icons(ui_page, wi
     errors = []
     page.on("pageerror", lambda err: errors.append(str(err)))
 
-    # 1. /create picker with 6 generated 3D covers
+    # 1. /create two-step Image-4 hero with 4 visual mode tiles & generated vector icons
     load("pages/project/scenarios.html", path="/create", creation_mode="choose")
     expect(page.locator(".app-sidebar")).to_have_count(0)
-    expect(page.locator(".creation-option")).to_have_count(6)
-    expect(page.locator('.creation-option img[src*="/static/images/yunzhi/"]')).to_have_count(6)
+    expect(page.locator(".ac-mode-tile")).to_have_count(4)
+    expect(page.locator('.ac-mode-tile img[src*="/static/images/yunzhi/"]')).to_have_count(4)
+    page.get_by_role("textbox", name="输入 PPT 主题").fill("人工智能课堂创新")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
 
-    # 2. /create/topic Image-5 parameter card wizard
+    # 2. /create/topic Image-3 clean parameter card wizard with 3 visual spec pills
     load("pages/project/scenarios.html", path="/create/topic", creation_mode="topic", scenarios=[{"id": "general", "name": "通用"}])
     expect(page.locator(".app-sidebar")).to_have_count(0)
     expect(page.locator(".ac-guide-bubble")).to_be_visible()
     expect(page.locator(".ac-config-card")).to_be_visible()
-    expect(page.locator(".ac-spec-pill")).to_have_count(4)
+    expect(page.locator(".ac-spec-pill").filter(visible=True)).to_have_count(3)
+    expect(page.locator(".ac-advanced-toggle")).to_have_attribute("aria-expanded", "false")
     keynote = page.get_by_role("radio", name="发布会", exact=False)
     keynote.click()
     expect(keynote).to_have_attribute("aria-checked", "true")

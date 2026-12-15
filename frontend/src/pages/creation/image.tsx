@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, App, Button, Input, InputNumber, Select } from 'antd';
 import { ArrowRightOutlined, CheckOutlined, InfoCircleOutlined, SlidersOutlined } from '@ant-design/icons';
 import { bananaApi, type BananaModuleStatus } from '../../components/banana-slides/types';
-import { YUNZHI_ASSETS } from '../../components/yunzhi-assets';
+import { YUNZHI_ICONS, YunzhiIcon } from '../../components/yunzhi-assets';
 
 const textHints = {
   idea: '说明授课对象、核心内容和期望的画面风格…',
@@ -12,15 +12,15 @@ const textHints = {
 type Source = keyof typeof textHints;
 
 const SOURCE_CARDS: Array<{ key: Source; label: string; desc: string; image: string }> = [
-  { key: 'idea', label: '主题与要求', desc: '输入一句话主题，AI 自动规划视觉分页结构', image: YUNZHI_ASSETS.modeImage2k },
-  { key: 'outline', label: '分页大纲', desc: '粘贴已有大纲，逐页拆解为 2K 海报构图', image: YUNZHI_ASSETS.paramConcise },
-  { key: 'descriptions', label: '逐页描述', desc: '精确控制每页文案、元素排布与画面风格', image: YUNZHI_ASSETS.modeDocument },
+  { key: 'idea', label: '主题与要求', desc: '输入一句话主题，AI 自动规划视觉分页结构', image: YUNZHI_ICONS.mod2kRedraw },
+  { key: 'outline', label: '分页大纲', desc: '粘贴已有大纲，逐页拆解为 2K 海报构图', image: YUNZHI_ICONS.wizOutline },
+  { key: 'descriptions', label: '逐页描述', desc: '精确控制每页文案、元素排布与画面风格', image: YUNZHI_ICONS.wizDetailed },
 ];
 
 const DEPTH_CARDS = [
-  { value: 'default', label: '智能生成', desc: 'AI 按主题自动平衡画面构图与文字密度', image: YUNZHI_ASSETS.paramSmart },
-  { value: 'concise', label: '简洁视觉', desc: '大幅留白与核心金句，突出海报冲击力', image: YUNZHI_ASSETS.paramConcise },
-  { value: 'detailed', label: '详细展开', desc: '信息密度更充实，适合知识科普与教学课件', image: YUNZHI_ASSETS.paramVisual },
+  { value: 'default', label: '智能生成', desc: 'AI 按主题自动平衡画面构图与文字密度', image: YUNZHI_ICONS.wizSmart },
+  { value: 'concise', label: '简洁视觉', desc: '大幅留白与核心金句，突出海报冲击力', image: YUNZHI_ICONS.wizConcise },
+  { value: 'detailed', label: '详细展开', desc: '信息密度更充实，适合知识科普与教学课件', image: YUNZHI_ICONS.wizDetailed },
 ];
 
 export default function ImagePage() {
@@ -28,9 +28,10 @@ export default function ImagePage() {
   const [settings, setSettings] = useState<BananaModuleStatus>();
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const initialSearch = new URLSearchParams(location.search);
   const [source, setSource] = useState<Source>('idea');
-  const [title, setTitle] = useState('');
-  const [notes, setNotes] = useState('');
+  const [title, setTitle] = useState(() => initialSearch.get('topic') || '');
+  const [notes, setNotes] = useState(() => initialSearch.get('brief') || '');
   const [pages, setPages] = useState<number>(8);
   const [style, setStyle] = useState('business-simple');
   const [detail, setDetail] = useState('default');
@@ -112,7 +113,7 @@ export default function ImagePage() {
       <div className="ac-config-card">
         <div className="ac-config-card__header">
           <span className="ac-config-card__title">
-            <SlidersOutlined aria-hidden />
+            <YunzhiIcon src={YUNZHI_ICONS.mod2kRedraw} size={26} />
             <span>2K 视觉课件参数配置</span>
           </span>
         </div>

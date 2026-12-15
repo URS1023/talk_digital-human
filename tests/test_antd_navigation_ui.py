@@ -12,7 +12,7 @@ ROUTES = {
     "/home": ("pages/home/index.html", "让想法， 成为好演示。", "home"),
     "/dashboard": ("pages/project/project_dashboard.html", "创作空间", "dashboard"),
     "/projects": ("pages/project/projects_list.html", "我的课件", "projects"),
-    "/create": ("pages/project/scenarios.html", "选择创作方式", "create-project"),
+    "/create": ("pages/project/scenarios.html", "专业 PPT 创作", "create-project"),
     "/create/topic": ("pages/project/scenarios.html", "主题一键生成", "create-project"),
     "/create/document": ("pages/project/scenarios.html", "导入文档 / 文本", "create-project"),
     "/create/image2k": ("pages/project/scenarios.html", "2K 视觉生图 PPT", "create-project"),
@@ -341,7 +341,7 @@ def test_navigation_last_click_wins_and_current_link_cancels_pending(ui_page):
         "html => window.pendingPages[0](new Response(html))",
         state["render"]("/projects"),
     )
-    expect(page.get_by_role("heading", name="选择创作方式", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="专业 PPT 创作", exact=True)).to_be_visible()
     assert urlsplit(page.url).path == "/create"
     open_navigation(page, "/dashboard")
     page.locator('.app-sidebar a[href="/projects"]').click()

@@ -1,12 +1,13 @@
 import { Button } from 'antd';
 import { ArrowRightOutlined } from '@ant-design/icons';
 import ImportPptx from '../../components/courseware/import-pptx';
+import { YUNZHI_ICONS, YunzhiIcon } from '../../components/yunzhi-assets';
 
 export default function UploadPage() {
   return (
     <div className="creation-composer">
       <div className="ac-guide-bubble">
-        <span className="ac-guide-bubble__dot" aria-hidden="true" />
+        <YunzhiIcon src={YUNZHI_ICONS.actExportPptx} size={22} />
         <span>上传本地 PPTX 文件，系统会自动保留可见页画面与演讲者备注，直接进入 AI 编辑或配音制片。</span>
       </div>
       <div className="ac-config-card">
