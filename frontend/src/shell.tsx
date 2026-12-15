@@ -67,6 +67,7 @@ const STANDALONE_PAGES = new Set([
   'todo',
   'research',
   'image-generation',
+  'image-studio',
 ]);
 
 // Full-viewport legacy editors & generators.
@@ -167,6 +168,13 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
   const primaryLinks: NavEntry[] = [
     { label: '创作空间', href: '/dashboard', icon: <YunzhiIcon src={YUNZHI_ICONS.navWorkspace} size={22} /> },
     { label: 'AI 创作', href: '/create', icon: <YunzhiIcon src={YUNZHI_ICONS.navCreate} size={22} />, badge: { text: 'NEW', tone: 'new' } },
+    {
+      label: 'AI 生图台',
+      href: '/image-studio',
+      icon: <YunzhiIcon src={YUNZHI_ICONS.modImageGallery} size={22} />,
+      badge: { text: 'HOT', tone: 'hot' },
+      match: (pathname, pg) => pathname === '/image-studio' || pg === 'image-studio' || pg === 'image-generation',
+    },
     { label: '视频制作', href: '/video-studio', icon: <YunzhiIcon src={YUNZHI_ICONS.navVideo} size={22} /> },
     { label: '数字人形象', href: '/avatars', icon: <YunzhiIcon src={YUNZHI_ICONS.navAvatars} size={22} /> },
     { label: '音色工坊', href: '/voices', icon: <YunzhiIcon src={YUNZHI_ICONS.navVoices} size={22} /> },
@@ -489,6 +497,10 @@ export const Shell = memo(function Shell({ data, children }: { data: ShellData; 
             <a className="ac-service-dock__item" href="/create/image2k">
               <YunzhiIcon src={YUNZHI_ICONS.mod2kRedraw} size={22} />
               <span>2K图</span>
+            </a>
+            <a className="ac-service-dock__item" href="/image-studio">
+              <YunzhiIcon src={YUNZHI_ICONS.modImageGallery} size={22} />
+              <span>生图台</span>
             </a>
             <a className="ac-service-dock__item" href="/video-studio">
               <YunzhiIcon src={YUNZHI_ICONS.navVideo} size={22} />

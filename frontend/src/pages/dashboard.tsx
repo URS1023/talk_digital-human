@@ -65,8 +65,9 @@ const HOT_TILES: Array<{
   { title: 'AI 创作 PPT', sub: '输入主题一键成稿', href: '/create', bg: 'var(--ac-pastel-indigo)', badge: { text: '上新', tone: 'new' }, iconSrc: YUNZHI_ICONS.wizSmart },
   { title: 'PPT 转视频', sub: '课件一键转播讲视频', href: '/video-studio', bg: 'var(--ac-pastel-azure)', badge: { text: '热门', tone: 'hot' }, iconSrc: YUNZHI_ICONS.modPptVideo },
   { title: '2K 视觉画册', sub: '海报感整页 · 框选重绘', href: '/create/image2k', bg: 'var(--ac-pastel-violet)', badge: { text: '热门', tone: 'hot' }, iconSrc: YUNZHI_ICONS.mod2kRedraw },
+  { title: 'AI 生图台', sub: '参考图生图 · 一键存素材', href: '/image-studio', bg: 'var(--ac-pastel-sky)', badge: { text: '上新', tone: 'new' }, iconSrc: YUNZHI_ICONS.modImageGallery },
   { title: '教材 PDF 拆章', sub: '保留原书插图分课', href: '/eduslide', bg: 'var(--ac-pastel-cream)', badge: { text: '热门', tone: 'hot' }, iconSrc: YUNZHI_ICONS.modChapterSplit },
-  { title: '导入文档 / PPTX', sub: 'Word · PDF · 原页备注', href: '/create/pptx', bg: 'var(--ac-pastel-sky)', iconSrc: YUNZHI_ICONS.actExportPptx },
+  { title: '导入文档 / PPTX', sub: 'Word · PDF · 原页备注', href: '/create/pptx', bg: 'var(--ac-pastel-azure)', iconSrc: YUNZHI_ICONS.actExportPptx },
   { title: '形象 / 声音定制', sub: '定制专属数字分身', href: '/my-customizations', bg: 'var(--ac-pastel-mint)', iconSrc: YUNZHI_ICONS.navAvatars },
   { title: '发布与双链', sub: '互动课件与视频双链', href: '/distribution', bg: 'var(--ac-pastel-blush)', badge: { text: '双链', tone: 'indigo' }, iconSrc: YUNZHI_ICONS.navShare },
 ];
