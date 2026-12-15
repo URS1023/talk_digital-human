@@ -153,3 +153,39 @@ def test_redraw_only_changes_the_selected_rectangle():
     with Image.open(io.BytesIO(base64.b64decode(result.split(",")[1]))) as preview:
         assert preview.getpixel((34, 30)) == (0, 0, 255)
         assert preview.getpixel((29, 30)) == (255, 255, 255)
+
+
+def test_image_sources_keep_library_placement_and_selected_order(owner, tmp_path, monkeypatch):
+    from PIL import Image
+    from landppt.banana_slides.models import BananaPage, BananaProject
+    from landppt.database.models import ProjectLibraryPreference
+    from landppt.workspace_hub.assets import WorkspacePlacement
+
+    client, uid = owner
+    monkeypatch.setenv("LANDPPT_BANANA_SLIDES_DIR", str(tmp_path))
+    source = str(uuid.uuid4())
+    root = tmp_path / str(uid) / source
+    root.mkdir(parents=True)
+    ids = [str(uuid.uuid4()) for _ in range(2)]
+    with SessionLocal() as db:
+        book = BananaProject(id=source, user_id=uid, title="试作")
+        db.add(book)
+        db.add(WorkspacePlacement(user_id=uid, kind="banana", asset_id=source,
+                                  folder="课程A", is_pinned=True, is_favorite=True))
+        for i, sid in enumerate(ids):
+            name = f"{i}.png"
+            Image.new("RGB", (120, 90), "red").save(root / name)
+            book.pages.append(BananaPage(id=sid, order_index=i, title=f"页{i}", current_image_path=name))
+        db.commit()
+    result = client.post("/api/courseware/from-image/" + source)
+    assert result.status_code == 200, result.text
+    pid = result.json()["project_id"]
+    with SessionLocal() as db:
+        assert db.get(WorkspacePlacement, (uid, "landppt", pid)).folder == "课程A"
+        pref = db.scalar(select(ProjectLibraryPreference).filter_by(project_id=pid))
+        assert pref.is_pinned and pref.is_favorite
+    base = "/api/courseware/projects/" + pid
+    assert client.post(base + "/slides", json={"version": 1, "source_id": source, "page_ids": ids[::-1]}).is_success
+    assert [s["title"] for s in client.get(base).json()["slides"]] == ["页0", "页1", "页1", "页0"]
+    assert client.post("/api/courseware/from-image/" + source).json()["project_id"] == pid
+    assert len(client.get(base).json()["slides"]) == 4

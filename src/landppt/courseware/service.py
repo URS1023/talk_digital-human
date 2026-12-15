@@ -123,6 +123,10 @@ def create_deck(user_id: int, title: str, pages: list[dict], *, source_kind: str
         try:
             db.add(project)
             db.flush()
+            if source_kind == "banana":
+                from ..workspace_hub.assets import inherit_image_placement
+
+                inherit_image_placement(db, user_id, source_id, pid)
             db.add_all([board, *records])
             for i, row in enumerate(records):
                 add_script(db, pid, i, row.title, str(pages[i].get("script") or ""))
