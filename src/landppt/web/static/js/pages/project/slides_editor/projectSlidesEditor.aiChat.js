@@ -282,7 +282,7 @@ function showEditorConversation(scope = editorScope, index = currentSlideIndex, 
     const target = document.getElementById('aiChatMessages');
     if (!target || index < 0 || !slidesData[index]) return;
     const key = scope === 'slide' ? aiChatSlideKey(index) : scope;
-    if (visibleChat?.key === key) {
+    if (visibleChat?.key === key && !visibleChat.detached) {
         visibleChat.index = index;
         if (scope === 'slide') aiChatHistory[index] = visibleChat.history;
         notifyChatControls();
@@ -394,6 +394,7 @@ async function sendAIMessage(options = {}) {
     bucket.running++;
     const images = getAllUploadedImages(composer.images);
     const turn = {bucket, index: bucket.index, message, indices, action: options.action, issues: options.issues,
+        pageOrder: bucket.scope === 'slide' ? [] : slidesData.map((_, i) => aiChatSlideKey(i)),
         reviewId: options.reviewId,
         images, references: [...composer.references], history: options.chatHistoryOverride,
         files: [...images, ...composer.references].map(item => item.name)};
@@ -420,6 +421,8 @@ async function drainEditorQueue() {
         const {bucket, reply} = turn;
         notifyChatControls();
         try {
+            if (bucket.detached) throw new Error('页面已删除，本轮未执行');
+            if (bucket.scope === 'slide') turn.index = bucket.index;
             if (bucket.loadFailed) {
                 await loadChat(bucket);
                 bucket.loadFailed = false;
@@ -1355,16 +1358,69 @@ function deckAction(text) {
     return 'edit';
 }
 
+function applyConversationStructure(command, result) {
+    const order = slidesData.map((_, i) => i);
+    if (command.operation === 'insert') order.splice(command.source, 0, null);
+    else if (command.operation === 'delete') order.splice(command.source, 1);
+    else order.splice(command.target, 0, order.splice(command.source, 1)[0]);
+
+    // Legacy pages acquire stable IDs on their first structural edit. Move their
+    // composers and context with the original pages, including any queued turns.
+    const keys = slidesData.map((_, i) => aiChatSlideKey(i));
+    const chats = keys.map(key => editorChats.get(key));
+    const contexts = keys.map(key => aiChatContextBySlide.get(key));
+    for (const [key, item] of editorChats) {
+        if (item.scope !== 'slide') continue;
+        item.detached = true;
+        editorChats.delete(key);
+    }
+    keys.forEach(key => aiChatContextBySlide.delete(key));
+    aiChatHistory = {}; aiChatSessionIds = {};
+    window.slidesData = slidesData = result.pages;
+    window.projectOutline = projectOutline = result.outline;
+    for (const key of Object.keys(initialSlideStates)) delete initialSlideStates[key];
+    slidesData.forEach((page, index) => {
+        setInitialSlideState(index, page.html_content);
+        const previous = order[index];
+        if (previous === null || previous === undefined) return;
+        const key = aiChatSlideKey(index);
+        if (keys[previous].startsWith('id:') && keys[previous] !== key) return;
+        const item = chats[previous];
+        if (item) {
+            Object.assign(item, {index, key, detached: false});
+            editorChats.set(key, item);
+            aiChatHistory[index] = item.history;
+            if (item.active) aiChatSessionIds[index] = item.active;
+        }
+        if (contexts[previous]) aiChatContextBySlide.set(key, contexts[previous]);
+    });
+    selectedSlideIndices.clear();
+    editorSelectedPages = [];
+    window.dispatchEvent(new Event('landppt:editor-page-order-changed'));
+    currentSlideIndex = -1;
+    refreshSidebar();
+    selectSlide(result.current);
+}
+
 async function executeDeckTurn(turn) {
     const {bucket, message, reply} = turn;
     const session_id = bucket.active;
     if (pendingAgentProposals.size) throw new Error('请先保留或撤销单页草稿，再处理多页');
     const context = await chatAPI('/deck?session_id=' + encodeURIComponent(session_id));
+    const savedPages = new Map(context.pages.map(page => [page.index, page]));
+    const samePage = index => {
+        const saved = savedPages.get(index), local = slidesData[index];
+        return saved && local && turn.pageOrder[index] === aiChatSlideKey(index) &&
+            (!saved.id || !local.slide_id || saved.id === String(local.slide_id));
+    };
     const command = bucket.scope === 'all' && deckCommand(message, context.pages.length);
     if (command) {
         const {operation, source, target} = command;
         if (source < 0 || source >= context.pages.length + Number(operation === 'insert') ||
             (target !== undefined && (target < 0 || target >= context.pages.length))) throw new Error('指定页码超出范围');
+        if (context.pages.length !== slidesData.length || context.pages.some(page => !samePage(page.index))) {
+            throw new Error('课件页序已变化，请刷新后重试');
+        }
         const question = operation === 'delete' ? '删除第 ' + (source + 1) + ' 页及该页讲稿、音频？' :
             operation === 'move' ? '将第 ' + (source + 1) + ' 页移到第 ' + (target + 1) + ' 页？' :
             '新增第 ' + (source + 1) + ' 页「' + command.title + '」？';
@@ -1372,16 +1428,7 @@ async function executeDeckTurn(turn) {
             reply.textContent = '已取消，课件未更改'; return;
         }
         const result = await chatAPI('/structure', {session_id, revision: context.revision, instruction: message, ...command});
-        slidesData = result.pages;
-        projectOutline = result.outline;
-        selectedSlideIndices.clear();
-        aiChatHistory = {}; aiChatSessionIds = {};
-        for (const [key, item] of editorChats) {
-            if (item.scope === 'slide' && !item.running) editorChats.delete(key);
-        }
-        currentSlideIndex = -1;
-        refreshSidebar();
-        selectSlide(result.current);
+        applyConversationStructure(command, result);
         reply.textContent = result.message;
         return;
     }
@@ -1391,6 +1438,7 @@ async function executeDeckTurn(turn) {
     const action = turn.action || deckAction(message);
     const indices = bucket.scope === 'all' && action !== 'repair' ? context.pages.map(p => p.index) : turn.indices;
     if (!indices.length) throw new Error('请先选择页面');
+    if (indices.some(index => !samePage(index))) throw new Error('课件页序已变化，请刷新后重试');
     const writes = ['edit', 'repair'].includes(action);
     const notice = writes ? '将先创建版本快照，再逐页校验并保存，可整批回滚。' : '只检查并返回建议，原页保持不变。';
     if (!await Notify.confirm('将调用 AI 处理 ' + indices.length + ' 页，按实际调用计费。' + notice)) {

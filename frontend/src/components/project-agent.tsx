@@ -274,8 +274,13 @@ export function EditorAgentControls({ scope, onScope, current, count, selection,
   const selectedKey = (selection || []).join(',');
   useEffect(() => {
     const receive = (e: Event) => setSnapshot((e as CustomEvent<ChatSnapshot>).detail);
+    const clearPicked = () => setPicked([]);
     window.addEventListener('landppt:editor-conversation', receive);
-    return () => window.removeEventListener('landppt:editor-conversation', receive);
+    window.addEventListener('landppt:editor-page-order-changed', clearPicked);
+    return () => {
+      window.removeEventListener('landppt:editor-conversation', receive);
+      window.removeEventListener('landppt:editor-page-order-changed', clearPicked);
+    };
   }, []);
   useEffect(() => {
     setPicked((selection || []).filter(i => i >= 0 && i < count));

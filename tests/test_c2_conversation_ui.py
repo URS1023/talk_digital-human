@@ -219,6 +219,9 @@ def test_structure_requires_confirmation_then_refreshes_thumbnails(ui_page):
     expect(page.locator(".slide-thumbnail")).to_have_count(3)
     expect(page.locator(".editor-ant-title")).to_contain_text("第 3 / 3 页")
     assert len(operations) == 1 and operations[0]["source"] == 2 and operations[0]["title"] == "课程总结"
+    assert page.evaluate("slidesData === window.slidesData && projectOutline === window.projectOutline")
+    assert page.evaluate("slidesData.every((p, i) => getInitialSlideState(i) === p.html_content)")
+    assert page.evaluate("window.slidesData[2].title === '课程总结' && window.projectOutline.slides.length === 3")
     assert not state["errors"], state["errors"]
 
 
@@ -788,3 +791,86 @@ def test_restored_pending_page_waits_for_original_files_and_sends_reselected_con
     expect(page.get_by_text("页面体检 · 已完成 1/1")).to_be_visible()
     assert len(sent) == 1 and sent[0]["references"] == [dict(name="教案.txt", text="新的课堂内容")]
     assert not state["errors"]
+
+
+def test_reorder_keeps_unsent_slide_draft_and_resets_baselines_by_page_identity(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    page.evaluate("""() => {
+        Notify.confirm = async () => true;
+        slidesData.forEach((p, i) => {p.slide_id = 's' + i});
+    }""")
+    page.route("**/slide-edit-agent/*/deck**", lambda r: r.fulfill(json=dict(
+        pages=[dict(index=i, id=f"s{i}") for i in range(2)], revision="r" * 64)))
+    pages = [dict(page_number=index + 1, title=title, slide_id=f"s{1-index}",
+                  html_content=HTML.replace("原始演示内容", title))
+             for index, title in enumerate(["实施计划", "封面"])]
+    page.route("**/slide-edit-agent/*/structure", lambda r: r.fulfill(json=dict(
+        message="已将第 2 页移到第 1 页", current=0, pages=pages, outline=dict(slides=pages))))
+    page.locator(".slide-thumbnail").nth(1).click()
+    field = page.get_by_role("textbox", name="AI 编辑指令")
+    field.fill("第二张的未发草稿")
+    page.get_by_text("全部页面", exact=True).click()
+    field.fill("将第 2 页移到第 1 页")
+    field.press("Enter")
+    expect(page.get_by_text("已将第 2 页移到第 1 页", exact=True)).to_be_visible()
+    page.get_by_text("当前页", exact=True).click()
+    expect(field).to_have_value("第二张的未发草稿")
+    assert page.evaluate("window.slidesData[0].slide_id") == "s1"
+    assert "实施计划" in page.evaluate("getInitialSlideState(0)")
+    assert "封面" in page.evaluate("getInitialSlideState(1)")
+    page.locator(".slide-thumbnail").nth(1).click()
+    expect(field).to_have_value("")
+    assert not state["errors"]
+
+
+def test_external_reorder_blocks_stale_page_numbers_before_destructive_confirmation(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    page.evaluate("""() => {
+        window.confirmations = 0;
+        Notify.confirm = async () => { window.confirmations++; return true };
+        slidesData.forEach((p, i) => {p.slide_id = 's' + i});
+    }""")
+    page.route("**/slide-edit-agent/*/deck**", lambda r: r.fulfill(json=dict(
+        pages=[dict(index=i, id=f"s{1-i}") for i in range(2)], revision="r" * 64)))
+    attempted = []
+    page.route("**/slide-edit-agent/*/structure", lambda r: (
+        attempted.append(r.request.method), r.fulfill(status=409, json={"detail": "已发送过期操作"})))
+    page.get_by_text("全部页面", exact=True).click()
+    field = page.get_by_role("textbox", name="AI 编辑指令")
+    field.fill("删除第 1 页")
+    field.press("Enter")
+    expect(page.get_by_text("课件页序已变化，请刷新后重试", exact=True)).to_be_visible()
+    assert page.evaluate("window.confirmations") == 0
+    assert not attempted and not state["errors"]
+
+
+def test_selected_scope_never_edits_a_replacement_page_at_the_previous_index(ui_page):
+    page, load = ui_page
+    state = setup(page, load)
+    history_routes(page)
+    page.evaluate("""() => {
+        window.confirmations = 0;
+        Notify.confirm = async () => { window.confirmations++; return true };
+        slidesData.forEach((p, i) => {p.slide_id = 's' + i});
+    }""")
+    page.route("**/slide-edit-agent/*/deck**", lambda r: r.fulfill(json=dict(
+        pages=[dict(index=0, id="replacement"), dict(index=1, id="s1")], revision="r" * 64)))
+    attempts = []
+    page.route("**/slide-edit-agent/*/batches", lambda r: (
+        attempts.append(r.request.method), r.fulfill(status=409, json={"detail": "过期请求"})))
+    page.get_by_text("已选多页", exact=True).click()
+    page.get_by_role("combobox", name="选择要编辑的页面").click()
+    # The active thumbnail is already selected. Add the second page from the dropdown.
+    page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter(has_text="第 2 页 实施计划").click()
+    page.keyboard.press("Escape")
+    field = page.get_by_role("textbox", name="AI 编辑指令")
+    field.fill("重写所选页面标题")
+    assert page.evaluate("editorSelectedPages") == [0, 1]
+    field.press("Enter")
+    expect(page.get_by_text("课件页序已变化，请刷新后重试", exact=True)).to_be_visible()
+    assert page.evaluate("window.confirmations") == 0
+    assert not state["errors"] and not attempts
