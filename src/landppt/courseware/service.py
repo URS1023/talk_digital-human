@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
+import re
 import uuid
 from io import BytesIO
 
@@ -48,6 +49,25 @@ def image_html(raw: bytes, title: str) -> str:
         + f'" style="display:block;width:100%;height:100%;object-fit:contain" src="data:{mime};base64,{encoded}">'
         '</div></body></html>'
     )
+
+
+def embedded_frame(markup: str) -> bytes | None:
+    """Fast path for an unmodified imported page. All coordinates use the 16:9 canvas."""
+    if ('data-courseware-page="1"' not in markup or markup.count("<img") != 1
+            or "data-courseware-layer" in markup or re.search(r"</?svg\b|<canvas\b", markup)):
+        return None
+    match = re.search(r'src="data:image/(?:png|jpeg);base64,([A-Za-z0-9+/=]+)"', markup)
+    if not match or re.sub(r"<[^>]*>", "", markup.split("<body>")[-1]).strip():
+        return None
+    with Image.open(BytesIO(base64.b64decode(match[1]))) as image:
+        if image.width * image.height > 25_000_000:
+            raise ValueError("图片像素过多")
+        canvas = Image.new("RGB", (1920, 1080), "white")
+        fitted = ImageOps.contain(image.convert("RGBA"), canvas.size, Image.Resampling.LANCZOS)
+        canvas.paste(fitted, ((1920 - fitted.width) // 2, (1080 - fitted.height) // 2), fitted)
+        buf = BytesIO()
+        canvas.save(buf, "PNG")
+        return buf.getvalue()
 
 
 def add_script(db, project_id: str, index: int, title: str, script: str) -> None:
