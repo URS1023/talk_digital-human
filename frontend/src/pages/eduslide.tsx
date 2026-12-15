@@ -1,73 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
-import { Alert, App, Button, Checkbox, Collapse, Empty, Image, Input, InputNumber, Pagination, Popconfirm, Select, Space, Spin, Tabs, Tag, Upload } from 'antd';
-import { BookOutlined, DeleteOutlined, FilePdfOutlined, PlusOutlined, ReloadOutlined, SoundOutlined } from '@ant-design/icons';
-import { errorText, request, type ApiData } from '../api';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Alert, App, Button, Checkbox, Collapse, Drawer, Empty, Input, InputNumber, Popconfirm, Select, Space, Spin, Tag } from 'antd';
+import { BookOutlined, DeleteOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { request } from '../api';
 import type { Job } from './textbook-jobs';
 import './eduslide.css';
 
+const Start = lazy(() => import('./textbook-start'));
+const Reader = lazy(() => import('./textbook-reader'));
+const Review = lazy(() => import('./textbook-review'));
 const base = '/api/eduslide';
 const booksApi = base + '/projects';
 const active = (status?: string) => status === 'queued' || status === 'running';
 const errorMessage = (err: unknown) => (err as Error).message || '操作失败，请稍后重试';
-type Summary = { id: string; name: string; page_count: number };
-type Chapter = { title: string; start: number; end: number };
+export type Summary = { id: string; name: string; page_count: number };
+export type Chapter = { title: string; start: number; end: number };
 export type Unit = Chapter & { slide_count: number; minutes: number; instructions: string };
-type Book = Summary & { units: Unit[]; jobs: string[]; chapters: Chapter[]; parse?: { status: string; message: string }; warnings?: string[] };
-type Figure = { id: string; url: string; caption: string; page: number };
-type Option = { id: string; name: string };
-const optionItems = (options: Option[]) => options.map(o => ({ label: o.name, value: o.id }));
+export type Book = Summary & { units: Unit[]; jobs: string[]; chapters: Chapter[]; parse?: { status: string; message: string }; warnings?: string[] };
 const asUnit = (chapter: Chapter): Unit => ({ ...chapter, slide_count: 0, minutes: 35, instructions: '' });
-function remember(book: string, job = '') {
-  const url = new URL(location.href); url.searchParams.delete('retry');
-  if (book) url.searchParams.set('project', book); else url.searchParams.delete('project');
-  if (job) url.searchParams.set('job', job); else url.searchParams.delete('job');
-  history.replaceState(history.state, '', url);
-}
-
-function Reader({ book, add, disabled }: { book: Book; add: (chapter: Chapter) => void; disabled: boolean }) {
-  const [page, setPage] = useState(1);
-  const [text, setText] = useState('');
-  const [figures, setFigures] = useState<Figure[]>([]);
-  const [count, setCount] = useState(0);
-  const [sheet, setSheet] = useState(1);
-  const [search, setSearch] = useState('');
-  const [error, setError] = useState('');
-  const api = booksApi + '/' + book.id;
-  useEffect(() => {
-    const controller = new AbortController();
-    setText('');
-    void request(api + '/page/' + page, 'GET', undefined, controller.signal).then(data => {
-      if (!controller.signal.aborted) setText(data.text || '本页没有可读文字，可尝试深度解析。');
-    }).catch(e => { if (!controller.signal.aborted) setText(errorMessage(e)); });
-    return () => controller.abort();
-  }, [api, page, book.parse?.status]);
-  useEffect(() => {
-    const controller = new AbortController();
-    setError('');
-    void request(api + '/figures?page_size=6&page=' + sheet + '&q=' + encodeURIComponent(search), 'GET', undefined, controller.signal)
-      .then(data => { if (!controller.signal.aborted) { setFigures(data.items); setCount(data.total); } })
-      .catch(e => { if (!controller.signal.aborted) setError(errorMessage(e)); });
-    return () => controller.abort();
-  }, [api, sheet, search, book.parse?.status]);
-  return <Tabs size="small" items={[
-    { key: 'text', label: '原文与章节', children: <>
-      {!!book.chapters.length && <div className="book-chapters">{book.chapters.map((chapter, i) =>
-        <div key={i}><Button type="text" title={chapter.title} onClick={() => setPage(chapter.start)}>{chapter.title}</Button>
-          <Button size="small" type="link" disabled={disabled} onClick={() => add(chapter)}>加入课次</Button></div>)}</div>}
-      <Pagination simple showSizeChanger={false} size="small" current={page} pageSize={1} total={book.page_count} onChange={setPage} />
-      <div className="book-excerpt" tabIndex={0}>{text || '正在读取原文…'}</div>
-    </> },
-    { key: 'figures', label: '原书插图 (' + count + ')', children: <>
-      <Input.Search allowClear placeholder="按图注或页码查找" aria-label="搜索原书插图" maxLength={160} onSearch={value => { setSearch(value); setSheet(1); }} />
-      {error && <Alert type="warning" title={error} />}
-      {figures.length ? <Image.PreviewGroup><div className="book-pictures">{figures.map(f =>
-        <figure key={f.id}><Image src={f.url} alt={f.caption || '教材第 ' + f.page + ' 页插图'} loading="lazy" />
-          <figcaption>第 {f.page} 页 {f.caption}</figcaption></figure>)}</div></Image.PreviewGroup>
-        : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={search ? '没有匹配插图' : '完成深度解析后可查阅原书插图'} />}
-      <Pagination simple showSizeChanger={false} size="small" hideOnSinglePage current={sheet} total={count} pageSize={6} onChange={setSheet} />
-    </> },
-  ]} />;
-}
 
 async function getJobForRetry(api: string, id: string, signal: AbortSignal) {
   const value = await request(api + '/jobs/' + encodeURIComponent(id), 'GET', undefined, signal) as Job;
@@ -76,10 +25,17 @@ async function getJobForRetry(api: string, id: string, signal: AbortSignal) {
   return value;
 }
 
-export default function EduSlidePage({ embedded = false }: { data?: ApiData; embedded?: boolean }) {
+export default function EduSlidePage() {
+  const bookId = new URLSearchParams(location.search).get('project');
+  if (!bookId) return <Suspense fallback={<Spin />}><Start /></Suspense>;
+  return <TextbookPlan bookId={bookId} />;
+}
+
+function TextbookPlan({ bookId }: { bookId: string }) {
   const { message, modal } = App.useApp();
-  const [books, setBooks] = useState<Summary[]>([]);
-  const [bookId, setBookId] = useState(() => new URLSearchParams(location.search).get('project') || '');
+  const [reading, setReading] = useState(false);
+  const [review, setReview] = useState(false);
+  const submitted = useRef(false);
   const [book, setBook] = useState<Book | null>(null);
   const retryId = new URLSearchParams(location.search).get('retry');
   const [jobId, setJobId] = useState('');
@@ -92,20 +48,8 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
   const [units, setUnits] = useState<Unit[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
   const [dirty, setDirty] = useState(false);
-  const [parser, setParser] = useState('fast');
   const [mode, setMode] = useState('chapters');
   const [size, setSize] = useState(1);
-  const [template, setTemplate] = useState('academic');
-  const [style, setStyle] = useState('explain');
-  const [video, setVideo] = useState(false);
-  const [draft, setDraft] = useState(false);
-  const [subtitles, setSubtitles] = useState(true);
-  const [useFigures, setUseFigures] = useState(true);
-  const [voice, setVoice] = useState('茉莉');
-  const [voices, setVoices] = useState<Option[]>([]);
-  const [templates, setTemplates] = useState<Option[]>([]);
-  const [audio, setAudio] = useState('');
-  const [capabilities, setCapabilities] = useState<ApiData>({});
   const initiallyLoaded = useRef('');
   const api = booksApi + '/' + encodeURIComponent(bookId);
   const parsing = active(book?.parse?.status);
@@ -117,30 +61,36 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
     setError(''); setWorking(true);
     void task().catch(e => setError(errorMessage(e))).finally(() => setWorking(false));
   }
-  function guard(next: () => void) {
-    if (dirty) modal.confirm({ title: '当前课次尚未保存', content: '继续将放弃本次改动。', okText: '放弃改动', cancelText: '继续编辑', onOk: next });
-    else next();
+  function loadUnits(items: Unit[], initial = false) {
+    const params = new URLSearchParams(location.search);
+    const indices = items.map((_, i) => i);
+    const scope = new Set(params.get('lessons')?.split(','));
+    const restored = initial && params.has('lessons') ? indices.filter(i => scope.has(String(i + 1))) : indices;
+    setUnits(items); setSelected(restored); setDirty(false);
+    setReview(initial && params.get('step') === 'review' && params.has('lessons') && !!restored.length);
   }
-  function openBook(id: string) {
-    initiallyLoaded.current = ''; setDirty(false); setError(''); setBookId(id); setBook(null); setUnits([]); setSelected([]);
-    setJob(null); setJobId(''); setRetry(undefined); remember(id); refresh();
+  function showReview(next: boolean) {
+    const url = new URL(location.href);
+    if (next) {
+      url.searchParams.set('step', 'review');
+      url.searchParams.set('lessons', selected.map(i => i + 1).join(','));
+      history.pushState({ textbookReview: true }, '', url);
+    } else {
+      url.searchParams.delete('step'); url.searchParams.delete('lessons');
+      history.replaceState(null, '', url);
+    }
+    setReview(next);
+    window.scrollTo(0, 0);
   }
-  function loadUnits(items: Unit[]) {
-    setUnits(items); setSelected(items.map((_, i) => i)); setDirty(false);
-  }
-
   useEffect(() => {
-    const controller = new AbortController();
-    const get = (url: string) => request(url, 'GET', undefined, controller.signal);
-    void get(booksApi).then(items => { if (!controller.signal.aborted) setBooks(items as Summary[]); })
-      .catch(e => { if (!controller.signal.aborted) setError(errorMessage(e)); });
-    void get(base + '/creation-options').then(r => { if (!controller.signal.aborted) { setTemplates(r.templates); setVoices(r.voices.mimo); } })
-      .catch(e => { if (!controller.signal.aborted) setError(errorMessage(e)); });
-    void get(base + '/status').then(r => { if (!controller.signal.aborted) setCapabilities(r); }).catch(() => {});
-    return () => controller.abort();
-  }, [revision]);
+    const restoreStep = () => {
+      const params = new URLSearchParams(location.search);
+      setReview(params.get('step') === 'review' && params.has('lessons') && !!selected.length);
+    };
+    window.addEventListener('popstate', restoreStep);
+    return () => window.removeEventListener('popstate', restoreStep);
+  }, [selected]);
   useEffect(() => {
-    if (!bookId) return;
     const controller = new AbortController();
     let timer: number | undefined;
     async function load() {
@@ -148,20 +98,15 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
         const item = await request(api, 'GET', undefined, controller.signal) as Book;
         if (controller.signal.aborted) return;
         setBook(item);
+        setJobId(item.jobs.at(-1) || '');
         if (initiallyLoaded.current !== item.id) {
-          initiallyLoaded.current = item.id; loadUnits(item.units || []);
-          setJobId(item.jobs.at(-1) || '');
-          if (retryId && new URLSearchParams(location.search).has('retry')) {
-            if (!item.jobs.includes(retryId)) throw new Error('找不到原任务，请重新选择。');
+          if (retryId) {
+            if (!item.jobs.includes(retryId)) throw new Error('找不到原任务，请从生成记录重新选择。');
             const past = await getJobForRetry(api, retryId, controller.signal);
             if (controller.signal.aborted) return;
-            setRetry(past);
-            const opts = past.options || {};
-            setTemplate(opts.template || 'academic'); setDraft(!!opts.draft);
-            setUseFigures(opts.use_figures !== false); setStyle(opts.teaching_style || 'explain');
-            setVideo(!!opts.video); setSubtitles(opts.subtitles !== false); setVoice(opts.voice || '茉莉');
-            loadUnits(past.units!.slice(past.done));
-          }
+            setRetry(past); loadUnits(past.units!.slice(past.done), true);
+          } else loadUnits(item.units || [], true);
+          initiallyLoaded.current = item.id;
           setMode(item.chapters.length ? 'chapters' : 'pages');
         }
         if (active(item.parse?.status)) timer = window.setTimeout(load, 2500);
@@ -185,25 +130,13 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
     void check();
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [api, bookId, jobId, jobRevision]);
-  useEffect(() => () => { if (audio) URL.revokeObjectURL(audio); }, [audio]);
   useEffect(() => {
     if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    const warn = (e: BeforeUnloadEvent) => { if (submitted.current) return; e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  function upload(file: File) {
-    guard(() => run(async () => {
-      if (file.size > 150 * 1024 * 1024 || !file.name.toLowerCase().endsWith('.pdf')) throw new Error('请选择不超过 150 MB 的 PDF 教材。');
-      const form = new FormData(); form.append('file', file); form.append('parser', parser);
-      const response = await fetch(booksApi, { method: 'POST', body: form, credentials: 'same-origin' });
-      const value = await response.json();
-      if (!response.ok) throw new Error(errorText(value.detail));
-      openBook(value.id);
-    }));
-    return false;
-  }
   function add(chapter: Chapter) {
     setSelected([...selected, units.length]); setUnits([...units, asUnit(chapter)]); setDirty(true);
   }
@@ -218,69 +151,56 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
   async function save() {
     await request(api + '/units', 'PUT', units); setDirty(false);
   }
-  async function generate() {
-    if (!retry) await save();
-    const value = await request(api + '/generate', 'POST', { units: units.filter((_, i) => selected.includes(i)), template,
-      teaching_style: style, subtitles, draft, video: video && capabilities.tts?.configured !== false, tts: { voice }, use_figures: useFigures });
-    setBook(prev => prev ? { ...prev, jobs: [...prev.jobs, value.id] } : null);
-    setDirty(false);
-    window.location.assign('/eduslide/jobs?project=' + encodeURIComponent(bookId) + '&job=' + encodeURIComponent(value.id));
+  async function prepare() {
+    if (!retry && dirty) await save();
+    showReview(true);
   }
-  async function preview() {
-    const response = await fetch(base + '/voice-preview', { method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voice }) });
-    if (!response.ok) throw new Error(errorText((await response.json()).detail));
-    setAudio(URL.createObjectURL(await response.blob()));
+  async function generate(options: object) {
+    const value = await request(api + '/generate', 'POST', options);
+    submitted.current = true; setDirty(false);
+    location.assign('/eduslide/jobs?project=' + encodeURIComponent(bookId) + '&job=' + encodeURIComponent(value.id));
   }
-  return <div data-unsaved={dirty} className={'book-workspace' + (embedded ? ' book-embedded' : '')}>
+  const records = '/eduslide/jobs?project=' + encodeURIComponent(bookId);
+  const blocked = disabled || generating || !selected.length || (!!retryId && !retry);
+  return <div data-unsaved={dirty} className="book-workspace book-plan">
     <div className="book-line">
-      <div>{embedded ? <h2>教材拆章</h2> : <h1>教材拆章</h1>}<span className="subtle">按章节或页码编排课程，每节课单独保存到作品库。</span></div>
-      <Space wrap>{book && book.jobs.length > 0 && <Button href={'/eduslide/jobs?project=' + encodeURIComponent(book.id)}>生成记录 · {book.jobs.length}</Button>}
-        <Button href="/library/textbooks"  icon={<BookOutlined />}>我的教材</Button>
-        <Button disabled={working} icon={<ReloadOutlined />} onClick={() => { setError(''); refresh(); refreshJob(); }}>刷新</Button></Space>
+      <div><h1>{review ? '核对生成范围' : retryId ? '核对剩余课次' : '编排课次'}</h1><span className="subtle">{book?.name}</span></div>
+      <Space wrap>
+        {book && book.jobs.length > 0 && <Button href={records}>生成记录 · {book.jobs.length}</Button>}
+        {!review && <Button href="/eduslide" icon={<BookOutlined />}>选择教材</Button>}
+        <Button disabled={working} icon={<ReloadOutlined />} onClick={() => { setError(''); refresh(); refreshJob(); }}>刷新</Button>
+      </Space>
     </div>
     {error && <Alert type="error" showIcon title={error} closable onClose={() => setError('')} />}
-    <div className="book-grid">
-      <aside className="book-panel">
-        <h3>选择教材</h3>
-        <Select aria-label="打开已有教材" placeholder="打开已有教材" showSearch optionFilterProp="label" value={bookId || undefined}
-          disabled={working} options={books.map(b => ({ label: b.name, value: b.id }))} onChange={id => guard(() => openBook(id))} />
-        <Select aria-label="教材解析方式" value={parser} disabled={working} onChange={setParser}
-          options={[{ value: 'fast', label: '快速提取 · 文字版 PDF' }, { value: 'mineru', label: '深度解析 · 扫描件、公式与原图' }]} />
-        <Upload.Dragger accept=".pdf,application/pdf" maxCount={1} disabled={working} showUploadList={false} beforeUpload={upload}>
-          <FilePdfOutlined style={{ fontSize: 27, color: 'var(--lp-info)' }} />
-          <p>拖入或选择 PDF 教材</p><span className="subtle">最大 150 MB</span>
-        </Upload.Dragger>
-        {parser === 'mineru' && capabilities.mineru?.reachable === false && <Alert type="warning" title="深度解析暂不可用，可先快速提取文字。" />}
-        {book && <>
-          <div className="book-line"><strong>{book.page_count} 页 · {book.chapters.length} 章</strong>
-            <Popconfirm title="删除这本教材和生成记录？" description="已转入作品库的课件会保留。" okText="删除" cancelText="取消"
-              onConfirm={() => run(async () => { await request(api, 'DELETE'); openBook(''); })}>
-              <Button danger type="text" disabled={disabled || generating} icon={<DeleteOutlined />} aria-label="删除教材" /></Popconfirm></div>
-          {book.parse && <Alert showIcon title={book.parse.message} type={parsing ? 'info' : book.parse.status === 'completed' ? 'success' : 'warning'} />}
-          {book.warnings?.map((w, i) => <span key={i} className="subtle">{w}</span>)}
-          <Button loading={parsing} disabled={disabled || generating} onClick={() => run(async () => { await request(api + '/parse', 'POST'); refresh(); })}>
-            {book.parse ? '重新深度解析' : '深度解析并提取插图'}</Button>
-          <Reader book={book} key={book.id} add={add} disabled={disabled || units.length >= 300} />
-        </>}
-      </aside>
-      <section className="book-content">
-        {!book ? <div className="book-panel book-empty"><Spin spinning={working || (!!bookId && !error)}>
-          <Empty description={bookId ? error ? '无法打开这本教材，请重新选择。' : '正在读取教材…' : '先上传或选择一本教材，再划分课次。'} /></Spin></div> : <>
-          {retry && <Alert type="info" title={'仅准备原任务未完成的 ' + (retry.total - retry.done) + ' 课'} description="核对后再生成。不会覆盖教材的课次安排或原任务，智能编写和配音可能产生费用。" />}
-          {generating && <Alert type="info" title={job?.message || '正在核对最近任务'} action={<Button href={'/eduslide/jobs?project=' + book.id}>查看进度</Button>} />}
-          <div className="book-panel">
-            <div className="book-line"><h3>{book.name}</h3>{dirty && <Tag color="warning">课次尚未保存</Tag>}</div>
-            <Space wrap><Select aria-label="课次划分方式" value={mode} onChange={setMode} disabled={disabled}
+    {!book ? error ? <Empty description="无法打开这本教材，请重新选择。" /> : <Spin /> : <>
+      {retry && <Alert type="info" title={'仅准备原任务未完成的 ' + (retry.total - retry.done) + ' 课'} description="本次修改只用于新任务，原课次安排和历史记录都会保留。" />}
+      {generating && <Alert type="info" title={job?.message || '正在核对最近任务'} action={<Button href={records}>查看进度</Button>} />}
+      {!retryId && !review && job && ['failed', 'interrupted', 'cancelled'].includes(job.status) && <Alert type="warning" showIcon
+        title={'上次生成未完成 · 已完成 ' + job.done + ' / ' + job.total + ' 课'}
+        description={job.recoverable_lesson ? '第 ' + job.recoverable_lesson + ' 课已保留讲稿，可直接恢复，无需重新编写。' : job.message}
+        action={<Button href={records + '&job=' + encodeURIComponent(job.id)}>{job.recoverable_lesson ? '查看恢复方案' : '查看未完成课次'}</Button>} />}
+      {review ? <Suspense fallback={<Spin />}><Review units={units.filter((_, i) => selected.includes(i))} initial={retry?.options}
+        disabled={blocked} working={working} run={run} submit={generate} back={() => showReview(false)} /></Suspense> : <>
+      <div className="book-panel">
+        <div className="book-line"><strong>{book.page_count} 页 · {book.chapters.length} 章</strong>
+          <Button icon={<BookOutlined />} onClick={() => setReading(true)}>查阅原文与插图</Button></div>
+        {book.parse && book.parse.status !== 'completed' && <Alert showIcon title={book.parse.message} type={parsing ? 'info' : 'warning'} />}
+        {book.warnings?.map((w, i) => <span key={i} className="subtle">{w}</span>)}
+        <Drawer title="教材原文与插图" size={Math.min(640, window.innerWidth)} open={reading} onClose={() => setReading(false)} destroyOnHidden>
+          {reading && <Suspense fallback={<Spin />}><Reader book={book} key={book.id} add={chapter => { add(chapter); message.success('已加入课次'); }}
+            disabled={disabled || units.length >= 300 || !!retryId} /></Suspense>}
+        </Drawer>
+            <div className="book-line"><h3>课次安排</h3>{dirty && <Tag color="warning">课次尚未保存</Tag>}</div>
+            {!retryId && <Space wrap><Select aria-label="课次划分方式" value={mode} onChange={setMode} disabled={disabled}
               options={[{ value: 'chapters', label: '每课章节数', disabled: !book.chapters.length }, { value: 'pages', label: '每课页数' }, { value: 'count', label: '平均分课数' }]} />
               <InputNumber aria-label="划分数量" min={1} max={2000} precision={0} value={size} onChange={v => setSize(v || 1)} />
               <Button type="primary" disabled={disabled || !!retry} onClick={split}>{units.length ? '重新划分' : '划分课次'}</Button>
               <Button icon={<PlusOutlined />} disabled={disabled || units.length >= 300} onClick={() => add({ title: '第 ' + (units.length + 1) + ' 课', start: 1, end: book.page_count })}>手动添加</Button>
-            </Space>
+            </Space>}
             {units.length > 0 && <>
               <div className="book-line"><Checkbox checked={selected.length === units.length} indeterminate={!!selected.length && selected.length < units.length}
                 onChange={e => setSelected(e.target.checked ? units.map((_, i) => i) : [])}>选中 {selected.length} / {units.length} 课</Checkbox>
-                <Button disabled={disabled || !!retry} onClick={() => run(async () => { await save(); message.success('课次已保存'); })}>保存课次</Button></div>
+                {!retryId && <Button disabled={disabled} onClick={() => run(async () => { await save(); message.success('课次已保存'); })}>保存课次</Button>}</div>
               <div className="book-units"><Collapse size="small" defaultActiveKey={['0']} items={units.map((u, i) => ({
                 key: String(i), label: u.title + ' · 第 ' + u.start + '–' + u.end + ' 页',
                 extra: <Checkbox aria-label={'选择第 ' + (i + 1) + ' 课'} checked={selected.includes(i)} onClick={e => e.stopPropagation()}
@@ -291,32 +211,25 @@ export default function EduSlidePage({ embedded = false }: { data?: ApiData; emb
                     <label key={field}>{label} <InputNumber disabled={disabled} aria-label={label} min={field === 'start' || field === 'end' ? 1 : 0} max={max} precision={0} value={u[field]} onChange={n => edit(i, { [field]: n ?? 0 })} /></label>)}</Space>
                   <span className="subtle">课件页数填 0 自动安排，或指定 2–80 页。分钟填 0 表示不限时长。</span>
                   <Input.TextArea disabled={disabled} value={u.instructions} maxLength={4000} autoSize={{ minRows: 2, maxRows: 6 }} placeholder="本课重点、教学要求或案例" aria-label="本课教学要求" onChange={e => edit(i, { instructions: e.target.value })} />
-                  <Button type="link" danger disabled={disabled} onClick={() => {
+                  <Button type="link" danger disabled={disabled || units.length === 1 || !!retryId} onClick={() => {
                     setUnits(units.filter((_, n) => n !== i)); setSelected(selected.filter(n => n !== i).map(n => n > i ? n - 1 : n)); setDirty(true);
                   }}>移除本课</Button>
                 </div>,
               }))} /></div>
             </>}
           </div>
-          {units.length > 0 && <div className="book-panel"><h3>生成设置</h3>
-            <Space wrap><Select aria-label="课件模板" value={template} options={optionItems(templates)} onChange={setTemplate} />
-              <Select aria-label="教学方式" value={style} onChange={setStyle} options={[{ value: 'explain', label: '知识讲解' }, { value: 'case', label: '案例教学' }, { value: 'socratic', label: '启发式提问' }]} />
-              <Checkbox checked={useFigures} onChange={e => setUseFigures(e.target.checked)}>使用原书插图</Checkbox>
-              <Checkbox checked={draft} onChange={e => setDraft(e.target.checked)}>本地草稿</Checkbox>
-              {capabilities.tts?.configured !== false &&
-                <Checkbox checked={video} onChange={e => setVideo(e.target.checked)}>同时生成配音视频</Checkbox>}
-            </Space>
-            {capabilities.llm?.configured === false && !draft && <Alert type="info" title="智能编写暂未启用，可勾选本地草稿直接生成课件。" />}
-            {capabilities.tts?.configured === false && <Alert type="info" showIcon title="教材批量配音未启用"
-              description="课件和逐页讲稿可正常生成。完成后点击课次旁的「转视频」，即可在演播室选择配音和讲师。" />}
-            {video && capabilities.tts?.configured !== false && <Space wrap><Select aria-label="配音音色" value={voice} options={optionItems(voices)} onChange={v => { setVoice(v); setAudio(''); }} />
-              <Button disabled={working} icon={<SoundOutlined />} onClick={() => run(preview)}>试听</Button>
-              <Checkbox checked={subtitles} onChange={e => setSubtitles(e.target.checked)}>生成字幕</Checkbox>
-              {audio && <audio controls autoPlay src={audio} />}</Space>}
-            <Button type="primary" size="large" loading={working} disabled={disabled || generating || !selected.length || (!!retryId && !retry && new URLSearchParams(location.search).has('retry')) || (!draft && capabilities.llm?.configured === false)} onClick={() => run(generate)}>生成选中的 {selected.length} 节课</Button>
-          </div>}
-        </>}
-      </section>
-    </div>
+      {!!units.length && <Button size="large" type="primary" disabled={blocked} loading={working} onClick={() => run(prepare)}>
+        核对生成设置 · {selected.length} 课</Button>}
+      {!retryId && <Collapse ghost items={[{ key: 'manage', label: '解析与教材管理', children: <Space wrap>
+        {book.parse && <span>{book.parse.message}</span>}
+        <Button loading={parsing} disabled={disabled || generating} onClick={() => run(async () => { await request(api + '/parse', 'POST'); refresh(); })}>
+          {book.parse ? '重新深度解析' : '深度解析并提取插图'}</Button>
+        <Popconfirm title="删除这本教材和生成记录？" description="已转入作品库的课件会保留。" okText="删除" cancelText="取消"
+          onConfirm={() => run(async () => { await request(api, 'DELETE'); submitted.current = true; location.replace('/library/textbooks'); })}>
+          <Button danger disabled={disabled || generating} icon={<DeleteOutlined />}>删除教材</Button>
+        </Popconfirm>
+      </Space> }]} />}
+      </>}
+    </>}
   </div>;
 }

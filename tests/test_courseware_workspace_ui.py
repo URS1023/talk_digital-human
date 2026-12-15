@@ -65,9 +65,21 @@ def test_native_textbook_keeps_book_and_generated_deck(workspace, width):
 
     page.route("**/api/eduslide/**", books)
     load("pages/eduslide/index.html", path="/eduslide?project=abc")
+    expect(page.get_by_role("heading", name="编排课次")).to_be_visible()
+    expect(page.get_by_text("上传新教材")).to_have_count(0)
+    expect(page.get_by_text("可复用教材正文")).to_have_count(0)
+    page.get_by_role("button", name="查阅原文与插图").click()
     expect(page.get_by_text("可复用教材正文")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.get_by_text("可复用教材正文")).to_have_count(0)
     assert not page.locator(".book-workspace iframe").count()
     page.get_by_role("button", name="划分课次", exact=True).click()
+    expect(page.get_by_text("生成设置", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="核对生成设置").click()
+    expect(page.get_by_role("heading", name="核对生成范围")).to_be_visible()
+    expect(page.get_by_text("课次安排", exact=True)).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    page.reload(wait_until="networkidle")
     page.get_by_role("button", name="生成选中的 1 节课").click()
     page.wait_for_url("**/eduslide/jobs?project=abc&job=job1")
     load("pages/eduslide/index.html", path="/eduslide/jobs?project=abc&job=job1", jobs_page=True)
@@ -153,3 +165,54 @@ def test_all_work_types_on_home_and_library(workspace, width):
     expect(page.locator(".cw-asset .project-title")).to_have_attribute("href", "/eduslide?project=book")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     assert not errors
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_book_recovery_and_review_keep_completed_lessons_out_of_new_jobs(workspace, width):
+    page, load = workspace
+    page.set_viewport_size(dict(width=width, height=900))
+    units = [dict(title=f"章节{i}", start=i, end=i, minutes=30, slide_count=0, instructions="") for i in range(1, 10)]
+    book = dict(id="abc", name="分课测试", chapters=[], units=units, jobs=["j1"], page_count=9)
+    job = dict(id="j1", project_id="abc", status="failed", done=0, total=9, results=[], units=units,
+               options=dict(draft=True), recoverable_lesson=1, message="未完成")
+    writes = []
+
+    def api(route):
+        req = route.request
+        path = urlsplit(req.url).path.removeprefix("/api/eduslide/")
+        if req.method != "GET":
+            writes.append(path)
+        if path == "projects/abc":
+            route.fulfill(json=book)
+        elif path == "projects/abc/jobs/j1":
+            route.fulfill(json=job)
+        elif path == "projects/abc/jobs/j1/recover/1":
+            job.update(done=1, recoverable_lesson=None, status="interrupted", message="已恢复第 1 课",
+                       results=[dict(title="章节1", slides=23, preview="/preview", pptx="/deck", project_id="deck1")])
+            route.fulfill(json=job)
+        elif path == "creation-options":
+            route.fulfill(json=dict(templates=[dict(id="academic", name="学术蓝")], voices=dict(mimo=[])))
+        else:
+            route.fulfill(json={})
+
+    page.route("**/api/eduslide/**", api)
+    load("pages/eduslide/index.html", path="/eduslide?project=abc")
+    link = page.get_by_role("link", name="查看恢复方案")
+    expect(link).to_have_attribute("href", "/eduslide/jobs?project=abc&job=j1")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    load("pages/eduslide/index.html", path="/eduslide/jobs?project=abc&job=j1", jobs_page=True)
+    expect(page.get_by_text("核对剩余", exact=False)).to_have_count(0)
+    assert not writes
+    page.get_by_role("button", name="从讲稿恢复课件").click()
+    expect(page.get_by_role("link", name="核对剩余 8 课")).to_have_attribute("href", "/eduslide?project=abc&retry=j1")
+    load("pages/eduslide/index.html", path="/eduslide?project=abc&retry=j1")
+    expect(page.get_by_text("选中 8 / 8 课")).to_be_visible()
+    expect(page.get_by_text("章节1 · 第 1–1 页")).to_have_count(0)
+    page.get_by_role("checkbox", name="选择第 1 课").uncheck()
+    page.get_by_role("button", name="核对生成设置").click()
+    expect(page.get_by_role("button", name="生成选中的 7 节课")).to_be_enabled()
+    expect(page.get_by_role("checkbox", name="本地草稿")).to_be_checked()
+    expect(page.locator(".book-summary li")).to_have_count(7)
+    expect(page.locator(".book-summary li").first).to_contain_text("章节3")
+    page.get_by_role("button", name="返回编排").click()
+    expect(page.get_by_text("选中 7 / 8 课")).to_be_visible()
+    assert writes == ["projects/abc/jobs/j1/recover/1"]
