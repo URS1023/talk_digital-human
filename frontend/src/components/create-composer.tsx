@@ -41,9 +41,16 @@ export default function CreateComposer({ data }: { data: ApiData }) {
   const values = creationModeFields({ ...initial, ...watched });
   const isVideo = values.content_mode === videoExplainer;
   const selectedStyle = pptStyleSelection(values);
-  const [sourceTab, setSourceTab] = useState<string>(data.initialSourceTab || draft.current.sourceTab); const [files, setFiles] = useState<File[]>(draft.current.files);
+  const [sourceTab, setSourceTab] = useState<string>(() => {
+    if (data.initialSourceTab === 'url') return 'url';
+    if (draft.current.sourceTab === 'url' && urls(initial.content_urls).length) return 'url';
+    if (draft.current.files.length) return 'file';
+    if (urls(initial.content_urls).length) return 'url';
+    return data.initialSourceTab || draft.current.sourceTab;
+  });
+  const [files, setFiles] = useState<File[]>(draft.current.files);
   const [warning, setWarning] = useState('');
-  const [chatOpen, setChatOpen] = useState(!data.initialSourceTab && !!draft.current.chatOpen);
+  const [chatOpen, setChatOpen] = useState(!!draft.current.chatOpen);
   const { pending, error, redirect } = feedback;
   const locked = draft;
   const mounted = useRef(true);

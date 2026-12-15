@@ -704,7 +704,7 @@ def test_footer_links_stay_on_home_and_off_the_creation_page(ui_page, width, hei
     api(page)
     page.set_viewport_size(dict(width=width, height=height))
     creation(page, load)
-    # The page footer is reserved for the product home; app pages use the sidebar.
+    # Only the product home shows external links in its footer.
     expect(page.locator(".app-footer")).to_have_count(0)
     load("pages/home/index.html", path="/home")
     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
@@ -731,9 +731,9 @@ def test_creation_width_matches_dashboard_workspace(ui_page, width, height):
     page.set_viewport_size(dict(width=width, height=height))
     state = api(page)
     load("pages/project/project_dashboard.html", path="/dashboard")
-    page.get_by_role("heading", name="首页", exact=True).wait_for()
-    dashboard = page.locator(".page-heading").bounding_box()
-    load("pages/project/scenarios.html", path="/scenarios", scenarios=SCENARIOS)
+    page.get_by_role("heading", name="创作空间", exact=True).wait_for()
+    dashboard = page.locator(".cw-welcome").first.bounding_box()
+    load("pages/project/scenarios.html", path="/create/topic", creation_mode="topic", scenarios=SCENARIOS)
     page.get_by_role("heading", name="从主题创建", exact=True).wait_for()
     creation_bounds = page.locator(
         ".create-project-page > .page-heading"

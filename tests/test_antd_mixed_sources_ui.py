@@ -9,18 +9,14 @@ from playwright.sync_api import expect
 from test_app_ui import browser, ui_page  # noqa: F401
 from test_antd_creation_workspace_ui import workspace
 from test_antd_navigation_ui import open_navigation
+from test_antd_creation_research_ui import select
 
 
-def choose_source(page, path, label):
-    if path == "/dashboard":
-        page.locator(".composer-toolbar .ant-segmented").get_by_text(
-            label, exact=True
-        ).click()
-    else:
-        page.get_by_role("tab", name=label, exact=True).click()
+def choose_source(page, label):
+    select(page, "添加资料", label)
 
 
-@pytest.mark.parametrize("path", ["/dashboard", "/create"])
+@pytest.mark.parametrize("path", ["/create/topic", "/create/document"])
 @pytest.mark.parametrize("width", [1440, 390, 320])
 def test_mixed_submission_retry_and_clear_are_explicit_without_overflow(
     ui_page, path, width
@@ -29,7 +25,7 @@ def test_mixed_submission_retry_and_clear_are_explicit_without_overflow(
     page.set_viewport_size(dict(width=width, height=900))
     state, calls = workspace(page, path)
     page.get_by_role("textbox", name="PPT 主题", exact=True).fill("混合资料")
-    choose_source(page, path, "文件资料")
+    choose_source(page, "文件资料")
     page.locator("input[type=file]").set_input_files(
         [
             dict(name="notes.txt", mimeType="text/plain", buffer=b"LOCAL_ONE"),
@@ -38,7 +34,7 @@ def test_mixed_submission_retry_and_clear_are_explicit_without_overflow(
             ),
         ]
     )
-    choose_source(page, path, "网页链接")
+    choose_source(page, "网页链接")
     page.get_by_role("textbox", name="内容链接", exact=True).fill(
         "https://example.invalid/article\nhttps://example.invalid/report.pdf"
     )
@@ -85,23 +81,24 @@ def test_mixed_draft_survives_switching_between_shared_creation_views(ui_page):
     page, _ = ui_page
     state, calls = workspace(page)
     page.get_by_role("textbox", name="PPT 主题", exact=True).fill("持续创作")
-    choose_source(page, "/dashboard", "文件资料")
+    choose_source(page, "文件资料")
     page.locator("input[type=file]").set_input_files(
         dict(name="notes.txt", mimeType="text/plain", buffer=b"LOCAL")
     )
-    choose_source(page, "/dashboard", "网页链接")
+    choose_source(page, "网页链接")
     page.get_by_role("textbox", name="内容链接", exact=True).fill(
         "https://example.invalid/source"
     )
-    open_navigation(page, "/projects")
     open_navigation(page, "/create")
+    open_navigation(page, "/create/document")
     expect(page.get_by_role("textbox", name="内容链接", exact=True)).to_have_value(
         "https://example.invalid/source"
     )
     expect(
         page.get_by_role("button", name="移除附件 notes.txt", exact=True)
     ).to_be_visible()
-    open_navigation(page, "/dashboard")
+    open_navigation(page, "/create")
+    open_navigation(page, "/create/topic")
     page.get_by_role("button", name="开始生成", exact=True).click()
     expect(page.get_by_text("保留草稿供重试", exact=True)).to_be_visible()
     fields, files = calls["writes"][0][3]

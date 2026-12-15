@@ -17,6 +17,8 @@ def test_settings_drawer_retains_fields_and_returns_keyboard_focus(
     page.set_viewport_size(dict(width=width, height=height))
     state, calls = workspace(page)
     page.get_by_role("textbox", name="PPT 主题", exact=True).fill("我的演示草稿")
+    collapse = page.locator(".create-advanced-trigger")
+    collapse.click()
     trigger = page.get_by_role("button", name="高级参数", exact=True)
     trigger.click()
     # The settings tray is inline under the composer, not a dialog.
@@ -58,10 +60,10 @@ def test_settings_drawer_retains_fields_and_returns_keyboard_focus(
 @pytest.mark.parametrize(
     "path,width,height",
     [
-        ("/dashboard", 1440, 900),
-        ("/dashboard", 390, 844),
-        ("/dashboard", 320, 568),
-        ("/create", 1440, 900),
+        ("/create/topic", 1440, 900),
+        ("/create/topic", 390, 844),
+        ("/create/topic", 320, 568),
+        ("/create/document", 1440, 900),
     ],
 )
 @pytest.mark.parametrize("choose", [True, False])
@@ -74,12 +76,8 @@ def test_package_detail_selection_or_cancel_keeps_draft_and_never_starts_creatio
     catalogue = template_api(page)
     page.get_by_role("textbox", name="PPT 主题", exact=True).fill("保留我的主题")
     page.get_by_role("textbox", name="具体需求", exact=True).fill("保留原始需求和附件")
-    if path == "/dashboard":
-        page.locator(".composer-toolbar .ant-segmented").get_by_text(
-            "文件资料", exact=True
-        ).click()
-    else:
-        page.get_by_role("tab", name="文件资料", exact=True).click()
+    if path == "/create/topic":
+        select(page, "添加资料", "文件资料")
     page.locator("input[type=file]").set_input_files(
         dict(name="source.txt", mimeType="text/plain", buffer=b"keep original file")
     )
