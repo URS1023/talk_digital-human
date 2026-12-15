@@ -1,4 +1,5 @@
-import { type ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
+import { NavigationPending } from '../shell';
 import { Button, Result, Select } from 'antd';
 import {
   ApiOutlined, AppstoreOutlined, ArrowLeftOutlined, AuditOutlined, CreditCardOutlined,
@@ -36,6 +37,7 @@ export function isAdminPage(page: string) {
 }
 
 export function AdminShell({ data, children }: { data: ApiData; children: ReactNode }) {
+  const pending = useContext(NavigationPending);
   if (!data.user?.is_admin) return <Result status="403" title="需要管理员权限" extra={<Button href="/dashboard">返回创作空间</Button>} />;
   const nav = sections.map(section => ({
     ...section, items: section.items.filter(item => data.creditsEnabled || item.href !== '/admin/credits'),
@@ -60,7 +62,7 @@ export function AdminShell({ data, children }: { data: ApiData; children: ReactN
         <Select aria-label="切换管理页面" value={path} onChange={href => location.assign(href)}
           options={nav.map(({ group, items }) => ({ label: group, options: items.map(i => ({ value: i.href, label: i.title })) }))} />
       </div>
-      <main id="appMain" tabIndex={-1}>{children}</main>
+      <main id="appMain" tabIndex={-1} aria-busy={!!pending}>{children}</main>
     </div>
   </div>;
 }

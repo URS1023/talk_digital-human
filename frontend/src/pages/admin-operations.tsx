@@ -17,6 +17,10 @@ export function useAdminResource(url: string, poll = 0) {
     setLoading(true);
     try {
       const result = await request(url, 'GET', undefined, controller.signal);
+      const valid = url === '/admin/api/operations/health'
+        ? [result?.nodes, result?.queue].every(value => value && typeof value === 'object' && !Array.isArray(value))
+        : Array.isArray(result?.items);
+      if (!valid) throw new Error('服务返回的数据不完整，请重新读取。');
       if (!controller.signal.aborted) { setData(result); setError(''); }
     } catch (err) {
       if (!controller.signal.aborted) setError((err as Error).message);

@@ -260,7 +260,12 @@ def test_admin_settings_keep_navigation_and_save_reachable(
     if scene == "resend":
         page.get_by_role("radio", name="Resend", exact=True).check()
     assert page.locator('.admin-navigation').count() == 0
-    assert page.get_by_role("link", name="返回管理后台").get_attribute("href") == "/admin"
+    assert page.get_by_role("link", name="管理后台", exact=True).get_attribute("href") == "/admin"
+    assert page.get_by_role("link", name="返回创作空间").get_attribute("href") == "/dashboard"
+    assert page.locator(".lp-admin-links a[aria-current=page]").get_attribute("href") == (
+        "/admin/oauth" if scene == "oauth" else "/admin/smtp"
+    )
+    assert not page.locator('.lp-admin-links a[href="/admin/credits"]').count()
     assert page.evaluate("document.documentElement.scrollWidth") <= width
     page.locator(".admin-page input:visible").last.scroll_into_view_if_needed()
     button = page.locator(".settings-savebar .ant-btn-primary")
@@ -297,17 +302,26 @@ def test_administration_directory_is_a_separate_role_gated_page(ui_page, width, 
     page.set_viewport_size({"width": width, "height": 760})
     requests = []
     page.on("request", lambda request: requests.append(request.url))
+    page.route("**/admin/api/operations/health", lambda route: route.fulfill(json={
+        "nodes": {"app": "online", "renderer": "unverified", "avatar": "offline", "mineru": "offline"},
+        "queue": {"pending": 2, "running": 1, "completed": 9, "unhandled": 3},
+    }))
     load("pages/admin/directory.html", path="/admin", credits_enabled=credits)
-    tools = page.get_by_role("navigation", name="管理工具")
-    assert tools.is_visible()
-    expected = {"/admin/users", "/admin/ai-providers", "/admin/model-center", "/admin/smtp",
-                "/admin/oauth", "/admin/community", "/ai-config"}
+    tools = page.locator("nav.lp-admin-links")
+    assert tools.is_visible() == (width > 800)
+    assert page.get_by_role("combobox", name="切换管理页面").is_visible() == (width <= 800)
+    assert page.get_by_role("heading", name="系统总览").is_visible()
+    assert page.get_by_text("算力节点离线，不影响本地管理").is_visible()
+    expected = {"/admin", "/admin/assets", "/admin/operations", "/admin/users", "/admin/ai-providers",
+                "/admin/model-center", "/admin/smtp", "/admin/oauth", "/admin/community", "/ai-config"}
     if credits:
         expected.add("/admin/credits")
     assert {link.get_attribute("href") for link in tools.locator("a").all()} == expected
-    assert not [url for url in requests if "/admin/api/" in url]
+    assert [url for url in requests if "/admin/api/" in url] == ["http://ui.test/admin/api/operations/health"]
     assert not page.locator(".app-sidebar,.admin-navigation").count()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    requests.clear()
     load("pages/admin/directory.html", path="/admin", user=dict(username="creator", is_admin=False))
+    assert not [url for url in requests if "/admin/api/" in url]
     assert not page.get_by_role("navigation", name="管理工具").count()
     assert page.get_by_text("需要管理员权限").is_visible()

@@ -316,13 +316,16 @@ def test_user_state_changes_require_confirmation_and_keep_soft_deactivation(
 ):
     page, load = ui_page
     reads, writes = management(page, load)
-    page.get_by_role("button", name=state, exact=True).click()
+    verb, username = state.split()
+    page.get_by_role("button", name=username + " 更多操作", exact=True).click()
+    page.get_by_role("menuitem", name=verb + "用户", exact=True).click()
     dialog = page.get_by_role(
         "dialog", name="停用用户" if method == "DELETE" else "启用用户", exact=True
     )
     dialog.get_by_role("button", name="取消", exact=True).click()
     assert not writes
-    page.get_by_role("button", name=state, exact=True).click()
+    page.get_by_role("button", name=username + " 更多操作", exact=True).click()
+    page.get_by_role("menuitem", name=verb + "用户", exact=True).click()
     dialog.get_by_role("button", name="确认", exact=True).click()
     dialog.wait_for(state="hidden")
     assert writes == [
@@ -337,7 +340,9 @@ def test_user_state_changes_require_confirmation_and_keep_soft_deactivation(
 def test_user_self_controls_and_reset_password_secret(ui_page):
     page, load = ui_page
     reads, writes = management(page, load)
-    assert page.get_by_role("button", name="停用 ui-test", exact=True).is_disabled()
+    page.get_by_role("button", name="ui-test 更多操作", exact=True).click()
+    assert page.get_by_role("menuitem", name="停用用户", exact=True).is_disabled()
+    page.keyboard.press("Escape")
     page.get_by_role("button", name="编辑 ui-test", exact=True).click()
     dialog = page.get_by_role("dialog", name="编辑用户", exact=True)
     page.wait_for_function(
@@ -345,7 +350,8 @@ def test_user_self_controls_and_reset_password_secret(ui_page):
     )
     assert dialog.get_by_role("combobox", name="角色", exact=True).is_disabled()
     dialog.get_by_role("button", name="取消", exact=True).click()
-    page.get_by_role("button", name="重置密码 member", exact=True).click()
+    page.get_by_role("button", name="member 更多操作", exact=True).click()
+    page.get_by_role("menuitem", name="重置密码", exact=True).click()
     page.get_by_role("dialog", name="重置用户密码", exact=True).get_by_role(
         "button", name="确认", exact=True
     ).click()
@@ -369,7 +375,8 @@ def test_credit_adjustment_validates_zero_and_keeps_failure_for_retry(ui_page):
         )
 
     page.route("**/admin/api/users/2/credits", adjust)
-    page.get_by_role("button", name="调整积分 member", exact=True).click()
+    page.get_by_role("button", name="member 更多操作", exact=True).click()
+    page.get_by_role("menuitem", name="调整积分", exact=True).click()
     dialog = page.get_by_role("dialog", name="调整积分：member", exact=True)
     dialog.get_by_label("调整数量", exact=True).fill("0")
     dialog.get_by_label("调整原因", exact=True).fill("纠正重复充值")
