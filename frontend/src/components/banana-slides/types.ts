@@ -116,6 +116,7 @@ export interface BananaProjectItem {
   pages?: BananaPageItem[];
   materials?: BananaMaterialItem[];
   active_task?: BananaTaskInfo | null;
+  linked_slides?: Record<string, { id: string; version: number }>;
 }
 
 async function uploadFormData(url: string, formData: FormData): Promise<Record<string, any>> {
@@ -222,7 +223,7 @@ export const bananaApi = {
   generateSinglePage: async (
     projectId: string,
     pageId: string,
-    options: { use_cover_as_ref?: boolean; material_ids?: string[]; extra_instruction?: string },
+    options: { use_cover_as_ref?: boolean; material_ids?: string[]; extra_instruction?: string; detail_level?: string },
   ): Promise<BananaPageItem> => {
     const res = await request(
       `/api/banana-slides/projects/${encodeURIComponent(projectId)}/pages/${encodeURIComponent(pageId)}/generate-image`,
@@ -234,7 +235,7 @@ export const bananaApi = {
   editPageImage: async (
     projectId: string,
     pageId: string,
-    payload: { edit_instruction: string; edit_mode: 'redraw' | 'erase'; mask_bboxes: MaskBBox[]; material_ids: string[] },
+    payload: { edit_instruction: string; edit_mode: 'redraw' | 'erase' | 'replace'; version?: number; detail_level?: string; mask_bboxes: MaskBBox[]; material_ids: string[] },
   ): Promise<BananaPageItem> => {
     const res = await request(
       `/api/banana-slides/projects/${encodeURIComponent(projectId)}/pages/${encodeURIComponent(pageId)}/edit-image`,

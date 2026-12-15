@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Alert, App, Button, Drawer, Dropdown, Grid, Modal, Space, Splitter, Tag, Tooltip } from 'antd';
-import { ArrowLeftOutlined, BarsOutlined, ColumnHeightOutlined, DoubleRightOutlined, EditOutlined, EllipsisOutlined, LayoutOutlined, PictureOutlined, PlayCircleOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, ShareAltOutlined, VideoCameraOutlined, UnorderedListOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, BarsOutlined, BorderOutlined, ColumnHeightOutlined, DoubleRightOutlined, EditOutlined, EllipsisOutlined, LayoutOutlined, PictureOutlined, PlayCircleOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, ShareAltOutlined, VideoCameraOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import type { ApiData } from '../api';
 import { useNativeFeedback } from '../components/native-feedback';
 import { modalFocus } from '../components/modal-focus';
@@ -16,6 +16,7 @@ import { EditorDocumentSidebar } from '../components/editor-document-sidebar';
 import { createEditorController } from '../controllers/editor-controller';
 import { EditorAgentControls, type EditorScope } from '../components/project-agent';
 import { AgentContextControl } from '../components/agent-context';
+import { RegionEditor } from '../components/region-editor';
 import { ContinuousPreview } from '../components/continuous-preview';
 import { EditorStartup } from '../components/editor-startup';
 import { EditorLiveGeneration } from '../components/editor-live-generation';
@@ -86,7 +87,7 @@ function NativeAssistant() {
 
 export default function SlidesEditor({ data }: { data: ApiData }) {
   useNativeFeedback();
-  const { notification } = App.useApp(); const screens = Grid.useBreakpoint();
+  const { notification, message } = App.useApp(); const screens = Grid.useBreakpoint();
   const controller = useMemo(() => createEditorController((window as any).LandPPTEditorEngine, (window as any).LandPPTEditorSurfaces), []);
   const [state, setState] = useState<EditorState>(() => controller.getSnapshot() as EditorState);
   const saving = !!state.savePending || !!state.saving;
@@ -95,6 +96,17 @@ export default function SlidesEditor({ data }: { data: ApiData }) {
   const taskDialog = [...state.dialogs].reverse().find(record => record.node.querySelector('.speech-modal-body-preview'));
   const exporting = data.nativeTool === 'export';
   const [continuous, setContinuous] = useState(false);
+  const [region, setRegion] = useState<{ slideId: string; html: string }>();
+  function openRegion() {
+    const slideId = state.documentPages?.[state.current]?.slideId;
+    const html = state.previewPages?.[state.current]?.html;
+    if (!slideId || !html || state.documentDirty || !controller.call('checkRegionBase', slideId, html)) {
+      message.info('请先保存当前修改、处理 AI 草稿并退出快速编辑，再框选。');
+      return;
+    }
+    setContinuous(false);
+    setRegion({ slideId, html });
+  }
   const [railSizes, setRailSizes] = useState([340, 240]);
   const nativeContainer = useMemo(() => [document.querySelector('.editor-container')!], []);
   const nativeSidebar = useMemo(() => [document.getElementById('slidesSidebar')!], []);
@@ -214,7 +226,10 @@ export default function SlidesEditor({ data }: { data: ApiData }) {
     native={state.nativeExport} vector={state.vectorExport} standard={!!data.standardExport}
     saving={saving || state.documentSaving} run={call} inline={exporting} />;
   const toolbar = <div className="editor-ant-toolbar" role="toolbar" aria-label="幻灯片编辑工具">
-    <div className="editor-ant-view"><Button aria-pressed={continuous} title="连续预览" icon={<ColumnHeightOutlined aria-hidden />} onClick={() => { setContinuous(value => !value); call('setMode', 'preview'); }}>连续预览</Button><Button disabled={!state.count} type={state.mode === 'quickedit' ? 'primary' : 'default'} title={state.svg ? '编辑 SVG' : state.mode === 'quickedit' ? '退出快速编辑' : '快速编辑'} icon={<EditOutlined aria-hidden />} onClick={() => { setContinuous(false); call('toggleQuickEditMode'); }}>{state.svg ? '编辑 SVG' : state.mode === 'quickedit' ? '退出快速编辑' : '快速编辑'}</Button>{state.packageContent && <Button onClick={() => controller.call('openPackageEditor')}>内容与版式</Button>}</div>
+    <div className="editor-ant-view"><Button aria-pressed={continuous} title="连续预览" icon={<ColumnHeightOutlined aria-hidden />} onClick={() => { setContinuous(value => !value); call('setMode', 'preview'); }}>连续预览</Button><Button disabled={!state.count} type={state.mode === 'quickedit' ? 'primary' : 'default'} title={state.svg ? '编辑 SVG' : state.mode === 'quickedit' ? '退出快速编辑' : '快速编辑'} icon={<EditOutlined aria-hidden />} onClick={() => { setContinuous(false); call('toggleQuickEditMode'); }}>{state.svg ? '编辑 SVG' : state.mode === 'quickedit' ? '退出快速编辑' : '快速编辑'}</Button>
+      <Button aria-label="选区编辑" title="局部重绘或替换配图" disabled={!state.count || saving || state.documentSaving}
+        icon={<BorderOutlined aria-hidden />} onClick={openRegion}>选区编辑</Button>
+      {state.packageContent && <Button onClick={() => controller.call('openPackageEditor')}>内容与版式</Button>}</div>
     <Space wrap size={8} className="editor-ant-actions"><Button disabled={!state.count} title="放映" icon={<PlayCircleOutlined aria-hidden />} onClick={() => controller.call('startSlideshow')}>放映</Button><Button type="primary" disabled={!state.count || textPanel && !state.documentDirty} loading={saving || state.documentSaving} icon={<SaveOutlined aria-hidden />} onClick={save}>{state.documentPanel === 'outline' ? '保存大纲' : state.documentPanel === 'speech' ? '保存讲稿' : '保存'}</Button><Button disabled={!state.count} title="AI 编辑" icon={<RobotOutlined aria-hidden />} onClick={() => controller.call('openAIEditSidebar')}>AI 编辑</Button>
       <Dropdown trigger={['click']} menu={{ items: [
         { key: 'current', label: '重新生成当前页', onClick: () => call('quickRegenerateSlide') }, { key: 'selected', label: `重新生成所选页（${state.selected}）`, onClick: () => call('regenerateSelectedSlides') }, { key: 'all', label: '重新生成全部', danger: true, onClick: () => call('regenerateAllSlides') },
@@ -226,6 +241,10 @@ export default function SlidesEditor({ data }: { data: ApiData }) {
     </Space>
   </div>;
   return <>
+    {region && <RegionEditor projectId={data.projectId} slideId={region.slideId} initialHtml={region.html}
+      check={html => controller.call('checkRegionBase', region.slideId, html)}
+      sync={(before, html) => controller.call('syncRegion', region.slideId, before, html)}
+      onClose={() => setRegion(undefined)} />}
     {exporting && <div className="cw-export-dialog">{exportChooser}</div>}
     <div className={'editor-mount' + (exporting ? ' cw-render-host' : '')} aria-busy={!ready}>
       {!ready && <EditorStartup />}

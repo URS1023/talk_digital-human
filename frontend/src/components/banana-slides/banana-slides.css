@@ -303,45 +303,6 @@
   margin: 0;
 }
 
-.banana-mask-box {
-  position: absolute;
-  border: 2px solid #f59e0b;
-  background: rgba(245, 158, 11, 0.22);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
-  border-radius: 4px;
-}
-
-.banana-mask-box.is-draft {
-  border-style: dashed;
-}
-
-.banana-mask-badge {
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  background: rgba(0, 0, 0, 0.78);
-  color: #fde68a;
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 4px;
-}
-
-.banana-mask-remove {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 22px;
-  height: 22px;
-  border: none;
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.78);
-  color: #fff;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .banana-inspector-col {
   border: 1px solid var(--lp-border);
   background: var(--lp-surface);
@@ -504,4 +465,65 @@
   .banana-studio .ant-input-group-addon { padding-inline: 6px; }
   .banana-studio .ant-segmented-item-label { white-space: normal; line-height: 1.5; }
   .banana-studio .banana-chip { white-space: normal; text-align: left; }
+}
+
+/* Original artwork uses the editor's full screen, with a single task toolbar. */
+.cw-standalone .app-body:has(.banana-studio--editing) > .app-header { display: none; }
+.cw-standalone:not(.workspace-shell) .app-main:not(.auth-main, .home-main):has(.banana-studio--editing) {
+  max-width: none;
+  padding: 0;
+  margin: 0;
+}
+.banana-studio.banana-studio--editing {
+  max-width: none;
+  min-height: 100dvh;
+  padding: 0 10px 10px;
+  gap: 10px;
+  background: var(--lp-bg);
+}
+.banana-studio--editing .banana-header {
+  margin: 0 -10px;
+  padding: 10px 16px;
+  gap: 10px;
+  background: var(--ac-bg-surface-glass, var(--lp-surface));
+  min-height: 58px;
+}
+.banana-studio--editing .banana-title-group { flex: 1 1 180px; min-width: 0; }
+.banana-studio--editing .banana-header h1 { font-size: 17px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.banana-studio--editing .banana-header :is(.ant-btn, .ant-select) { min-height: 34px; }
+.banana-link-note { color: var(--lp-secondary); display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-inline: 6px; font-size: 13px; }
+.banana-studio--editing .banana-export-actions .ant-btn { font-size: 13px; height: 31px; }
+.banana-studio--editing .banana-editor-layout { gap: 10px; flex: 1; align-items: stretch; }
+.banana-studio--editing .banana-inspector-col, .banana-studio--editing .banana-filmstrip { min-height: 0; max-height: none; }
+.banana-studio--editing .banana-filmstrip { padding: 10px 8px; }
+.banana-studio--editing .banana-thumb-item { width: 100%; min-width: 0; }
+.banana-studio--editing .banana-thumb-preview, .banana-studio--editing .banana-thumb-foot { width: 100%; }
+.banana-studio--editing .banana-thumb-preview img { object-fit: contain; }
+.banana-studio--editing .banana-canvas-shell { align-items: center; padding: 0; background: transparent; border: 0; border-radius: 0; }
+.banana-studio--editing .banana-canvas-toolbar { width: 100%; padding: 6px 8px; background: var(--lp-surface); border-radius: 10px; }
+.banana-studio--editing .banana-canvas-stage { max-width: 100%; border: 0; border-radius: 4px; box-shadow: 0 5px 24px #1024511c; }
+.banana-studio--editing .banana-main-canvas { min-width: 0; }
+.banana-studio--editing .banana-page-depth { display: grid; gap: 6px; font-size: 13px; }
+.banana-studio--editing .banana-inspector-col .ant-segmented-item-label { padding-inline: 4px; font-size: 13px; }
+.banana-studio--editing .banana-inspector-col .ant-space-item { min-width: 0; }
+.banana-studio--editing .banana-inspector-col small { color: var(--lp-secondary); line-height: 1.55; }
+.banana-studio--editing .banana-chip { font-size: 13px; white-space: normal; text-align: left; }
+@media (min-width: 1000px) and (min-height: 600px) {
+  .banana-studio--editing .banana-editor-layout {
+    grid-template-columns: clamp(164px, 14vw, 230px) minmax(0, 1fr) clamp(302px, 24vw, 380px);
+    min-height: 420px;
+    flex: 1 1 0;
+  }
+  .banana-studio.banana-studio--editing { height: 100dvh; }
+  .banana-studio--editing .banana-inspector-col { grid-column: auto; overflow: auto; }
+  .banana-studio--editing .banana-inspector-col .ant-tabs { flex: none; }
+  .banana-studio--editing .banana-main-canvas { overflow: auto; }
+}
+@media (max-width: 999px), (max-height: 599px) {
+  .banana-studio--editing .banana-editor-layout { grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .banana-studio--editing .banana-filmstrip { display: flex; flex-direction: row; overflow: auto; align-items: center; }
+  .banana-studio--editing .banana-filmstrip > :is(.ant-space, .banana-thumb-item) { flex: 0 0 118px; }
+  .banana-studio--editing .banana-header :is(.ant-btn,.ant-select) { font-size: 13px; padding-inline: 8px; }
+  .banana-studio--editing .banana-header .ant-space { max-width: 100%; }
+  .banana-studio--editing .banana-canvas-toolbar .ant-space { flex-wrap: wrap; }
 }

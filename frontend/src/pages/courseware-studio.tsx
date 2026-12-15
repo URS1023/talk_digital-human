@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { Alert, App, Button, Dropdown, Empty, Input, Modal, Popconfirm, Segmented, Space, Spin, Tag } from 'antd';
-import { ArrowLeftOutlined, CheckOutlined, DownloadOutlined, EditOutlined, MoreOutlined, HistoryOutlined, RedoOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CheckOutlined, DownloadOutlined, EditOutlined, MoreOutlined, HistoryOutlined, RedoOutlined, ShareAltOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
+import { asRect, asRegion, centeredRegion, cropRegion, RegionMaskOverlay } from '../components/region-mask-overlay';
+import { fitPicture } from '../components/region-editor';
 import { SlideDocument } from '../components/slide-document';
 import { Figures, NewPages, dragKey, readPicture, type Illustration } from '../components/courseware/materials';
 import PageTools, { type PageTool } from '../components/courseware/page-tools';
@@ -52,6 +54,7 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
   const [tool, setTool] = useState<Tool>('校对');
   const [busy, setBusy] = useState('正在打开课件');
   const [error, setError] = useState('');
+  const [toolBlocked, setToolBlocked] = useState(false);
   const [script, setScript] = useState('');
   const [compareSource, setCompareSource] = useState(false);
   const [draftOpen, setDraftOpen] = useState(false);
@@ -71,14 +74,16 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
   const [original, setOriginal] = useState(false);
   const [reference, setReference] = useState('');
   const canvas = useRef<HTMLDivElement>(null);
+  const localPicture = useRef<HTMLInputElement>(null);
   const drawing = useRef<{ x: number; y: number; before?: Rect; mode: 'draw' | 'move' | 'size' } | null>(null);
   const guard = useRef(false);
   const path = row ? slidePath(base, row.id) : '';
   const scriptDirty = !!row && script !== row.script;
   const pending = !!(picture || preview || (text && rect && text !== info?.regions[selected]?.text));
   const dirty = pending || scriptDirty || !!(draftOpen && draft.trim()) || (tool === '重绘' && !!prompt.trim());
+  useEffect(() => { if (!dirty) setToolBlocked(false); }, [dirty]);
   function openTool(next: PageTool) {
-    if (dirty) { message.info('请先保存讲稿、应用画面修改或清空重绘描述。'); return; }
+    if (dirty) { setToolBlocked(true); return; }
     if (!busy && row) setPageTool(next);
   }
   const reset = () => {
@@ -145,9 +150,9 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
     return { x: fit((e.clientX - b.left) / b.width), y: fit((e.clientY - b.top) / b.height) };
   }
   const pointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (busy || preview || e.button !== 0 || (e.target as Element).closest('.cw-hit')) return;
+    if (busy || preview || tool === '重绘' || e.button !== 0 || (e.target as Element).closest('.cw-hit')) return;
     const grip = (e.target as Element).closest('[data-grip]')?.getAttribute('data-grip');
-    if (!grip && tool !== '重绘' && tool !== '校对') return;
+    if (!grip && tool !== '校对') return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drawing.current = { ...point(e), before: rect, mode: grip === 'size' ? 'size' : grip ? 'move' : 'draw' };
     if (!grip) { setRect(undefined); setText(''); setSelected(-1); }
@@ -178,8 +183,8 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
       <Space wrap size={6}>
         <Button onClick={() => openTool('design')} disabled={!row || saving} icon={<EditOutlined aria-hidden />}>页面设计</Button>
         <Button onClick={() => openTool('export')} disabled={!row || saving} icon={<DownloadOutlined aria-hidden />}>导出</Button>
-        <Button disabled={!row || saving} icon={<VideoCameraOutlined aria-hidden />} onClick={() => go('/video-studio?source=landppt&project=' + pid)}>制作视频</Button>
-        <Button type="primary" disabled={!row || saving} onClick={() => go('/distribution?kind=landppt&id=' + pid)}>发布</Button>
+        <Button disabled={!row || saving} icon={<VideoCameraOutlined aria-hidden />} onClick={() => go('/video-studio?source=landppt&project=' + pid)}>转成视频</Button>
+        <Button type="primary" disabled={!row || saving} aria-label="分享" icon={<ShareAltOutlined aria-hidden />} onClick={() => go('/distribution?kind=landppt&id=' + pid)}>分享</Button>
         <Dropdown trigger={['click']} menu={{ items: [
           { key: 'present', label: '放映课件', disabled: !row, onClick: () => window.open(projectUrl + '/fullscreen', '_blank', 'noopener') },
           { key: 'detail', label: '项目详情与版本', onClick: () => go(projectUrl) },
@@ -197,6 +202,7 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
       if (pageTool === 'design') void run('正在同步页面', () => load(sid));
     }} />}
     {notice}
+    {dirty && toolBlocked && <Alert type="info" showIcon title="请先保存讲稿、应用画面修改或清空重绘描述。" />}
     {!row || !info || !deck ? <div className="cw-empty">{busy ? <Spin description={busy} /> : <Empty description={error || '课件还没有页面，请先完成生成'}><Button onClick={() => go(projectUrl)}>查看项目详情</Button></Empty>}</div> :
     <div className="cw-layout">
       <aside className="cw-rail" aria-label="课件页面">
@@ -226,11 +232,15 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
                 void readPicture(e.dataTransfer.files[0]).then(image => pick({ image, url: image }, p.x, p.y)).catch(e => message.error(e.message));
               }
             }}>
-            {preview && !original ? <img src={preview} alt="重绘预览" /> : <SlideDocument html={info.html} title="精修画布" sandboxed />}
+            {preview && !original && !rect ? <img src={preview} alt="重绘预览" /> : <SlideDocument html={info.html} title="精修画布" sandboxed />}
+            {tool === '重绘' && !preview && <RegionMaskOverlay key={row.id} enabled disabled={saving}
+              regions={rect ? [asRegion(rect)] : []} onChange={boxes => setRect(boxes.length ? asRect(boxes[0]) : undefined)} />}
+            {tool === '重绘' && preview && !original && rect &&
+              <img src={preview} style={{ position: 'absolute', ...position(rect) }} alt="选区修改预览" />}
             {tool === '校对' && info.regions.map((r, i) => <button type="button" key={i} title={r.text} aria-label={'定位 ' + r.text}
               className={'cw-hit' + (active === i ? ' is-active' : '')} style={position(r)}
               onMouseEnter={() => setHot(i)} onMouseLeave={() => setHot(-1)} onClick={() => chooseLine(r, i)} />)}
-            {rect && !preview && <div className="cw-box" style={position(rect)} data-grip="move">
+            {rect && !preview && tool !== '重绘' && <div className="cw-box" style={position(rect)} data-grip="move">
               {picture && <img src={picture.url} alt="待插入图片" draggable={false} />}
               {tool === '校对' && text && text !== line?.text && <span style={{ color: ink, background: paper,
                 fontSize: Math.min(rect.h * 56.25 * .88, rect.w * 100 / text.length) + 'cqw' }}>{text}</span>}
@@ -281,6 +291,9 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
         </Modal>
       </main>
       <aside className="cw-panel" aria-label="精修工具">
+        <div className="cw-context"><strong>AI 编辑与选区</strong>
+          {tool !== '重绘' && <Button size="small" disabled={saving} onClick={() => switchTo('重绘')}>选区编辑</Button>}
+        </div>
         <Segmented block aria-label="精修工具" options={['校对', '插图', '重绘', '插页', '历史']} value={tool} onChange={v => switchTo(v as Tool)} />
         <div className="cw-panel-scroll">
         {tool === '校对' && <div className="cw-tools">
@@ -321,16 +334,40 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
         </>}
         {tool === '插页' && <NewPages busy={saving} insert={insert} />}
         {tool === '重绘' && <div className="cw-tools">
-          <h3>{rect ? '框选局部重绘' : '整页重绘'}</h3><p>在画面上拖动选择范围。留空时重绘整页。确认应用后，本页会转成图片，可从历史恢复。</p>
-          <Input.TextArea value={prompt} onChange={e => setPrompt(e.target.value)} rows={5} maxLength={3000} placeholder="描述要修改的内容、布局或文字" />
-          {rect && <Button disabled={saving || !!preview} onClick={reset}>清除选区</Button>}
-          {!preview ? <><Button type="primary" disabled={!prompt.trim()} loading={saving} onClick={() => void run('正在生成预览', async () => {
-            const result = await request(path + '/redraw', 'POST', { version: info.version, digest: info.digest, prompt, rect });
-            setPreview(result.preview);
-          })}>生成重绘预览</Button><small>会将本页发送到已配置的绘图服务，可能产生费用。</small></> :
-          <><Button onClick={() => setOriginal(v => !v)}>{original ? '查看重绘效果' : '对比原页'}</Button>
-            <Button type="primary" disabled={saving} icon={<CheckOutlined />} onClick={() => void edit({ replacement: preview }, '正在替换画面')}>应用这一版</Button>
-            <Button onClick={() => { setPreview(''); setOriginal(false); }}>放弃预览</Button></>}
+          <h3>{rect ? '框选局部重绘' : '整页重绘'}</h3>
+          <p>{rect ? '仅修改选区。应用后会保留原有文字和矢量图层。' : '拖动框选局部区域。未框选时重绘整页，应用后本页会转成图片，可从历史恢复。'}</p>
+          <Input.TextArea value={prompt} disabled={saving || !!preview} onChange={e => setPrompt(e.target.value)}
+            rows={4} maxLength={3000} placeholder="描述要修改的内容、布局或文字" />
+          {!preview ? <>
+            <Button disabled={saving} onClick={() => setRect(rect ? undefined : asRect(centeredRegion))}>{rect ? '清除选区' : '选择画面中央'}</Button>
+            <Button type="primary" disabled={!prompt.trim()} loading={saving} onClick={() => void run('正在生成预览', async () => {
+              const result = await request(path + '/redraw', 'POST', { version: info.version, digest: info.digest, prompt, rect });
+              setPreview(rect ? await cropRegion(result.preview, rect) : result.preview);
+            })}>生成重绘预览</Button>
+            <small>AI 重绘会将本页发送给绘图服务，可能产生费用。替换本地配图无需调用模型。</small>
+            <input type="file" hidden ref={localPicture} aria-label="选区配图文件" accept="image/png,image/jpeg,image/webp"
+              onChange={e => {
+                const file = e.target.files?.[0]; e.target.value = '';
+                if (file && rect) void run('正在准备配图', async () => setPreview(await fitPicture(file, rect)));
+              }} />
+            <Button disabled={!rect || saving} onClick={() => localPicture.current?.click()}>替换配图</Button>
+          </> : <>
+            <Button disabled={saving} onClick={() => setOriginal(v => !v)}>{original ? '查看重绘效果' : '对比原页'}</Button>
+            <Button type="primary" disabled={saving} icon={<CheckOutlined />} onClick={() => {
+              if (!rect) { void edit({ replacement: preview }, '正在替换画面'); return; }
+              void run('正在保存选区', async () => {
+                const result = await request(path + '/region', 'PATCH', { version: info.version, digest: info.digest, rect, image: preview });
+                setInfo({ ...info, ...result, regions: [], history: [
+                  { version: info.version, label: '选区修改', created: Date.now() / 1000 }, ...info.history,
+                ] });
+                const updated = { ...row, digest: result.digest, kind: 'mixed' };
+                setRow(updated);
+                setDeck({ ...deck, version: result.version, slides: deck.slides.map(s => s.id === row.id ? updated : s) });
+                reset(); setPrompt(''); message.success('已保存选区修改');
+              });
+            }}>应用这一版</Button>
+            <Button disabled={saving} onClick={() => { setPreview(''); setOriginal(false); }}>放弃预览</Button>
+          </>}
         </div>}
         {tool === '历史' && <div className="cw-tools"><h3>本页版本</h3>
           <p>恢复画面、讲稿和标点。当前版本会保留，可随时恢复。</p>

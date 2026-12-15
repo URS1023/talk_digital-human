@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
@@ -15,7 +15,7 @@ from sqlalchemy import select
 from ..auth.middleware import get_current_user_required
 from ..courseware.service import project_key
 from ..database.database import AsyncSessionLocal
-from ..database.models import Project, User
+from ..database.models import Project, SlideData, User
 from ..web.route_modules.support import _apply_no_store_headers, templates
 from .gpt_image_client import GPTImageClientError
 from .service import banana_slides_service, resolve_project_file
@@ -88,7 +88,11 @@ class GenerateDeckImagesBody(BaseModel):
     concurrency: Optional[int] = Field(default=None, ge=1, le=6)
 
 
+DetailLevel = Literal["concise", "default", "detailed"]
+
+
 class GenerateSinglePageBody(BaseModel):
+    detail_level: Optional[DetailLevel] = None
     use_cover_as_ref: bool = True
     material_ids: List[str] = Field(default_factory=list)
     extra_instruction: str = ""
@@ -103,9 +107,11 @@ class MaskBBox(BaseModel):
 
 class EditPageImageBody(BaseModel):
     edit_instruction: str = ""
-    edit_mode: str = "redraw"  # redraw | erase
-    mask_bboxes: List[MaskBBox] = Field(default_factory=list)
-    material_ids: List[str] = Field(default_factory=list)
+    edit_mode: Literal["redraw", "erase", "replace"] = "redraw"
+    detail_level: Optional[DetailLevel] = None
+    version: Optional[int] = Field(None, ge=1)
+    mask_bboxes: List[MaskBBox] = Field(default_factory=list, max_length=12)
+    material_ids: List[str] = Field(default_factory=list, max_length=7)
 
 
 def _handle_service_error(exc: Exception) -> HTTPException:
@@ -150,6 +156,13 @@ async def courseware_artwork_page(
     pid = project_key(user.id, "banana", source_id)
     async with AsyncSessionLocal() as db:
         linked = await db.scalar(select(Project.project_id).filter_by(user_id=user.id, project_id=pid))
+        if linked and request.query_params.get("source") == "1":
+            rows = await db.execute(select(SlideData.slide_id, SlideData.slide_metadata).filter_by(project_id=pid))
+            artwork["linked_slides"] = {
+                str(meta["source_page_id"]): {"id": sid, "version": meta.get("source_version")}
+                for sid, meta in rows if meta and meta.get("source_page_id")
+                and meta.get("source_kind") == "banana" and meta.get("source_id", source_id) == source_id
+            }
     if linked and request.query_params.get("source") != "1":
         return _apply_no_store_headers(RedirectResponse(f"/projects/{linked}/edit", status_code=303))
 
@@ -496,6 +509,7 @@ async def generate_single_page(
             use_cover_as_ref=body.use_cover_as_ref,
             material_ids=body.material_ids,
             extra_instruction=body.extra_instruction,
+            detail_level=body.detail_level,
         )
         return {"success": True, "page": page}
     except Exception as exc:
@@ -515,6 +529,8 @@ async def edit_page_image(
             project_id,
             page_id,
             edit_instruction=body.edit_instruction,
+            detail_level=body.detail_level,
+            expected_version=body.version,
             mask_bboxes=[b.model_dump() for b in body.mask_bboxes],
             edit_mode=body.edit_mode,
             material_ids=body.material_ids,

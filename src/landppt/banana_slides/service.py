@@ -15,8 +15,8 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from PIL import Image
-from sqlalchemy import delete, inspect, select
+from PIL import Image, ImageOps
+from sqlalchemy import delete, inspect, or_, select, update
 from sqlalchemy.orm import selectinload
 
 from ..ai.base import AIMessage, MessageRole
@@ -33,6 +33,7 @@ from .gpt_image_client import (
 from .models import BananaMaterial, BananaPage, BananaPageVersion, BananaProject
 from .presets import BUILTIN_STYLE_PRESETS, resolve_effective_style_prompt
 from .prompts import (
+    DETAIL_LEVEL_SPECS,
     build_descriptions_generation_prompt,
     build_descriptions_refine_prompt,
     build_outline_generation_prompt,
@@ -431,6 +432,8 @@ class BananaSlidesService:
         self, user_id: int, project_id: str, filename: str, raw_bytes: bytes, note: str = ""
     ) -> Dict[str, Any]:
         png_bytes = await asyncio.to_thread(self._validate_and_encode_image, raw_bytes)
+        async with AsyncSessionLocal() as session:
+            await self._load_project(session, user_id, project_id)
         mat_id = str(uuid.uuid4())
         rel_path = f"materials/{mat_id}.png"
         full_path = resolve_project_file(user_id, project_id, rel_path)
@@ -960,6 +963,19 @@ class BananaSlidesService:
         finally:
             state.finished_at = time.time()
 
+    @staticmethod
+    async def _claim_page(session, page: BananaPage) -> None:
+        """Serialize generation, local replacements and AI edits for one image version."""
+        claimed = await session.execute(update(BananaPage).where(
+            BananaPage.id == page.id, BananaPage.project_id == page.project_id,
+            BananaPage.current_version_number == page.current_version_number,
+            # A process interruption must not leave this page locked permanently.
+            or_(BananaPage.status != "GENERATING", BananaPage.updated_at < time.time() - 3600),
+        ).values(status="GENERATING", error_message=None, updated_at=time.time()))
+        if claimed.rowcount != 1:
+            raise ValueError("本页正在绘制或原图已更新，请稍后刷新再试")
+        await session.commit()
+
     async def _finish_interrupted_page(
         self, user_id: int, project_id: str, page_id: str, reason: BaseException,
     ) -> None:
@@ -991,6 +1007,7 @@ class BananaSlidesService:
         use_cover_as_ref: bool = True,
         material_ids: Optional[List[str]] = None,
         extra_instruction: str = "",
+        detail_level: Optional[str] = None,
     ) -> Dict[str, Any]:
         img_cfg = await resolve_gpt_image_config(user_id)
         client = GPTImageClient(img_cfg)
@@ -1001,10 +1018,6 @@ class BananaSlidesService:
             if not page:
                 raise KeyError("页面不存在")
 
-            page.status = "GENERATING"
-            page.error_message = None
-            await session.commit()
-
             page_index = page.order_index + 1
             total_pages = max(1, len(project.pages))
             page_desc = page.compose_full_description()
@@ -1013,7 +1026,8 @@ class BananaSlidesService:
             resolution = project.resolution
             language = project.language
             extra_req = "\n".join(
-                part for part in (project.extra_requirements or "", extra_instruction or "") if part.strip()
+                part for part in (project.extra_requirements or "", DETAIL_LEVEL_SPECS.get(detail_level, ""),
+                                  extra_instruction or "") if part.strip()
             )
 
             # Collect reference images (style ref or cover anchor + optional materials)
@@ -1038,37 +1052,44 @@ class BananaSlidesService:
 
             has_materials = False
             if material_ids:
-                mat_map = {m.id: m for m in project.materials}
+                mat_map = {m.id: m for m in project.materials if m.user_id == user_id}
                 for mid in material_ids:
                     mat = mat_map.get(mid)
-                    if mat:
-                        mp = resolve_project_file(user_id, project_id, mat.file_path)
-                        if mp.is_file():
-                            ref_paths.append(mp)
-                            has_materials = True
-
-        prompt = build_slide_image_prompt(
-            page_description=page_desc,
-            style_prompt=style_prompt,
-            aspect_ratio=aspect_ratio,
-            page_index=page_index,
-            total_pages=total_pages,
-            has_style_ref_image=has_style_ref,
-            has_material_images=has_materials,
-            language=language,
-            extra_requirements=extra_req,
-        )
+                    if not mat:
+                        raise ValueError("参考素材不可用，请重新选择")
+                    mp = resolve_project_file(user_id, project_id, mat.file_path)
+                    if not mp.is_file():
+                        raise FileNotFoundError("参考素材文件不存在，请重新选择")
+                    ref_paths.append(mp)
+                    has_materials = True
+                if len(ref_paths) > (6 if img_cfg.is_chat_completions else 8):
+                    raise ValueError("当前绘图服务无法处理这么多参考素材，请减少选图数量")
+            prompt = build_slide_image_prompt(
+                page_description=page_desc,
+                style_prompt=style_prompt,
+                aspect_ratio=aspect_ratio,
+                page_index=page_index,
+                total_pages=total_pages,
+                has_style_ref_image=has_style_ref,
+                has_material_images=has_materials,
+                language=language,
+                extra_requirements=extra_req,
+            )
+            version = page.current_version_number
+            await self._claim_page(session, page)
 
         ref_images = []
         try:
             ref_images = await asyncio.to_thread(self._load_pil_images, ref_paths)
+            if has_materials and len(ref_images) != len(ref_paths):
+                raise ValueError("参考素材无法读取，请重新选择")
             png_bytes, _dims = await client.generate_slide_image(
                 prompt=prompt, aspect_ratio=aspect_ratio, resolution=resolution,
                 ref_images=ref_images or None, mask=None,
-                fallback_to_generation_on_edit_unsupported=True,
+                fallback_to_generation_on_edit_unsupported=not has_materials,
             )
             return await self._persist_new_page_version(
-                user_id=user_id, project_id=project_id, page_id=page_id,
+                user_id=user_id, project_id=project_id, page_id=page_id, expected_version=version,
                 png_bytes=png_bytes, prompt_used=prompt,
                 edit_instruction=extra_instruction.strip() if extra_instruction else "",
                 mask_bboxes=None,
@@ -1080,6 +1101,41 @@ class BananaSlidesService:
             for im in ref_images:
                 im.close()
 
+    @staticmethod
+    def _apply_regions(original: Image.Image, boxes: List[Dict[str, float]], *,
+                       replacement: Optional[Image.Image] = None, generated: Optional[bytes] = None) -> bytes:
+        """Keep pixels outside the approved rectangles, even if the model changed the entire image."""
+        width, height = original.size
+        output = original.convert("RGBA")
+        edited = None
+        try:
+            if generated is not None:
+                with Image.open(BytesIO(generated)) as source:
+                    edited = source.convert("RGBA").resize(original.size, Image.Resampling.LANCZOS)
+            for box in boxes:
+                left, top, right, bottom = (
+                    round(box[key] * scale)
+                    for key, scale in (("x1", width), ("y1", height), ("x2", width), ("y2", height))
+                )
+                if left >= right or top >= bottom:
+                    raise ValueError("选区太小，请重新框选")
+                if replacement is not None:
+                    with ImageOps.fit(replacement, (right - left, bottom - top), Image.Resampling.LANCZOS) as patch:
+                        output.alpha_composite(patch, (left, top))
+                elif edited is not None:
+                    bounds = (left, top, right, bottom)
+                    with edited.crop(bounds) as patch:
+                        output.paste(patch, bounds)
+                else:
+                    raise ValueError("未能读取修改结果")
+            buffer = BytesIO()
+            output.save(buffer, "PNG")
+            return buffer.getvalue()
+        finally:
+            output.close()
+            if edited is not None:
+                edited.close()
+
     async def edit_page_image(
         self,
         user_id: int,
@@ -1090,17 +1146,22 @@ class BananaSlidesService:
         mask_bboxes: Optional[List[Dict[str, float]]] = None,
         edit_mode: str = "redraw",
         material_ids: Optional[List[str]] = None,
+        expected_version: Optional[int] = None,
+        detail_level: Optional[str] = None,
     ) -> Dict[str, Any]:
-        if edit_mode not in {"redraw", "erase"}:
-            edit_mode = "redraw"
+        if edit_mode not in {"redraw", "erase", "replace"}:
+            raise ValueError("请选择重绘、擦除或替换配图")
         if edit_mode == "redraw" and not (edit_instruction or "").strip():
             raise ValueError("请输入修改指令")
-        cleaned_bboxes = self._normalize_normalized_bboxes(mask_bboxes)
-        if edit_mode == "erase" and not cleaned_bboxes:
-            raise ValueError("请先在原图上框选要擦除的区域")
-
-        img_cfg = await resolve_gpt_image_config(user_id)
-        client = GPTImageClient(img_cfg)
+        boxes = self._normalize_normalized_bboxes(mask_bboxes)
+        if len(boxes) != len(mask_bboxes or []) or len(boxes) > 12:
+            raise ValueError("选区无效，请在画面内重新框选，最多选择 12 处")
+        if edit_mode in {"erase", "replace"} and not boxes:
+            raise ValueError("请先在原图上框选要修改的区域")
+        if edit_mode == "replace" and len(material_ids or []) != 1:
+            raise ValueError("请选择一张素材替换选区")
+        if len(material_ids or []) > 7:
+            raise ValueError("最多可添加 7 张参考素材")
 
         async with AsyncSessionLocal() as session:
             project = await self._load_project(session, user_id, project_id)
@@ -1109,77 +1170,76 @@ class BananaSlidesService:
                 raise KeyError("页面不存在")
             if not page.current_image_path:
                 raise ValueError("该页尚未生成图片，请先生成后再进行改图")
-
-            current_img_path = resolve_project_file(user_id, project_id, page.current_image_path)
-            if not current_img_path.is_file():
+            version = page.current_version_number
+            if expected_version is not None and version != expected_version:
+                raise ValueError("原图版本已变化，请刷新后再框选")
+            current_path = resolve_project_file(user_id, project_id, page.current_image_path)
+            if not current_path.is_file():
                 raise FileNotFoundError("原幻灯片图片文件不存在")
+            materials = {m.id: m for m in project.materials if m.user_id == user_id}
+            paths = [current_path]
+            for key in material_ids or []:
+                mat = materials.get(key)
+                if not mat:
+                    raise ValueError("参考素材不可用，请重新选择")
+                path = resolve_project_file(user_id, project_id, mat.file_path)
+                if not path.is_file():
+                    raise FileNotFoundError("参考素材文件不存在，请重新选择")
+                paths.append(path)
 
-            page.status = "GENERATING"
-            page.error_message = None
-            await session.commit()
-
-            orig_desc = page.compose_full_description()
-            style_prompt = resolve_effective_style_prompt(project.style_preset_id, project.style_prompt)
-            aspect_ratio = project.aspect_ratio
-            resolution = project.resolution
-            language = project.language
-
-            mat_paths: List[Path] = []
-            if material_ids:
-                mat_map = {m.id: m for m in project.materials}
-                for mid in material_ids:
-                    mat = mat_map.get(mid)
-                    if mat:
-                        mp = resolve_project_file(user_id, project_id, mat.file_path)
-                        if mp.is_file():
-                            mat_paths.append(mp)
-
-        prompt = build_slide_edit_prompt(
-            edit_instruction=edit_instruction,
-            original_description=orig_desc,
-            style_prompt=style_prompt,
-            edit_mode=edit_mode,
-            has_mask=bool(cleaned_bboxes),
-            mask_bboxes=cleaned_bboxes or None,
-            has_materials=bool(mat_paths),
-            language=language,
-        )
-
-        ref_images = []
-        mask_image: Optional[Image.Image] = None
-        try:
-            ref_images = await asyncio.to_thread(self._load_pil_images, [current_img_path])
-            if not ref_images:
-                raise ValueError("无法读取原始图片，请检查原图并重试")
-            if mat_paths:
-                ref_images.extend(await asyncio.to_thread(self._load_pil_images, mat_paths))
-            if cleaned_bboxes:
-                mask_image = await asyncio.to_thread(
-                    build_alpha_mask_from_normalized_bboxes, ref_images[0].size, cleaned_bboxes,
+            prompt = ""
+            client = None
+            if edit_mode != "replace":
+                config = await resolve_gpt_image_config(user_id)
+                if not config.is_configured or config.is_dalle3 or (boxes and config.is_chat_completions):
+                    raise ValueError("当前绘图服务未配置或不支持选区编辑。可直接替换配图，或请管理员启用图片编辑接口。")
+                if config.is_chat_completions and len(paths) > 6:
+                    raise ValueError("当前绘图服务最多支持 5 张附加参考图")
+                client = GPTImageClient(config)
+                instruction = edit_instruction.strip()
+                if detail_level and edit_mode == "redraw":
+                    instruction += "\n" + DETAIL_LEVEL_SPECS[detail_level]
+                prompt = build_slide_edit_prompt(
+                    edit_instruction=instruction,
+                    original_description=page.compose_full_description(),
+                    style_prompt=resolve_effective_style_prompt(project.style_preset_id, project.style_prompt),
+                    edit_mode=edit_mode, has_mask=bool(boxes), mask_bboxes=boxes or None,
+                    has_materials=len(paths) > 1, language=project.language,
                 )
-            png_bytes, _dims = await client.generate_slide_image(
-                prompt=prompt, aspect_ratio=aspect_ratio, resolution=resolution,
-                ref_images=ref_images, mask=mask_image,
-                fallback_to_generation_on_edit_unsupported=False,
-            )
-            label = (
-                f"[智能擦除] {edit_instruction.strip() or '擦除框选区域'}"
-                if edit_mode == "erase"
-                else (f"[框选重绘] {edit_instruction.strip()}" if cleaned_bboxes else edit_instruction.strip())
-            )
+            aspect_ratio, resolution = project.aspect_ratio, project.resolution
+            await self._claim_page(session, page)
+
+        refs: List[Image.Image] = []
+        mask = None
+        try:
+            refs = await asyncio.to_thread(self._load_pil_images, paths)
+            if len(refs) != len(paths):
+                raise ValueError("无法读取原始图片或素材，请重新选择")
+            if client is None:
+                png = await asyncio.to_thread(self._apply_regions, refs[0], boxes, replacement=refs[1])
+                label = "[替换配图] " + materials[material_ids[0]].filename
+            else:
+                if boxes:
+                    mask = await asyncio.to_thread(build_alpha_mask_from_normalized_bboxes, refs[0].size, boxes, expand_px=0)
+                png, _ = await client.generate_slide_image(
+                    prompt=prompt, aspect_ratio=aspect_ratio, resolution=resolution,
+                    ref_images=refs, mask=mask, fallback_to_generation_on_edit_unsupported=False,
+                )
+                if boxes:
+                    png = await asyncio.to_thread(self._apply_regions, refs[0], boxes, generated=png)
+                label = ("[智能擦除] " if edit_mode == "erase" else "[框选重绘] " if boxes else "") + edit_instruction.strip()
             return await self._persist_new_page_version(
-                user_id=user_id, project_id=project_id, page_id=page_id,
-                png_bytes=png_bytes, prompt_used=prompt, edit_instruction=label,
-                mask_bboxes=cleaned_bboxes or None,
+                user_id=user_id, project_id=project_id, page_id=page_id, expected_version=version,
+                png_bytes=png, prompt_used=prompt, edit_instruction=label, mask_bboxes=boxes or None,
             )
         except (Exception, asyncio.CancelledError) as exc:
             await self._finish_interrupted_page(user_id, project_id, page_id, exc)
             raise
         finally:
-            for im in ref_images:
-                im.close()
-            if mask_image is not None:
-                mask_image.close()
+            for ref in refs:
+                ref.close()
+            if mask is not None:
+                mask.close()
 
     async def list_page_versions(self, user_id: int, project_id: str, page_id: str) -> List[Dict[str, Any]]:
         async with AsyncSessionLocal() as session:
@@ -1201,6 +1261,8 @@ class BananaSlidesService:
             if not page:
                 raise KeyError("页面不存在")
 
+            if page.status == "GENERATING":
+                raise ValueError("本页正在绘制，请在完成后恢复版本")
             stmt = select(BananaPageVersion).where(
                 BananaPageVersion.project_id == project_id,
                 BananaPageVersion.page_id == page_id,
@@ -1270,6 +1332,7 @@ class BananaSlidesService:
         prompt_used: str,
         edit_instruction: str,
         mask_bboxes: Optional[List[Dict[str, float]]],
+        expected_version: Optional[int] = None,
     ) -> Dict[str, Any]:
         async with AsyncSessionLocal() as session:
             project = await self._load_project(session, user_id, project_id)
@@ -1277,6 +1340,8 @@ class BananaSlidesService:
             if not page:
                 raise KeyError("页面不存在")
 
+            if expected_version is not None and (page.current_version_number != expected_version or page.status != "GENERATING"):
+                raise ValueError("原图已变化，未覆盖新版本。请刷新后重新框选")
             stmt = select(BananaPageVersion).where(BananaPageVersion.page_id == page_id)
             existing_versions = (await session.execute(stmt)).scalars().all()
             next_ver = max((v.version_number for v in existing_versions), default=0) + 1
@@ -1338,13 +1403,11 @@ class BananaSlidesService:
             if not isinstance(b, dict):
                 continue
             try:
-                x1 = max(0.0, min(1.0, float(b["x1"])))
-                y1 = max(0.0, min(1.0, float(b["y1"])))
-                x2 = max(0.0, min(1.0, float(b["x2"])))
-                y2 = max(0.0, min(1.0, float(b["y2"])))
+                x1, y1, x2, y2 = (float(b[key]) for key in ("x1", "y1", "x2", "y2"))
             except (KeyError, TypeError, ValueError):
                 continue
-            if x2 - x1 >= 0.01 and y2 - y1 >= 0.01:
+            if (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1
+                    and round(x2 - x1, 6) >= 0.01 and round(y2 - y1, 6) >= 0.01):
                 result.append({"x1": round(x1, 4), "y1": round(y1, 4), "x2": round(x2, 4), "y2": round(y2, 4)})
         return result
 

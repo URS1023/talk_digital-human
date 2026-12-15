@@ -17,6 +17,8 @@ import {
 } from 'antd';
 import {
   DownloadOutlined,
+  ShareAltOutlined,
+  VideoCameraOutlined,
   FilePdfOutlined,
   FilePptOutlined,
   FullscreenOutlined,
@@ -98,7 +100,8 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
   // Original image tools
   const [selectMode, setSelectMode] = useState(false);
   const [maskBBoxes, setMaskBBoxes] = useState<MaskBBox[]>([]);
-  const [editMode, setEditMode] = useState<'redraw' | 'erase'>('redraw');
+  const [editMode, setEditMode] = useState<'redraw' | 'erase' | 'replace'>('redraw');
+  const [detailLevels, setDetailLevels] = useState<Record<string, string>>({});
   const [editInstruction, setEditInstruction] = useState('');
   const [pickedMaterialIds, setPickedMaterialIds] = useState<string[]>([]);
   const [versions, setVersions] = useState<BananaPageVersionItem[]>([]);
@@ -127,12 +130,17 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
   const taskRunning = activeProject.active_task?.status === 'running';
   const ready = pages.length > 0 && completedCount === pages.length && !taskRunning && !pages.some(page => page.status === 'GENERATING');
   const autoOpen = ready && !maintenance;
+  const linkedSlide = initial.linked_slides?.[selectedPage?.id ?? ''];
+  const deliveryId = encodeURIComponent(linkedProject || activeProject.id);
+  const deliveryKind = linkedProject ? 'landppt' : 'banana';
+  const canDeliver = !!linkedProject || completedCount > 0;
+  const pageDetail = detailLevels[selectedPage?.id ?? ''] ?? 'default';
   const openDeck = async (replace = false) => {
     setOpeningError('');
     setBusyAction('unify');
     try {
       if (linkedProject) {
-        const slide = new URLSearchParams(location.search).get('slide');
+        const slide = linkedSlide?.id || (!initial.linked_slides && new URLSearchParams(location.search).get('slide'));
         const target = '/projects/' + encodeURIComponent(linkedProject) + '/edit';
         const href = target + (slide ? '?slide=' + encodeURIComponent(slide) : '');
         if (replace) location.replace(href);
@@ -155,14 +163,18 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
     if (selectedPage?.id) url.searchParams.set('page', selectedPage.id);
     else url.searchParams.delete('page');
     if (maintenance) url.searchParams.set('source', '1');
+    if (linkedSlide) url.searchParams.set('slide', linkedSlide.id);
+    else if (initial.linked_slides) url.searchParams.delete('slide');
     history.replaceState(history.state, '', url);
-  }, [step, selectedPage?.id, maintenance]);
+  }, [step, selectedPage?.id, maintenance, linkedSlide?.id]);
 
   // Keep draft fields and versions synchronized when switching active slide
   useEffect(() => {
     setMaskBBoxes([]);
     setSelectMode(false);
     setEditInstruction('');
+    setPickedMaterialIds([]);
+    setEditMode('redraw');
     if (!selectedPage || step !== 'studio' || autoOpen) {
       setVersions([]);
       return;
@@ -407,6 +419,7 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
     try {
       const updatedPage = await bananaApi.generateSinglePage(activeProject.id, pageId, {
         use_cover_as_ref: useCoverAsRef,
+        detail_level: detailLevels[pageId] ?? 'default',
         material_ids: pickedMaterialIds,
       });
       setActiveProject(prev =>
@@ -427,7 +440,8 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
 
   const handleEditCurrentPage = async () => {
     if (!selectedPage || taskRunning || busyAction) return;
-    if (editMode === 'erase' && !maskBBoxes.length) return void message.warning('请先在原图上框选要擦除的区域');
+    if (editMode !== 'redraw' && !maskBBoxes.length) return void message.warning('请先在原图上框选区域');
+    if (editMode === 'replace' && pickedMaterialIds.length !== 1) return void message.warning('请选择一张配图');
     if (editMode === 'redraw' && !editInstruction.trim()) {
       message.warning('请输入自然语言修改指令');
       return;
@@ -437,6 +451,8 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
       const updatedPage = await bananaApi.editPageImage(activeProject.id, selectedPage.id, {
         edit_instruction: editInstruction.trim(),
         edit_mode: editMode,
+        version: selectedPage.current_version_number,
+        detail_level: pageDetail,
         mask_bboxes: maskBBoxes,
         material_ids: pickedMaterialIds,
       });
@@ -481,14 +497,18 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
   };
 
   const handleUploadMaterial = async (file: File) => {
-    if (!activeProject) return;
+    if (!activeProject || busyAction || taskRunning) return;
+    if (editMode !== 'replace' && pickedMaterialIds.length >= 7) return void message.warning('最多选择 7 张参考素材，请先取消部分选择。');
+    setBusyAction('upload');
     try {
       const mat = await bananaApi.uploadMaterial(activeProject.id, file);
       setActiveProject(prev => (prev ? { ...prev, materials: [mat, ...(prev.materials || [])] } : prev));
-      setPickedMaterialIds(prev => [...prev, mat.id]);
+      setPickedMaterialIds(prev => editMode === 'replace' ? [mat.id] : [...prev, mat.id].slice(-7));
       message.success('素材已上传并选中');
     } catch (err) {
       message.error((err as Error).message || '素材上传失败');
+    } finally {
+      setBusyAction('');
     }
   };
 
@@ -520,7 +540,7 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
       : 0;
 
   return (
-    <div className="banana-studio ac-wizard-wrap">
+    <div className={'banana-studio ac-wizard-wrap' + (step === 'studio' ? ' banana-studio--editing' : '')}>
       <div className="ac-ambient-bg" aria-hidden="true">
         <div className="ac-ambient-blob ac-ambient-blob--blue" />
         <div className="ac-ambient-blob ac-ambient-blob--pink" />
@@ -528,7 +548,7 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
         <div className="ac-glass-ring ac-glass-ring--left" />
         <div className="ac-glass-ring ac-glass-ring--right" />
       </div>
-      <div className="banana-header">
+      <header className="banana-header">
         <div className="banana-title-group">
           <div>
             <h1>{activeProject.title}</h1>
@@ -540,11 +560,21 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
             onChange={async value => { if (await pendingSave.current) setStep(value); }}
             options={Object.entries(stages).map(([value, label]) => ({ value, label }))} />
           <Button href="/library/images">图像课件</Button>
-          {(linkedProject || ready) && <Button type="primary" loading={busyAction === 'unify'} disabled={!!busyAction}
+          {(linkedProject || ready) && <Button type="default" loading={busyAction === 'unify'} disabled={!!busyAction}
             onClick={() => void openDeck()}>{linkedProject ? '返回课件' : '打开课件'}</Button>}
+          {step === 'studio' && <>
+            <Button disabled={!canDeliver || !!busyAction || taskRunning} icon={<VideoCameraOutlined aria-hidden />}
+              href={'/video-studio?source=' + deliveryKind + '&project=' + deliveryId} target="_blank" rel="noopener">转成视频</Button>
+            <Button type="primary" disabled={!canDeliver || !!busyAction || taskRunning} icon={<ShareAltOutlined aria-hidden />}
+              href={'/distribution?kind=' + deliveryKind + '&id=' + deliveryId} target="_blank" rel="noopener">分享</Button>
+          </>}
         </Space>
-      </div>
-      {linkedProject && <Alert type="info" showIcon title="这里修改的是原图。返回课件后，可逐页对比并采用新版本。"/>}
+      </header>
+      {linkedProject && <div className="banana-link-note">
+        视频和分享沿用主课件。修改原图后，请先核对并采用新版本。
+        {linkedSlide && linkedSlide.version !== selectedPage?.current_version_number &&
+          <Button size="small" href={'/projects/' + deliveryId + '/studio?slide=' + encodeURIComponent(linkedSlide.id)}>核对本页原图</Button>}
+      </div>}
       {openingError && <Alert type="error" showIcon title={openingError} />}
       {failedSaveCount > 0 && <Alert type="error" showIcon title={failedSaveCount + ' 页修改未保存，请重试后再继续。'}
         action={<Button onClick={() => {
@@ -586,7 +616,7 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
           handleGenerateDescriptions={handleGenerateDescriptions} handleInlinePagePatch={handleInlinePagePatch}
           handleStartDeckGeneration={handleStartDeckGeneration} refine={handleRefineDescriptions} />}
       </Suspense>
-      {step === 'studio' && completedCount > 0 && <Space wrap>
+      {step === 'studio' && completedCount > 0 && <Space wrap className="banana-export-actions">
         <Button icon={<FullscreenOutlined />} onClick={() => setSlideshowOpen(true)}>预览原图</Button>
         <Button icon={<FilePptOutlined />} href={bananaApi.pptxExportUrl(activeProject.id)} download>下载原稿 PPTX</Button>
         <Button icon={<FilePdfOutlined />} href={bananaApi.pdfExportUrl(activeProject.id)} download>下载原稿 PDF</Button>
@@ -620,6 +650,8 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
                 key={page.id}
                 type="button"
                 className={`banana-thumb-item${selectedPage?.id === page.id ? ' is-active' : ''}`}
+                aria-current={selectedPage?.id === page.id ? 'page' : undefined}
+                disabled={!!busyAction}
                 onClick={() => setSelectedPageId(page.id)}
               >
                 <div className="banana-thumb-preview">
@@ -642,7 +674,7 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
           </div>
 
           {/* Center Stage */}
-          <div>
+          <div className="banana-main-canvas">
             {selectedPage ? (
               <Space orientation="vertical" size={12} style={{ width: '100%' }}>
                 {selectedPage.error_message && (
@@ -650,6 +682,7 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
                 )}
 
                 <MaskCanvas
+                  key={selectedPage.id}
                   imageUrl={selectedPage.image_url}
                   title={selectedPage.title}
                   aspectRatio={activeProject.aspect_ratio}
@@ -657,7 +690,7 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
                   onToggleSelectMode={setSelectMode}
                   bboxes={maskBBoxes}
                   onChangeBBoxes={setMaskBBoxes}
-                  busy={busyAction === `gen-${selectedPage.id}` || busyAction === 'edit-page'}
+                  busy={!!busyAction || taskRunning}
                   onOpenFullscreen={() => setSlideshowOpen(true)}
                 />
 
@@ -700,36 +733,52 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
 
           {/* Current page tools */}
           <div className="banana-inspector-col">
+            <strong>AI 编辑与选区</strong>
+            {selectedPage && <div className="banana-page-depth">
+              <span>本页详略</span>
+              <Segmented block aria-label="本页详略" value={pageDetail} disabled={!!busyAction || taskRunning}
+                onChange={level => setDetailLevels(prev => ({ ...prev, [selectedPage.id]: String(level) }))}
+                options={[{ label: '视觉精简', value: 'concise' }, { label: '适中', value: 'default' }, { label: '内容充实', value: 'detailed' }]} />
+            </div>}
             <Tabs
               size="small"
               items={[
                 {
                   key: 'vibe',
-                  label: '修改原图',
+                  label: '选区编辑',
                   children: (
                     <Space orientation="vertical" size={12} style={{ width: '100%' }}>
                       <Segmented
                         block
                         value={editMode}
-                        onChange={v => setEditMode(v as 'redraw' | 'erase')}
+                        aria-label="原图编辑方式"
+                        disabled={!!busyAction || taskRunning}
+                        onChange={v => {
+                          setEditMode(v as typeof editMode);
+                          if (v === 'replace') setPickedMaterialIds(prev => prev.slice(0, 1));
+                        }}
                         options={[
-                          { label: '局部 / 整页重绘', value: 'redraw' },
-                          { label: '框选智能擦除', value: 'erase' },
+                          { label: 'AI 重绘', value: 'redraw' },
+                          { label: '擦除选区', value: 'erase' },
+                          { label: '替换配图', value: 'replace' },
                         ]}
                       />
 
                       {maskBBoxes.length > 0 ? (
                         <Alert
                           type="info"
-                          title={`已锁定 ${maskBBoxes.length} 处框选区域，将优先修改框选内画面并保持其余部分不变`}
+                          title={`已选 ${maskBBoxes.length} 处区域，框外画面保持不变`}
                         />
                       ) : (
                         <div style={{ fontSize: 12, color: 'var(--lp-secondary)' }}>
-                          提示：点击画布上方「框选局部区域」可直接拉框指定修改位置；不框选则对整页执行自然语言精修。
+                          {editMode === 'redraw' ? '画布上拖动框选可局部重绘。未框选时会重绘整页。' : '在画布上选择「框选局部区域」后，拖动指定修改位置。'}
                         </div>
                       )}
 
+                      {editMode !== 'replace' && <>
                       <Input.TextArea
+                        aria-label="原图修改要求"
+                        disabled={!!busyAction || taskRunning}
                         rows={4}
                         value={editInstruction}
                         onChange={e => setEditInstruction(e.target.value)}
@@ -753,9 +802,10 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
                         ))}
                       </div>
 
+                      </>}
                       <div>
                         <Space style={{ justifyContent: 'space-between', width: '100%', marginBottom: 6 }}>
-                          <span style={{ fontSize: 12, fontWeight: 600 }}>附加参考素材（可多选）</span>
+                          <span style={{ fontSize: 12, fontWeight: 600 }}>{editMode === 'replace' ? '选择一张配图' : '参考素材（最多 7 张）'}</span>
                           <>
                             <input
                               ref={materialFileRef}
@@ -768,7 +818,7 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
                                 e.target.value = '';
                               }}
                             />
-                            <Button size="small" icon={<UploadOutlined />} onClick={() => materialFileRef.current?.click()}>
+                            <Button size="small" disabled={!!busyAction || taskRunning} icon={<UploadOutlined />} onClick={() => materialFileRef.current?.click()}>
                               上传素材
                             </Button>
                           </>
@@ -782,11 +832,10 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
                                   <button
                                     type="button"
                                     className={`banana-material-tile${picked ? ' is-picked' : ''}`}
-                                    onClick={() =>
-                                      setPickedMaterialIds(prev =>
-                                        prev.includes(mat.id) ? prev.filter(id => id !== mat.id) : [...prev, mat.id],
-                                      )
-                                    }
+                                    aria-pressed={picked}
+                                    disabled={!!busyAction || taskRunning || (!picked && editMode !== 'replace' && pickedMaterialIds.length >= 7)}
+                                    onClick={() => setPickedMaterialIds(prev => prev.includes(mat.id)
+                                      ? prev.filter(id => id !== mat.id) : editMode === 'replace' ? [mat.id] : [...prev, mat.id])}
                                   >
                                     <img src={mat.url} alt={mat.filename} />
                                   </button>
@@ -808,8 +857,9 @@ function ArtworkSession({ initial, linkedProject }: { initial: BananaProjectItem
                         loading={busyAction === 'edit-page'}
                         onClick={() => void handleEditCurrentPage()}
                       >
-                        {editMode === 'erase' ? '擦除选区' : '按要求重绘'}
+                        {editMode === 'erase' ? '确认擦除' : editMode === 'replace' ? '应用配图' : '按要求重绘'}
                       </Button>
+                      <small>{editMode === 'replace' ? '本地裁切并填满选区，无需调用模型。' : 'AI 修改可能产生绘图费用。'}新版本可在「版本」中恢复。</small>
                     </Space>
                   ),
                 },

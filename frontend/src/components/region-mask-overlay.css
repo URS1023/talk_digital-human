@@ -1,0 +1,31 @@
+.region-mask-overlay { position: absolute; inset: 0; z-index: 3; pointer-events: none; user-select: none; }
+.region-mask-overlay[data-enabled="true"] { cursor: crosshair; touch-action: none; pointer-events: auto; }
+.region-mask-overlay:focus-visible { outline: 3px solid #266cfa; outline-offset: -3px; }
+.region-mask-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #3873ff;
+  background: #4d82ff26;
+  box-shadow: 0 0 0 1px #fff, inset 0 0 0 1px #ffffffa6;
+  color: white;
+  border-radius: 3px;
+  cursor: move;
+}
+.region-mask-box:focus-visible { outline: 3px solid #172554; outline-offset: 1px; }
+.region-mask-box > span { position: absolute; top: 3px; left: 3px; background: #1d4ed8; padding: 0 5px; border-radius: 4px; font-size: 12px; line-height: 20px; }
+.region-mask-box > button {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  padding: 0;
+  width: 24px;
+  height: 24px;
+  color: #fff;
+  font-size: 12px;
+  border: 0;
+  background: #122037e6;
+  border-radius: 5px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.region-mask-box > i { position: absolute; right: -5px; bottom: -5px; cursor: nwse-resize; border: 2px solid #fff; border-radius: 4px; background: #2359d5; width: 14px; height: 14px; }

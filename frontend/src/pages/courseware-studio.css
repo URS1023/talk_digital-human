@@ -29,7 +29,7 @@
 .cw-mini { aspect-ratio: 16/9; background: var(--cw-ice); border-radius: 6px; overflow: hidden; box-shadow: 0 1px 5px #0c244c19; }
 .cw-rail span, .cw-grid button span { display: block; padding-top: 5px; }
 .cw-rail b { font-variant-numeric: tabular-nums; color: #417be5; margin-right: 8px; }
-.cw-work { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 14px clamp(12px, 2vw, 36px) 20px; }
+.cw-work { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px clamp(6px, .85vw, 16px) 10px; }
 .cw-context b { flex: 1; }
 .cw-context .ant-tag { margin: 0; }
 .cw-canvas-wrap { flex: 1; display: grid; place-items: center; min-height: 0; container-type: size; }

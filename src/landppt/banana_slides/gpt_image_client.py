@@ -212,7 +212,8 @@ def build_alpha_mask_from_normalized_bboxes(
         x1, x2 = max(0, min(x1, w)), max(0, min(x2, w))
         y1, y2 = max(0, min(y1, h)), max(0, min(y2, h))
         if x2 > x1 and y2 > y1:
-            draw.rectangle([x1, y1, x2, y2], fill=(0, 0, 0, 0))
+            # PIL rectangles include the last pixel. Normalized boxes are half-open.
+            draw.rectangle([x1, y1, x2 - 1, y2 - 1], fill=(0, 0, 0, 0))
     return mask
 
 
@@ -330,6 +331,10 @@ class GPTImageClient:
                 "未配置 OpenAI 图像生成 API Key，请先在「系统配置 → 图片服务 → OpenAI 图像生成」中填写。"
             )
 
+        if mask is not None and (not ref_images or self.config.is_chat_completions or self.config.is_dalle3):
+            raise GPTImageClientError("当前绘图服务不支持蒙版编辑，请联系管理员启用图片编辑接口。")
+        if ref_images and self.config.is_dalle3 and not fallback_to_generation_on_edit_unsupported:
+            raise GPTImageClientError("当前绘图服务不支持参考图，请联系管理员更换绘图服务。")
         if self.config.is_chat_completions:
             return await self._call_chat_completions(prompt, ref_images=ref_images)
 
@@ -343,6 +348,7 @@ class GPTImageClient:
                     ref_images=ref_images or [],
                     sizes=sizes,
                     mask=mask,
+                    allow_reference_fallback=fallback_to_generation_on_edit_unsupported,
                 )
             except GPTImageClientError as exc:
                 if (
@@ -393,6 +399,7 @@ class GPTImageClient:
         ref_images: List[Image.Image],
         sizes: List[str],
         mask: Optional[Image.Image] = None,
+        allow_reference_fallback: bool = True,
     ) -> Tuple[bytes, Tuple[int, int]]:
         """Try `/images/edits` with smart fallback across size, mask, and multi-image syntax."""
         attempts: List[Tuple[str, List[Image.Image], Optional[Image.Image], bool]] = []
@@ -405,10 +412,10 @@ class GPTImageClient:
         if fallback_size != primary_size:
             attempts.append((fallback_size, ref_images[:8], mask, len(ref_images) > 1))
         # Attempt 3: single primary image without array syntax if multi-image rejected
-        if len(ref_images) > 1:
+        if len(ref_images) > 1 and allow_reference_fallback:
             attempts.append((fallback_size, ref_images[:1], mask, False))
-        # Attempt 4: drop mask if proxy rejects alpha mask (prompt still carries exact normalized coords)
-        if mask is not None:
+        # Fully specified edits may retry a supported size but never drop the mask or a reference.
+        if mask is not None and allow_reference_fallback:
             attempts.append((fallback_size, ref_images[:1], None, False))
 
         last_exc: Optional[GPTImageClientError] = None
@@ -425,13 +432,12 @@ class GPTImageClient:
                 last_exc = exc
                 if exc.status_code in {400, 422} and attempt_idx + 1 < len(attempts):
                     logger.warning(
-                        "GPT-Image /images/edits attempt %d failed (HTTP %s, size=%s, refs=%d, mask=%s): %s; retrying fallback",
+                        "GPT-Image /images/edits attempt %d failed (HTTP %s, size=%s, refs=%d, mask=%s), retrying fallback",
                         attempt_idx + 1,
                         exc.status_code,
                         size,
                         len(imgs),
                         bool(active_mask),
-                        str(exc)[:200],
                     )
                     continue
                 raise

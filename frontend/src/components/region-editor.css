@@ -1,0 +1,9 @@
+.region-editor { display: grid; grid-template-columns: minmax(0, 1fr) 282px; align-items: center; gap: 20px; padding-top: 8px; }
+.region-editor__stage { position: relative; width: 100%; aspect-ratio: 16/9; background: white; overflow: hidden; box-shadow: 0 0 0 1px #7386b852, 0 10px 32px #12285014; }
+.region-editor__stage > img { position: absolute; object-fit: contain; }
+.region-editor__controls { display: flex; flex-direction: column; gap: 11px; min-width: 0; }
+.region-editor__controls :is(p, small) { color: var(--ac-ink-secondary, #53627c); margin: 0; line-height: 1.6; }
+@media (max-width: 800px) {
+  .region-editor { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .region-editor__controls { gap: 9px; }
+}

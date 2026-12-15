@@ -85,6 +85,21 @@
         changed,
         setAssistantWidth(width) { if (Number.isFinite(width) && width > 0) { aiWidth = width; changed(); } },
         call(name, ...args) {
+            if (name === 'checkRegionBase' || name === 'syncRegion') {
+                const [slideId, baseline, html] = args;
+                const index = currentSlideIndex;
+                const slide = slidesData[index];
+                if (!slideId || !slide || slide.slide_id !== slideId || currentMode !== 'preview' || saving
+                    || (typeof isAISending !== 'undefined' && isAISending)
+                    || (typeof hasPendingAgentProposal === 'function' && hasPendingAgentProposal(index))
+                    || slide.html_content.trim() !== baseline.trim()) return false;
+                if (name === 'syncRegion') {
+                    if (typeof html !== 'string' || !html.trim()) return false;
+                    syncAppliedSlideHtml(index, html);
+                    changed();
+                }
+                return true;
+            }
             if (name === 'toggleSidebar') return window.LandPPTEditorLayout.toggle();
             if (name === 'openPackageEditor') return window.LandPPTPackageEditor?.open();
             if (name === 'insertNewSlide') contextMenuSlideIndex = Math.max(-1, currentSlideIndex);

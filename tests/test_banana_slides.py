@@ -106,7 +106,7 @@ def test_gpt_image_client_size_and_mask_fallbacks():
     assert len(out_bytes) > 0
     assert calls == [("gen", "2048x1152"), ("gen", "1536x1024")]
 
-    # Test edit fallback when proxy rejects mask
+    # Strict edits can retry a size but must preserve the mask. Legacy best-effort calls opt in to fallback.
     edit_calls = []
 
     async def fake_post_edit(*, prompt, ref_images, size, mask=None, use_array_field=False):
@@ -118,16 +118,16 @@ def test_gpt_image_client_size_and_mask_fallbacks():
     src_img = Image.new("RGBA", (256, 144), (10, 20, 30, 255))
     mask_img = build_alpha_mask_from_normalized_bboxes((256, 144), [{"x1": 0.1, "y1": 0.1, "x2": 0.5, "y2": 0.5}])
     with patch.object(client, "_post_images_edits", side_effect=fake_post_edit):
-        out_bytes, dims = asyncio.run(
-            client.generate_slide_image(
-                prompt="edit box",
-                aspect_ratio="16:9",
-                resolution="2K",
-                ref_images=[src_img],
-                mask=mask_img,
+        with pytest.raises(GPTImageClientError, match="mask unsupported"):
+            asyncio.run(client.generate_slide_image(
+                prompt="edit box", ref_images=[src_img, src_img], mask=mask_img,
                 fallback_to_generation_on_edit_unsupported=False,
-            )
-        )
+            ))
+        assert edit_calls == [("2048x1152", 2, True, True), ("1536x1024", 2, True, True)]
+        out_bytes, dims = asyncio.run(client.generate_slide_image(
+            prompt="edit box", ref_images=[src_img], mask=mask_img,
+            fallback_to_generation_on_edit_unsupported=True,
+        ))
     assert dims == (256, 144)
     assert edit_calls[-1] == ("1536x1024", 1, False, False)
 

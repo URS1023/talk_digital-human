@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useState } from 'react';
+import { RegionMaskOverlay } from '../region-mask-overlay';
 import { Button, Space, Tag, Tooltip } from 'antd';
 import {
   BorderOutlined,
   ClearOutlined,
   CloseOutlined,
-  DeleteOutlined,
   FullscreenOutlined,
   LeftOutlined,
   RightOutlined,
@@ -34,62 +34,24 @@ export function MaskCanvas({
   busy,
   onOpenFullscreen,
 }: MaskCanvasProps) {
-  const stageRef = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<MaskBBox | null>(null);
-  const startPt = useRef<{ x: number; y: number } | null>(null);
-
-  const toNormalized = (event: PointerEvent<HTMLDivElement>) => {
-    const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
-    const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-    return { x, y };
-  };
-
-  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (!selectMode || !imageUrl || busy) return;
-    if ((event.target as HTMLElement).closest('button')) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const pt = toNormalized(event);
-    startPt.current = pt;
-    setDraft({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
-  };
-
-  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (!startPt.current) return;
-    const pt = toNormalized(event);
-    setDraft({
-      x1: Math.min(startPt.current.x, pt.x),
-      y1: Math.min(startPt.current.y, pt.y),
-      x2: Math.max(startPt.current.x, pt.x),
-      y2: Math.max(startPt.current.y, pt.y),
-    });
-  };
-
-  const handlePointerUp = () => {
-    if (!startPt.current) return;
-    if (draft && draft.x2 - draft.x1 >= 0.02 && draft.y2 - draft.y1 >= 0.02) {
-      onChangeBBoxes([...bboxes, draft]);
-    }
-    startPt.current = null;
-    setDraft(null);
-  };
-
-  const cssRatio = aspectRatio.replace(':', ' / ');
+  const [loaded, setLoaded] = useState<{ url: string; ratio: number }>();
+  const [w, h] = aspectRatio.split(':').map(Number);
+  const ratio = loaded?.url === imageUrl && loaded ? loaded.ratio : (w / h || 16 / 9);
 
   return (
     <div className="banana-canvas-shell">
       <div className="banana-canvas-toolbar">
         <Space size={8} wrap>
-          <Tooltip title="开启后可直接在幻灯片上拖拽红框，指定局部重绘或擦除区域">
+          <Tooltip title="拖动框选，方向键移动选区，Shift 加方向键调整大小，Delete 删除">
             <Button
               size="small"
               type={selectMode ? 'primary' : 'default'}
+              aria-pressed={selectMode}
               icon={<BorderOutlined />}
               disabled={!imageUrl || busy}
               onClick={() => onToggleSelectMode(!selectMode)}
             >
-              {selectMode ? '框选模式：已开启（拖拽画框）' : '框选局部区域'}
+              {selectMode ? '结束框选' : '框选局部区域'}
             </Button>
           </Tooltip>
           {bboxes.length > 0 && (
@@ -115,50 +77,15 @@ export function MaskCanvas({
         </Space>
       </div>
 
-      <div
-        ref={stageRef}
-        className={`banana-canvas-stage${selectMode && imageUrl ? ' is-selecting' : ''}`}
-        style={{ aspectRatio: cssRatio }}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-      >
+      <div className="banana-canvas-stage" style={{
+        aspectRatio: ratio, width: 'min(100%, max(180px, calc((100dvh - 295px) * ' + ratio + ')))',
+      }}>
         {imageUrl ? (
           <>
-            <img src={imageUrl} alt={title} draggable={false} className="banana-canvas-img" />
-            {bboxes.map((box, idx) => (
-              <div
-                key={`${box.x1}-${box.y1}-${idx}`}
-                className="banana-mask-box"
-                style={{
-                  left: `${box.x1 * 100}%`,
-                  top: `${box.y1 * 100}%`,
-                  width: `${(box.x2 - box.x1) * 100}%`,
-                  height: `${(box.y2 - box.y1) * 100}%`,
-                }}
-              >
-                <span className="banana-mask-badge">区域 {idx + 1}</span>
-                <button
-                  type="button"
-                  className="banana-mask-remove"
-                  aria-label={`移除区域 ${idx + 1}`}
-                  onClick={() => onChangeBBoxes(bboxes.filter((_, i) => i !== idx))}
-                >
-                  <DeleteOutlined />
-                </button>
-              </div>
-            ))}
-            {draft && (
-              <div
-                className="banana-mask-box is-draft"
-                style={{
-                  left: `${draft.x1 * 100}%`,
-                  top: `${draft.y1 * 100}%`,
-                  width: `${(draft.x2 - draft.x1) * 100}%`,
-                  height: `${(draft.y2 - draft.y1) * 100}%`,
-                }}
-              />
-            )}
+            <img src={imageUrl} alt={title} draggable={false} className="banana-canvas-img"
+              onLoad={e => setLoaded({ url: imageUrl, ratio: e.currentTarget.naturalWidth / e.currentTarget.naturalHeight })} />
+            <RegionMaskOverlay key={imageUrl} enabled={selectMode} disabled={busy} multiple
+              regions={bboxes} onChange={onChangeBBoxes} />
           </>
         ) : (
           <div className="banana-canvas-placeholder">
