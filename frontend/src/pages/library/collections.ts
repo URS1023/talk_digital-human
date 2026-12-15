@@ -1,0 +1,33 @@
+export const collections = {
+  courseware: { title: '常规课件', filter: 'vector', description: '从主题或文档创建的课件' },
+  images: { title: '2K 图像课件', filter: 'banana', description: '正在绘制的原稿和已完成的图像课件' },
+  imports: { title: '导入课件', filter: 'imports', description: '从本地 PPTX 导入的课件' },
+  lessons: { title: '教材课件', filter: 'lessons', description: '由教材按课次生成的课件' },
+  textbooks: { title: '我的教材', filter: 'textbooks', description: '查看原书、拆分章节和编排课次' },
+  videos: { title: '我的视频', filter: 'videos', description: '查看制作进度、重试任务或播放成片' },
+  favorites: { title: '我的收藏', filter: 'favorites', description: '按收藏快速查找常用作品' },
+  all: { title: '全部作品', filter: 'all', description: '跨分类搜索、批量整理和移动文件夹' },
+} as const;
+
+export type Collection = keyof typeof collections;
+export type Filters = { search: string; page: number; status: string; folder: string; sort: string };
+
+export function readFilters(): Filters {
+  const params = new URLSearchParams(location.search);
+  const page = Number(params.get('page'));
+  return {
+    search: params.get('search')?.trim() || '',
+    page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+    status: params.get('status') || '',
+    folder: params.get('folder') || '',
+    sort: params.get('sort') === 'updated' ? 'updated' : 'pinned',
+  };
+}
+
+export function saveFilters(filters: Filters, view: 'cards' | 'list') {
+  const url = new URL(location.href);
+  const values = { ...filters, page: filters.page > 1 ? String(filters.page) : '',
+    sort: filters.sort === 'pinned' ? '' : filters.sort, view: view === 'list' ? view : '' };
+  Object.entries(values).forEach(([key, value]) => value ? url.searchParams.set(key, value) : url.searchParams.delete(key));
+  history.replaceState(history.state, '', url);
+}

@@ -1,0 +1,172 @@
+import { useEffect, useRef, useState } from 'react';
+import { Alert, App, AutoComplete, Button, Checkbox, Empty, Input, Modal, Pagination, Select, Space, Spin } from 'antd';
+import { CloseCircleFilled, FolderOpenOutlined, SearchOutlined } from '@ant-design/icons';
+import { projectStates, useProjectActions } from '../../components/projects';
+import { request } from '../../api';
+import { openImageDeck } from '../../components/courseware/import-pptx';
+import { AssetCard, assetKey, extraStatuses, type Asset } from './asset-card';
+import { collections, readFilters, saveFilters, type Collection, type Filters } from './collections';
+import '../projects.css';
+
+interface Library { items: Asset[]; total: number; page: number; folders: string[] }
+interface Props {
+  collection: Collection; pageSize: number; action: string; href: string;
+  empty: string; statuses?: string[];
+}
+const allStates = [
+  ...Object.entries(projectStates).map(([value, [label]]) => ({ value, label })),
+  ...Object.entries(extraStatuses).map(([value, label]) => ({ value, label })),
+];
+
+export default function LibraryBrowser({ collection, pageSize, action, href, empty, statuses }: Props) {
+  const { message } = App.useApp();
+  const entry = collections[collection];
+  const [filters, setFilters] = useState(readFilters);
+  const [search, setSearch] = useState(filters.search);
+  const [library, setLibrary] = useState<Library | null>(null);
+  const [failure, setFailure] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const [selected, setSelected] = useState<Asset[]>([]);
+  const [view, setView] = useState<'cards' | 'list'>(() => new URLSearchParams(location.search).get('view') === 'list' ? 'list' : 'cards');
+  const [destination, setDestination] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [opening, setOpening] = useState('');
+  const locked = useRef(false);
+  const refresh = () => setRevision(value => value + 1);
+  const { menuItems, renameDialog } = useProjectActions(refresh, async () => refresh());
+  const rows = library?.items || [];
+  const filtered = !!(filters.folder || filters.status || filters.search);
+
+  function change(next: Partial<Filters>) {
+    const updated = { ...filters, page: 1, ...next };
+    setFilters(updated);
+    setSelected([]);
+    setLibrary(null);
+    setFailure('');
+    setLoading(true);
+    saveFilters(updated, view);
+  }
+  function switchView(next: 'cards' | 'list') {
+    setView(next);
+    saveFilters(filters, next);
+  }
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: number | undefined;
+    const params = new URLSearchParams({ ...filters, tab: entry.filter, page: String(filters.page), page_size: String(pageSize) });
+    async function load() {
+      try {
+        const response = await request('/api/workspace/assets?' + params, 'GET', undefined, controller.signal) as Library;
+        if (!Array.isArray(response.items)) throw new Error('作品库暂时不可用');
+        if (controller.signal.aborted) return;
+        setLibrary(response);
+        setFailure('');
+        setSelected(previous => {
+          const keys = new Set(previous.map(assetKey));
+          return response.items.filter(row => keys.has(assetKey(row)));
+        });
+        if (response.page !== filters.page) {
+          const corrected = { ...filters, page: response.page };
+          setFilters(corrected);
+          const current = new URL(location.href);
+          if (response.page > 1) current.searchParams.set('page', String(response.page));
+          else current.searchParams.delete('page');
+          history.replaceState(history.state, '', current);
+        }
+        if (response.items.some(row => row.status === 'in_progress')) {
+          timer = window.setTimeout(() => { if (!document.hidden) void load(); }, 15000);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) setFailure((error as Error).message);
+      } finally { if (!controller.signal.aborted) setLoading(false); }
+    }
+    function visible() { if (!document.hidden) refresh(); }
+    document.addEventListener('visibilitychange', visible);
+    void load();
+    return () => { controller.abort(); window.clearTimeout(timer); document.removeEventListener('visibilitychange', visible); };
+  }, [entry.filter, filters, pageSize, revision]);
+
+  async function organize(items: Asset[], fields: Record<string, string | boolean>) {
+    if (!items.length || locked.current) return;
+    locked.current = true;
+    setSaving(true);
+    try {
+      await request('/api/workspace/assets', 'PATCH', { items: items.map(({ id, kind }) => ({ id, kind })), ...fields });
+      setDestination(null);
+      setSelected([]);
+      refresh();
+      message.success('作品整理已保存');
+    } catch (error) { message.error((error as Error).message); }
+    finally { locked.current = false; setSaving(false); }
+  }
+  async function openImage(id: string, target: Parameters<typeof openImageDeck>[1]) {
+    if (locked.current) return;
+    locked.current = true;
+    setOpening(id);
+    try { await openImageDeck(id, target); }
+    catch (error) { message.error((error as Error).message); }
+    finally { locked.current = false; setOpening(''); }
+  }
+  return <div className="projects-page library-browser">
+    <div className="page-heading">
+      <div><a className="library-parent" href="/projects">作品库</a>
+        <h1>{entry.title}{library && <span className="library-total">共 {library.total} 件</span>}</h1></div>
+      <Button type="primary" href={href}>{action}</Button>
+    </div>
+    <div className="projects-toolbar">
+      <Input.Search className="projects-search" role="searchbox" aria-label="搜索项目" maxLength={255} placeholder="搜索标题、主题或编号"
+        value={search} onChange={event => setSearch(event.target.value)} allowClear={{ clearIcon: <CloseCircleFilled aria-label="清除搜索" /> }}
+        enterButton={<Button aria-label="搜索" title="搜索" icon={<SearchOutlined aria-hidden />} />} onSearch={q => change({ search: q.trim() })} />
+      <div className="projects-status-filter"><label className="sr-only" htmlFor="statusFilter">状态筛选</label>
+        <Select id="statusFilter" value={filters.status} onChange={status => change({ status })}
+          options={[{ value: '', label: '全部状态' }, ...allStates.filter(state => !statuses || statuses.includes(state.value) || filters.status === state.value)]} /></div>
+      <div className="projects-sort-filter"><label className="sr-only" htmlFor="projectSort">排序</label>
+        <Select id="projectSort" value={filters.sort} onChange={sort => change({ sort })}
+          options={[{ value: 'pinned', label: '置顶优先' }, { value: 'updated', label: '最近更新' }]} /></div>
+      <Select aria-label="作品文件夹" className="cw-folder" showSearch optionFilterProp="label" value={filters.folder}
+        onChange={folder => change({ folder })} options={[{ value: '', label: '全部文件夹' },
+          ...Array.from(new Set([...(library?.folders || []), filters.folder])).filter(Boolean).map(value => ({ value, label: value }))]} />
+      {filtered && <Button type="link" onClick={() => { setSearch(''); change({ folder: '', search: '', status: '' }); }}>清除筛选</Button>}
+    </div>
+    {failure && <Alert type="warning" showIcon title={library ? '作品库刷新失败，已保留上次结果' : '无法载入作品'}
+      description={failure} action={<Button onClick={() => { setLoading(true); refresh(); }}>重试</Button>} />}
+    {library && <div className="cw-organize">
+      <Space wrap>
+        <Checkbox disabled={!rows.length || saving} checked={!!rows.length && selected.length === rows.length}
+          indeterminate={selected.length > 0 && selected.length < rows.length} onChange={event => setSelected(event.target.checked ? rows : [])}>本页全选</Checkbox>
+        {selected.length > 0 && <>
+          <Button icon={<FolderOpenOutlined />} disabled={saving} onClick={() => setDestination('')}>移入文件夹 ({selected.length})</Button>
+          <Button disabled={saving} onClick={() => void organize(selected, { is_favorite: !selected.every(r => r.is_favorite) })}>{selected.every(r => r.is_favorite) ? '取消收藏' : '批量收藏'}</Button>
+          <Button disabled={saving} onClick={() => void organize(selected, { is_pinned: !selected.every(r => r.is_pinned) })}>{selected.every(r => r.is_pinned) ? '取消置顶' : '批量置顶'}</Button>
+          {selected.some(r => r.folder) && <Button disabled={saving} onClick={() => void organize(selected, { folder: '' })}>移出文件夹</Button>}
+        </>}
+      </Space>
+      <div className="project-view-switch" role="group" aria-label="项目显示方式">
+        <Button aria-pressed={view === 'cards'} type={view === 'cards' ? 'primary' : 'default'} onClick={() => switchView('cards')}>封面</Button>
+        <Button aria-pressed={view === 'list'} type={view === 'list' ? 'primary' : 'default'} onClick={() => switchView('list')}>列表</Button>
+      </div>
+    </div>}
+    <Spin spinning={loading}>
+      {rows.length ? <div className={'cw-assets cw-assets--' + view}>{rows.map(item => {
+        const key = assetKey(item);
+        return <AssetCard key={key} item={item} cards={view === 'cards'} saving={saving} opening={opening}
+          checked={selected.some(row => assetKey(row) === key)}
+          toggle={checked => setSelected(previous => checked ? [...previous, item] : previous.filter(row => assetKey(row) !== key))}
+          projectMenu={menuItems} organize={fields => void organize([item], fields)} openImage={openImage} />;
+      })}</div> : library ? <Empty description={filters.search ? '没有找到匹配的作品' : filtered ? '没有符合当前筛选的作品' : empty}>
+        {!filtered && <Button href={href}>{action}</Button>}</Empty> : loading && <div className="cw-wait" />}
+    </Spin>
+    {library && library.total > pageSize && <div className="projects-pagination"><Pagination current={library.page}
+      pageSize={pageSize} total={library.total} showSizeChanger={false} showLessItems onChange={page => change({ page })} /></div>}
+    <Modal open={destination !== null} title={'移动 ' + selected.length + ' 件作品'} onCancel={() => setDestination(null)}
+      confirmLoading={saving} okText="移动" cancelText="取消" okButtonProps={{ disabled: !destination?.trim() || !selected.length }}
+      onOk={() => void organize(selected, { folder: destination!.trim() })}>
+      <AutoComplete style={{ width: '100%' }} value={destination ?? ''} onChange={setDestination}
+        options={(library?.folders || []).map(value => ({ value }))} filterOption={(input, option) => !!option?.value.includes(input)}>
+        <Input placeholder="选择文件夹或输入新文件夹名称" aria-label="目标文件夹" maxLength={80} />
+      </AutoComplete>
+    </Modal>
+    {renameDialog}
+  </div>;
+}
