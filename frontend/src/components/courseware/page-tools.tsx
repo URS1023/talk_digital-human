@@ -20,10 +20,12 @@ export default function PageTools({ pid, slide, tool, onClose }: {
     return () => window.clearTimeout(timer);
   }, [attempt, loaded]);
   function close() {
-    const state = frame.current?.contentDocument?.documentElement.dataset;
+    const doc = frame.current?.contentDocument;
+    const state = doc?.documentElement.dataset;
+    const pending = doc?.querySelector('[data-exporting="true"]');
     const done = () => onClose(state?.slide || slide);
-    if (state?.toolBusy === 'true' || state?.toolDraft === 'true') {
-      modal.confirm({ title: state.toolBusy === 'true' ? '操作仍在进行，确定关闭吗？' : '确认关闭页面工具？',
+    if (pending || state?.toolBusy === 'true' || state?.toolDraft === 'true') {
+      modal.confirm({ title: pending || state?.toolBusy === 'true' ? '操作仍在进行，确定关闭吗？' : '确认关闭页面工具？',
         content: '未保存的修改或正在进行的下载可能丢失。', okText: '仍要关闭', cancelText: '继续操作', onOk: done });
     } else done();
   }

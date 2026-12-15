@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from ...auth.middleware import get_current_user_required
 from ...core.config import ai_config, app_config
 from ...database.models import User
+from .export_support import _is_standard_pptx_export_enabled
 from .support import _apply_no_store_headers, logger, ppt_service, templates
 from .unattended_support import has_active_unattended_run
 
@@ -201,6 +202,7 @@ async def project_page_tools(request: Request, project_id: str, user: User = Dep
     return _apply_no_store_headers(templates.TemplateResponse(
         "pages/project/project_slides_editor.html",
         {"request": request, "user": user, "project": project, "native_tool": tool,
+         "standard_pptx_export_enabled": tool == "export" and await _is_standard_pptx_export_enabled(),
          "enable_auto_layout_repair": ai_config.enable_auto_layout_repair,
          "narration_video_tools_enabled": bool(getattr(user, "is_admin", False)) and getattr(app_config, "narration_video_tools_enabled", True),
          "has_speech_scripts": has_scripts, "narration_languages": languages},

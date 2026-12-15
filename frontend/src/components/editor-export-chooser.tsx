@@ -58,7 +58,7 @@ export function EditorExportChooser({ projectTitle, count, client, native, vecto
     { type: 'divider' },
     { key: 'hint', type: 'group', label: <span className="editor-export-hint">单页导出：右键左侧幻灯片，或按 Shift+F10</span> },
   ];
-  if (inline) return <section aria-label="导出格式">
+  if (inline) return <section aria-label="导出格式" data-exporting={pending}>
     <h2>{projectTitle} · {count} 页</h2>
     {groups.filter(group => group.methods.length).map(group => <div key={group.key}>
       <h3>{group.label}</h3>

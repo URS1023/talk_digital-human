@@ -120,3 +120,33 @@ def test_explicit_planning_view_stays_accessible_after_slides_exist(
         legacy = TestClient(app).get("/projects/owned/todo" + query, follow_redirects=False)
         assert legacy.status_code == 307
         assert legacy.headers["location"] == target
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_page_tools_are_scoped_to_the_editor_and_use_the_export_feature_flag(monkeypatch, enabled):
+    from unittest.mock import AsyncMock
+    from fastapi import FastAPI
+    from fastapi.responses import JSONResponse
+    from fastapi.testclient import TestClient
+    from landppt.auth.middleware import get_current_user_required
+    from landppt.web.route_modules import project_workspace_routes as routes
+
+    manager = SimpleNamespace(get_project=AsyncMock(return_value=SimpleNamespace(project_id="owned")))
+    monkeypatch.setattr(routes, "ppt_service", SimpleNamespace(project_manager=manager))
+    monkeypatch.setattr(routes, "_resolve_project_narration_state", AsyncMock(return_value=(False, [])))
+    flag = AsyncMock(return_value=enabled)
+    monkeypatch.setattr(routes, "_is_standard_pptx_export_enabled", flag)
+    monkeypatch.setattr(routes, "templates", SimpleNamespace(TemplateResponse=lambda name, ctx: JSONResponse(
+        {"tool": ctx["native_tool"], "standard": ctx["standard_pptx_export_enabled"]})))
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[get_current_user_required] = lambda: _user(7)
+    client = TestClient(app)
+    url = "/projects/owned/page-tools?slide=second&tool="
+    top = client.get(url + "design", follow_redirects=False)
+    assert top.status_code == 307 and top.headers["location"] == "/projects/owned/edit?slide=second"
+    for tool in ("design", "export"):
+        response = client.get(url + tool, headers={"Sec-Fetch-Dest": "iframe"})
+        assert response.json() == {"tool": tool, "standard": enabled and tool == "export"}
+        assert "no-store" in response.headers["cache-control"]
+    flag.assert_awaited_once()
+    assert all(call.kwargs == {"user_id": 7} for call in manager.get_project.await_args_list)
