@@ -180,6 +180,7 @@ def test_all_page_review_retry_and_restore_controls(ui_page):
     assert jobs[0]["indices"] == [0, 1] and jobs[0]["action"] == "review"
     page.get_by_role("button", name="修复全部问题").click()
     expect(page.get_by_role("button", name="重试本页")).to_be_visible()
+    assert jobs[1]["review_id"] == "review"
     assert jobs[1]["issues"] == {"0": ["内容溢出"], "1": ["内容溢出"]}
     page.get_by_role("button", name="重试本页").click()
     expect(page.get_by_text("批量修复 · 已完成 2/2")).to_be_visible()

@@ -396,3 +396,85 @@ async def test_history_keeps_names_for_all_ten_images_and_four_documents_without
     saved = (await editor.client.get(URL + "/sessions", params={"session_id": session})).json()
     assert saved["messages"][0]["attachments"] == [item["name"] for item in images + documents]
     assert "data:image" not in str(saved) and "附件原文不写入会话" not in str(saved)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["html", "reorder", "other_session", "unreviewed", "no_report"])
+async def test_repair_rejects_stale_or_unrelated_findings_before_snapshot_or_charge(editor, change):
+    session = await chat(editor, "all")
+    review = await batch(editor, session, "review")
+    await run(editor, review, 0)
+    if change != "unreviewed":
+        await run(editor, review, 1)
+    if change in ("html", "reorder"):
+        async with editor.factory() as db:
+            rows = list(await db.scalars(select(SlideData).order_by(SlideData.slide_index)))
+            if change == "html":
+                rows[1].html_content = "用户刚保存的新内容"
+            else:
+                # Identical rendered content must not disguise a different page identity.
+                rows[0].slide_id, rows[1].slide_id = rows[1].slide_id, rows[0].slide_id
+            await db.commit()
+    if change == "other_session":
+        session = await chat(editor, "all")
+    before = await context(editor, session)
+    calls, charges = len(editor.calls), len(editor.charged)
+    body = {"action": "repair", "session_id": session, "indices": [0, 1], "instruction": "按报告修复",
+            "revision": before["revision"], "issues": {"0": ["旧报告问题"], "1": ["旧报告问题"]}}
+    if change != "no_report":
+        body["review_id"] = review["id"]
+    response = await editor.client.post(URL + "/batches", json=body)
+    assert response.status_code == (404 if change == "other_session" else 409), response.text
+    assert "体检" in response.json()["detail"]
+    assert len(editor.calls) == calls and len(editor.charged) == charges
+    assert (await context(editor, session))["revision"] == before["revision"]
+    async with editor.factory() as db:
+        assert not (await db.scalars(select(ProjectVersion))).all()
+        assert len((await db.scalars(select(routes.deck.Batch))).all()) == 1
+
+
+@pytest.mark.asyncio
+async def test_repair_uses_the_persisted_report_and_can_undo_after_reopening(editor):
+    session = await chat(editor, "selected")
+    review = await batch(editor, session, "review", [0])
+    editor.inspect = True
+    findings = (await run(editor, review, 0)).json()["issues"]
+    assert "标题与正文重叠" in findings
+    reopened = await context(editor, session)
+    repaired = await editor.client.post(URL + "/batches", json={
+        "action": "repair", "review_id": reopened["batch"]["id"], "session_id": session,
+        "revision": reopened["revision"], "instruction": "按清单修复", "indices": [0],
+        "issues": {"0": ["浏览器过期的旧描述"]},
+    })
+    assert repaired.status_code == 200, repaired.text
+    job = repaired.json()
+    assert job["snapshot"] and job["pages"][0]["issues"] == findings
+    result = await run(editor, job, 0)
+    assert result.json()["changed"] is True
+    assert editor.calls[-1].projectInfo["layout_findings"] == findings
+    response = await editor.client.post(f"{URL}/batches/{job['id']}/rollback")
+    assert response.json()["restored"] == 1
+    async with editor.factory() as db:
+        assert (await db.scalar(select(SlideData).where(SlideData.slide_index == 0))).html_content == "unchanged canvas"
+
+
+@pytest.mark.asyncio
+async def test_offline_review_allows_only_pages_with_local_findings(editor):
+    session = await chat(editor, "all")
+    review = await batch(editor, session, "review")
+    editor.fail.update({1, 2})
+    with_issue = (await run(editor, review, 0)).json()
+    without_issue = (await editor.client.post(f"{URL}/batches/{review['id']}/pages/1",
+        json={"screenshot": screenshot(), "html_content": "second canvas"})).json()
+    assert with_issue["status"] == without_issue["status"] == "failed"
+    assert with_issue["issues"] == ["内容溢出画布或容器"] and not without_issue["issues"]
+    body = {"action": "repair", "review_id": review["id"], "session_id": session,
+            "revision": (await context(editor, session))["revision"], "instruction": "按本地体检结果修复"}
+    invalid = await editor.client.post(URL + "/batches", json={**body, "indices": [0, 1]})
+    assert invalid.status_code == 409 and "第 2 页" in invalid.json()["detail"]
+    saved = await editor.client.post(URL + "/batches", json={**body, "indices": [0]})
+    assert saved.status_code == 200 and saved.json()["pages"][0]["issues"] == with_issue["issues"]
+    assert not editor.charged
+    editor.fail.clear()
+    assert (await run(editor, saved.json(), 0)).json()["changed"]
+    assert len(editor.charged) == 1

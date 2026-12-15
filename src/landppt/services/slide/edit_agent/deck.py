@@ -54,6 +54,7 @@ class ScopeRequest(BaseModel):
 
 class StartBatch(ScopeRequest):
     action: Literal["review", "edit", "repair", "query"]
+    review_id: str | None = Field(default=None, max_length=36)
     issues: dict[str, list[str]] = Field(default_factory=dict)
     attachments: list[str] = Field(default_factory=list, max_length=14)
 
@@ -161,6 +162,28 @@ def _inspect(pages, indices):
     return problems
 
 
+async def _reviewed_issues(db, chat, review_id, pages, indices):
+    """Resolve the saved report before taking a snapshot of the current deck."""
+    if not review_id:
+        raise HTTPException(409, "请先重新体检，再按清单修复")
+    report = await db.scalar(select(Batch).where(
+        Batch.id == review_id, Batch.session_id == chat.session_id,
+        Batch.action == "review", Batch.rolled_back.is_(False)))
+    if not report:
+        raise HTTPException(404, "本次会话中没有找到这份体检报告")
+    if any(s["status"] not in ("done", "failed") for s in report.states.values()):
+        raise HTTPException(409, "体检尚未完成，请先继续未处理页")
+    findings = {}
+    for index in indices:
+        state = report.states.get(str(index))
+        if not state or not state.get("issues"):
+            raise HTTPException(409, f"第 {index + 1} 页没有可修复的体检记录，请重新体检")
+        if not _same_page(state, pages.get(index), index):
+            raise HTTPException(409, "页面内容或顺序已改变，请重新体检")
+        findings[index] = list(state["issues"])
+    return findings
+
+
 async def start_batch(db, owner, project_id, body):
     project = await lock_project(db, project_id, owner, revision=body.revision)
     chat = await get_session(db, owner, project_id, body.session_id)
@@ -172,6 +195,8 @@ async def start_batch(db, owner, project_id, body):
     if any(not (pages[i].get("html_content") or "").strip() for i in indices):
         raise HTTPException(409, "所选页面尚未完成生成")
     review = _inspect(pages, indices) if body.action == "review" else {}
+    if body.action == "repair":
+        review = await _reviewed_issues(db, chat, body.review_id, pages, indices)
     version_id = None
     if body.action in ("repair", "edit"):
         version_id = await snapshot(db, project, pages, rows, "AI 批量编辑前自动快照")

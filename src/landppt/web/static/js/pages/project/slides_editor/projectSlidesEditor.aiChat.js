@@ -389,6 +389,7 @@ async function sendAIMessage(options = {}) {
     bucket.running++;
     const images = getAllUploadedImages(composer.images);
     const turn = {bucket, index: bucket.index, message, indices, action: options.action, issues: options.issues,
+        reviewId: options.reviewId,
         images, references: [...composer.references], history: options.chatHistoryOverride,
         files: [...images, ...composer.references].map(item => item.name)};
     // Resolve the initial history before appending local turns. Later inputs remain editable.
@@ -1391,7 +1392,7 @@ async function executeDeckTurn(turn) {
         reply.textContent = '已取消，未调用 AI'; return;
     }
     const job = await chatAPI('/batches', {session_id, revision: context.revision, action,
-        instruction: message, indices, issues: turn.issues || {}, attachments: turn.files});
+        instruction: message, indices, review_id: turn.reviewId, issues: turn.issues || {}, attachments: turn.files});
     const controls = renderDeckJob(job, bucket, reply, turn);
     await controls.run(job.pages);
 }
@@ -1431,10 +1432,10 @@ function renderDeckJob(job, bucket, reply, turn) {
         actions.replaceChildren();
         if (running) return;
         if (pending.length) actions.append(makeAgentActionButton('继续未处理页', 'fa-play', 'ghost', () => run(pending)));
-        if (job.action === 'review' && repairable.length) {
+        if (job.action === 'review' && repairable.length && done + failed.length === job.pages.length) {
             actions.append(makeAgentActionButton('修复全部问题', 'fa-wand-magic-sparkles', 'primary', () => {
                 if (session !== bucket.active) return;
-                sendAIMessage({bucket, action: 'repair', indices: repairable.map(p => p.index),
+                sendAIMessage({bucket, action: 'repair', reviewId: job.id, indices: repairable.map(p => p.index),
                     issues: Object.fromEntries(repairable.map(p => [p.index, p.issues])),
                     messageOverride: '按体检清单修复全部问题，保留原页事实与主题。'});
             }));
