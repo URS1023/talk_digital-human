@@ -190,6 +190,10 @@ def _resolve_public_ppt_payload(db, policy: CoursewareSharePolicy) -> Dict[str, 
     slides = []
     for index, item in enumerate(content["slides"]):
         slide = dict(item)
+        audio = slide.pop("audio", False)
+        slide["audio_url"] = (
+            f"/api/public/share/ppt/{policy.share_ppt_token}/audio/{index}" if audio else None
+        )
         image = slide.pop("image", False)
         slide["image_url"] = (
             f"/api/public/share/ppt/{policy.share_ppt_token}/slide/{index}.png" if image else None
@@ -344,7 +348,7 @@ async def preview_distribution(
             policy = CoursewareSharePolicy(user_id=user.id, target_kind=target_kind, target_id=target_id)
             content = editions.assemble(db, policy)
             return {"revision": content["revision"], "pages": [
-                {"title": page["title"], "script": page["script"]} for page in content["slides"]
+                {"title": page["title"], "script": page["script"], "has_audio": page["audio"]} for page in content["slides"]
             ]}
 
     response.headers.update(NO_STORE)
@@ -567,6 +571,26 @@ async def public_ppt_share_watermark(token: str):
 
     raw = await asyncio.to_thread(_load)
     return Response(content=raw, media_type="image/png", headers=NO_STORE)
+
+
+@router.get("/api/public/share/ppt/{token}/audio/{slide_index}")
+async def public_ppt_share_audio(token: str, slide_index: int):
+    def _load():
+        with SessionLocal() as db:
+            policy = db.scalar(select(CoursewareSharePolicy).where(
+                CoursewareSharePolicy.share_ppt_token == token,
+                CoursewareSharePolicy.share_ppt_enabled.is_(True),
+            ))
+            if not policy:
+                raise HTTPException(404, "分享已关闭")
+            editions.verify_target(db, policy)
+            audio = db.get(PublishedMedia, (policy.id, slide_index, "audio"))
+            if not audio:
+                raise HTTPException(404, "当前发布版本没有此页配音")
+            return audio.content, audio.mime
+
+    data, mime = await asyncio.to_thread(_load)
+    return Response(content=data, media_type=mime, headers={**NO_STORE, "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/api/public/share/ppt/{token}/slide/{slide_index}.png")

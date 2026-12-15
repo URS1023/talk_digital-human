@@ -47,7 +47,7 @@ type Target = {
   policy: Policy;
 };
 
-type Preview = { revision: string; pages: { title: string; script: string }[] };
+type Preview = { revision: string; pages: { title: string; script: string; has_audio: boolean }[] };
 const kinds = { landppt: '课件', banana: '图像课件', video: '讲解视频' };
 const shapes = [
   ['hand', '手势'], ['arrow', '箭头'], ['diamond', '菱形'],
@@ -241,7 +241,7 @@ function PublishPanel({ item, targets, busy, setBusy, update, choose }: {
       }}>
       <p>任何获得链接的人都能免登录查看以下页面和讲稿。后续编辑不会自动更新已发布内容。</p>
       <ol className="dist-review">{preview?.pages.map((page, i) =>
-        <li key={i}><b>{page.title}</b><p>{page.script || '本页未填写讲稿'}</p></li>)}</ol>
+        <li key={i}><b>{page.title}</b> <Tag>{page.has_audio ? '已配音' : page.script ? '可用设备朗读' : '仅页面'}</Tag><p>{page.script || '本页未填写讲稿'}</p></li>)}</ol>
     </Modal>
   </div>;
 }

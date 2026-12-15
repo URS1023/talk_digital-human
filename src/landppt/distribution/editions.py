@@ -18,6 +18,7 @@ from ..database.models import Project, SpeechScript
 from ..digital_human.models import DigitalHumanJob
 from ..digital_human.pointer import build_pointer_actions
 from .models import PublishedEdition, PublishedMedia
+from .narration import deck_recordings, job_recording, store_audio
 
 
 def verify_target(db, policy):
@@ -54,7 +55,8 @@ def _selected_source(pages, spec, kind):
         matches = [p for p in pages if (p.slide_id if kind == "landppt" else p.id) == slide_id]
     elif isinstance(spec.get("slide_index"), int):
         index = spec["slide_index"]
-        matches = pages[index:index + 1] if index >= 0 else []
+        matches = ([p for p in pages if p.slide_index == index] if kind == "landppt"
+                   else pages[index:index + 1] if index >= 0 else [])
     else:
         matches = []
     if len(matches) != 1:
@@ -98,11 +100,14 @@ def assemble(db, policy, *, persist=False):
 
     if not selected:
         raise HTTPException(422, "没有可发布的页面，请先完成课件制作")
+    recordings = deck_recordings(db, target_id, scripts) if scripts else {}
     slides = []
     media_stamps = []
     for index, spec in enumerate(selected):
         source = spec.get("source") if not job else None
         position = index + 1
+        if job and spec.get("position") not in (None, position):
+            raise HTTPException(409, "视频片段顺序与选页记录不符，请检查后再发布")
         folder = Path(job.output_path).parent if job and job.output_path else None
         captured = folder / f"slide-{position:02}.png" if folder else None
         image = captured if captured and captured.is_file() else None
@@ -141,7 +146,15 @@ def assemble(db, policy, *, persist=False):
             _store(db, policy.id if persist else None, index, "image", image, "image/png")
             stat = image.stat()
             media_stamps.append((image.name, stat.st_size, stat.st_mtime_ns))
+        audio, cues = (job_recording(folder, position) if folder else
+                       recordings.get(notes.slide_index, (None, [])) if notes else (None, []))
+        if audio:
+            stat = audio.stat()
+            media_stamps.append((audio.name, stat.st_size, stat.st_mtime_ns))
+            if persist:
+                store_audio(db, policy.id, index, audio)
         slides.append({
+            "audio": bool(audio), "cues": cues, "language": notes.language if notes else "zh",
             "index": index, "title": heading, "html": markup, "image": bool(image),
             "script": script, "actions": build_pointer_actions(script or heading, points),
         })

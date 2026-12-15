@@ -178,7 +178,7 @@ def test_preview_is_read_only_and_stale_or_empty_inputs_do_not_publish(studio):
     client, sessions = studio
     before = client.get("/api/distribution/preview/video/job-deck")
     assert before.status_code == 200
-    assert before.json()["pages"] == [{"title": "第 2 页", "script": "成片改稿"}]
+    assert before.json()["pages"] == [{"title": "第 2 页", "script": "成片改稿", "has_audio": False}]
     items = client.get("/api/distribution/targets").json()["targets"]
     assert all(not t["policy"]["share_ppt_enabled"] for t in items)
     assert all(not t["policy"]["watermark_enabled"] for t in items)
@@ -229,3 +229,108 @@ def test_video_first_publish_uses_the_same_watermark_as_source(studio):
     policy = client.put(url, json={"share_ppt_enabled": True}).json()["policy"]
     assert policy["watermark_enabled"] and policy["watermark_text"] == "示例机构"
     assert client.put(url, json={"share_video_enabled": True, "expected_video_id": "changed"}).status_code == 409
+
+
+def _wave(duration=1):
+    import wave
+
+    out = io.BytesIO()
+    with wave.open(out, "wb") as f:
+        f.setparams((1, 2, 16000, 0, "NONE", ""))
+        f.writeframes(b"\0\0" * round(duration * 16000))
+    return out.getvalue()
+
+
+def test_recording_stays_with_selected_video_page_until_revoked(studio, tmp_path):
+    client, sessions = studio
+    wav = tmp_path / "deck" / "audio-01.wav"
+    wav.write_bytes(_wave())
+    endpoint = "/api/distribution/policy/video/job-deck"
+    selected = client.get("/api/distribution/preview/video/job-deck").json()
+    assert selected["pages"][0]["has_audio"]
+    policy = client.put(endpoint, json={"share_ppt_enabled": True, "expected_ppt_revision": selected["revision"]}).json()["policy"]
+    data = client.get("/api/public/share/ppt/" + policy["share_ppt_token"]).json()
+    audio = data["slides"][0]["audio_url"]
+    wav.unlink()
+    assert client.get(audio).content == _wave()
+    assert client.get(audio).headers["content-type"] == "audio/wav"
+    assert client.get(audio[:-1] + "1").status_code == 404
+    assert "audio-01.wav" not in json.dumps(data)
+    client.put(endpoint, json={"share_ppt_enabled": False})
+    assert client.get(audio).status_code == 404
+    with sessions() as db:
+        assert db.query(PublishedMedia).count() == 0
+
+
+def test_only_exact_current_script_can_use_a_cached_deck_recording(studio, tmp_path):
+    from landppt.database.models import NarrationAudio
+    from landppt.services.narration_service import _hash_for_tts
+
+    client, sessions = studio
+    wav = tmp_path / "sample.wav"
+    wav.write_bytes(_wave())
+    with sessions.begin() as db:
+        for index, text in enumerate(["原稿 0", "已废弃文稿"]):
+            options = dict(provider="edge_tts", language="zh", voice="v", rate="+0%")
+            db.add(NarrationAudio(
+                project_id="deck", slide_index=index, **options, content_hash=_hash_for_tts(**options, text=text),
+                file_path=str(wav), cues_json=json.dumps([{"start_ms": 0, "end_ms": 998, "text": text}]),
+            ))
+    policy = client.put("/api/distribution/policy/landppt/deck", json={"share_ppt_enabled": True}).json()["policy"]
+    slides = client.get("/api/public/share/ppt/" + policy["share_ppt_token"]).json()["slides"]
+    assert slides[0]["cues"][0]["text"] == "原稿 0" and client.get(slides[0]["audio_url"]).content == _wave()
+    assert not slides[1]["audio_url"] and not slides[2]["audio_url"]
+
+
+def test_completed_video_segment_exports_only_its_audio_track(studio, tmp_path):
+    from test_distribution import _make_sample_mp4
+
+    client, _ = studio
+    _make_sample_mp4(tmp_path / "deck" / "page-01.mp4")
+    policy = client.put("/api/distribution/policy/video/job-deck", json={"share_ppt_enabled": True}).json()["policy"]
+    slides = client.get("/api/public/share/ppt/" + policy["share_ppt_token"]).json()["slides"]
+    result = client.get(slides[0]["audio_url"])
+    assert result.headers["content-type"] == "audio/mpeg"
+    assert result.content.startswith(b"ID3")
+
+
+def test_interactive_player_follows_real_audio_pause_resume_and_end():
+    import base64
+    from landppt.distribution.share_pages import render_public_ppt_share_html
+
+    runtime = pytest.importorskip("playwright.sync_api")
+    with runtime.sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch()
+        except Exception as exc:
+            pytest.skip(str(exc))
+        page = browser.new_page(viewport={"width": 320, "height": 740})
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        html = render_public_ppt_share_html({
+            "title": "讲解测试", "pointer_enabled": True, "pointer_shape": "crosshair",
+            "slides": [
+                {"title": "首页", "html": "<h1>课件</h1>", "script": "第一句。第二句。",
+                 "audio_url": "data:audio/wav;base64," + base64.b64encode(_wave(1.6)).decode(),
+                 "cues": [{"start_ms": 0, "end_ms": 700, "text": "第一句。"},
+                          {"start_ms": 700, "end_ms": 1600, "text": "第二句。"}],
+                 "actions": [{"x": .1, "y": .2, "end": .4}, {"x": .8, "y": .6, "end": 1}]},
+                {"title": "结尾", "html": "<h1>结束</h1>", "script": "", "actions": []},
+            ],
+        })
+        page.set_content(html)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        page.locator("#btnPlay").click()
+        page.wait_for_function("document.querySelector('audio').currentTime > 0.2")
+        page.locator("#btnPlay").click()
+        assert page.locator("audio").evaluate("el => el.paused")
+        assert page.locator("#pointerNode").get_attribute("data-shape") == "crosshair"
+        page.locator("#btnPlay").click()
+        page.wait_for_function("document.querySelector('#captionBar').textContent === '第二句。'")
+        page.wait_for_function("document.querySelector('#pageCounter').textContent === '2 / 2'", timeout=4000)
+        assert page.locator("#pointerNode").is_hidden()
+        assert not page.locator("audio").count()
+        page.keyboard.press("ArrowLeft")
+        assert page.locator("#pageCounter").inner_text() == "1 / 2"
+        assert not errors
+        browser.close()

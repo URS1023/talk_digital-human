@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import html
 import json
+from pathlib import Path
 from typing import Any, Dict
+
+
+_PLAYER = Path(__file__).with_name("interactive_player.js").read_text(encoding="utf-8")
 
 
 def render_share_not_found_html(kind_label: str = "分享内容") -> str:
@@ -33,7 +37,7 @@ def render_share_not_found_html(kind_label: str = "分享内容") -> str:
 
 def render_public_ppt_share_html(payload: Dict[str, Any]) -> str:
     title = html.escape(str(payload.get("title") or "云智课件 · 只读互动演播"))
-    data_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
+    data_json = json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -56,7 +60,7 @@ def render_public_ppt_share_html(payload: Dict[str, Any]) -> str:
   @media (max-width:1024px){{.workspace{{grid-template-columns:1fr;}}}}
   .stage-wrap{{display:flex;flex-direction:column;gap:12px;min-width:0;}}
   .stage{{position:relative;width:100%;aspect-ratio:16/9;background:#0f172a;border-radius:18px;overflow:hidden;border:1px solid rgba(148,163,184,.24);box-shadow:0 24px 60px rgba(2,6,23,.55);}}
-  .slide-frame{{width:100%;height:100%;border:0;display:block;pointer-events:none;background:#fff;}}
+  .slide-frame{{width:1280px;height:720px;transform-origin:top left;border:0;display:block;pointer-events:none;background:#fff;}}
   .slide-img{{width:100%;height:100%;object-fit:contain;display:block;-webkit-user-drag:none;}}
   .wm-overlay{{position:absolute;inset:0;pointer-events:none;z-index:12;background-repeat:repeat;}}
   .pointer-layer{{position:absolute;inset:0;pointer-events:none;z-index:15;overflow:hidden;}}
@@ -68,6 +72,23 @@ def render_public_ppt_share_html(payload: Dict[str, Any]) -> str:
   .thumb{{text-align:left;padding:10px 12px;border-radius:12px;background:rgba(30,41,59,.55);border:1px solid transparent;display:flex;gap:10px;align-items:flex-start;}}
   .thumb.active{{background:rgba(99,102,241,.24);border-color:#818cf8;}}
   .thumb-idx{{font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;background:rgba(148,163,184,.18);color:#cbd5e1;flex-shrink:0;}}
+  #playback{{display:flex;align-items:center;gap:12px;font-size:13px;color:#cbd5e1;}}
+  #progress{{flex:1;min-width:0;height:7px;accent-color:#818cf8;}}
+  .thumb-list{{position:relative;}}
+  .topbar{{height:auto;min-height:58px;gap:10px;padding-block:10px;flex-wrap:wrap;}}
+  .brand,.controls{{flex-wrap:wrap;max-width:100%;}}
+  .brand,.caption-bar,.thumb-title{{overflow-wrap:anywhere;}}
+  button:focus-visible{{outline:2px solid #a5b4fc;outline-offset:-3px;}}
+  @media(max-width:1024px){{.workspace{{grid-template-columns:minmax(0,1fr);}}}}
+  @media(max-width:600px){{
+    .pill{{display:none;}}
+    .topbar,.workspace{{padding:12px;}}
+    .controls{{gap:5px;}}
+    .controls button{{padding:6px 8px;min-height:40px;}}
+    #pageCounter{{min-width:42px!important;}}
+    .pointer-node svg{{width:26px;height:26px;}}
+  }}
+  @media(prefers-reduced-motion:reduce){{.pointer-node,button{{transition:none;}}}}
   .thumb-title{{font-size:13px;font-weight:500;color:#f1f5f9;line-height:1.4;}}
 </style>
 </head>
@@ -75,13 +96,13 @@ def render_public_ppt_share_html(payload: Dict[str, Any]) -> str:
   <header class="topbar">
     <div class="brand">
       <span>{title}</span>
-      <span class="pill">只读互动课件 · 禁止下载源文件</span>
+      <span class="pill">互动课件 · 只读</span>
     </div>
     <div class="controls">
       <button id="btnPrev">上一页</button>
       <span id="pageCounter" style="font-size:13px;color:#cbd5e1;min-width:60px;text-align:center;">1 / 1</span>
       <button id="btnNext">下一页</button>
-      <button id="btnPlay" class="primary">自动演播（含指针）</button>
+      <button id="btnPlay" class="primary">播放讲解</button>
     </div>
   </header>
   <main class="workspace">
@@ -93,6 +114,9 @@ def render_public_ppt_share_html(payload: Dict[str, Any]) -> str:
           <div class="pointer-node" id="pointerNode"></div>
         </div>
       </div>
+      <div id="playback"><span id="audioStatus" role="status"></span>
+        <progress aria-label="本页播放进度" id="progress" value="0" max="1"></progress>
+      </div>
       <div class="caption-bar" id="captionBar">正在加载讲解词…</div>
     </section>
     <aside class="sidebar">
@@ -102,131 +126,7 @@ def render_public_ppt_share_html(payload: Dict[str, Any]) -> str:
   </main>
   <script>
     const DATA = {data_json};
-    const slides = Array.isArray(DATA.slides) ? DATA.slides : [];
-    let current = 0;
-    let playing = false;
-    let pointerTimers = [];
-
-    const stage = document.getElementById('stage');
-    const slideMount = document.getElementById('slideMount');
-    const wmOverlay = document.getElementById('wmOverlay');
-    const pointerNode = document.getElementById('pointerNode');
-    const captionBar = document.getElementById('captionBar');
-    const pageCounter = document.getElementById('pageCounter');
-    const thumbList = document.getElementById('thumbList');
-    const btnPrev = document.getElementById('btnPrev');
-    const btnNext = document.getElementById('btnNext');
-    const btnPlay = document.getElementById('btnPlay');
-
-    if (DATA.watermark && DATA.watermark.enabled && DATA.watermark.preview_url) {{
-      wmOverlay.style.backgroundImage = `url("${{DATA.watermark.preview_url}}")`;
-      wmOverlay.style.backgroundSize = '100% 100%';
-    }}
-
-    function buildPointerSvg(shape) {{
-      if (shape === 'arrow') {{
-        return '<svg width="36" height="42" viewBox="0 0 24 28"><polygon points="1,1 21,9 13,14 8,25" fill="#ffffff" stroke="#0f172a" stroke-width="2.2" stroke-linejoin="round"/></svg>';
-      }}
-      if (shape === 'dot') {{
-        return '<svg width="30" height="30" viewBox="0 0 30 30"><circle cx="15" cy="15" r="10" fill="#f43f5e" fill-opacity="0.88" stroke="#ffffff" stroke-width="3"/></svg>';
-      }}
-      return '<svg width="42" height="42" viewBox="0 0 32 32"><path d="M5 2 L14 19 L10 21 L4 22 L11 28 L20 28 L26 23 L29 15 L23 4 L20 5 L23 11 L18 5 L15 6 L18 12 L12 6 L9 7 L14 15 L7 2 Z" fill="#ffffff" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/></svg>';
-    }}
-    pointerNode.innerHTML = buildPointerSvg(DATA.pointer_shape || 'hand');
-
-    function clearPointerTimers() {{
-      pointerTimers.forEach(t => clearTimeout(t));
-      pointerTimers = [];
-    }}
-
-    function movePointer(nx, ny) {{
-      if (!DATA.pointer_enabled) {{
-        pointerNode.style.display = 'none';
-        return;
-      }}
-      pointerNode.style.display = 'block';
-      const rect = stage.getBoundingClientRect();
-      const px = Math.round(rect.width * nx);
-      const py = Math.round(rect.height * ny);
-      pointerNode.style.transform = `translate(${{px}}px, ${{py}}px)`;
-    }}
-
-    function runPointerTrack(slide, autoAdvance) {{
-      clearPointerTimers();
-      const acts = Array.isArray(slide.actions) && slide.actions.length ? slide.actions : [{{start:0,x:0.25,y:0.28}},{{start:0.45,x:0.55,y:0.52}}];
-      const slideMs = Math.max(3600, Math.min(9000, ((slide.script || '').length || 24) * 180));
-      acts.forEach(act => {{
-        const delay = Math.round((act.start || 0) * slideMs);
-        pointerTimers.push(setTimeout(() => movePointer(act.x, act.y), delay));
-      }});
-      if (autoAdvance) {{
-        pointerTimers.push(setTimeout(() => {{
-          if (!playing) return;
-          if (current < slides.length - 1) {{
-            go(current + 1, true);
-          }} else {{
-            playing = false;
-            btnPlay.textContent = '自动演播（含指针）';
-          }}
-        }}, slideMs));
-      }}
-    }}
-
-    function renderThumbs() {{
-      thumbList.innerHTML = '';
-      slides.forEach((sl, idx) => {{
-        const btn = document.createElement('button');
-        btn.className = 'thumb' + (idx === current ? ' active' : '');
-        btn.innerHTML = `<span class="thumb-idx">P${{idx + 1}}</span><span class="thumb-title">${{(sl.title || ('第 ' + (idx + 1) + ' 页')).replace(/</g, '&lt;')}}</span>`;
-        btn.onclick = () => {{ playing = false; btnPlay.textContent = '自动演播（含指针）'; go(idx, false); }};
-        thumbList.appendChild(btn);
-      }});
-    }}
-
-    function go(index, autoAdvance) {{
-      if (!slides.length) return;
-      current = Math.max(0, Math.min(slides.length - 1, index));
-      const sl = slides[current];
-      pageCounter.textContent = `${{current + 1}} / ${{slides.length}}`;
-      btnPrev.disabled = current === 0;
-      btnNext.disabled = current === slides.length - 1;
-      captionBar.textContent = sl.script || `第 ${{current + 1}} 页：${{sl.title || '无讲解词'}}`;
-      slideMount.innerHTML = '';
-      if (sl.image_url) {{
-        const img = document.createElement('img');
-        img.className = 'slide-img';
-        img.src = sl.image_url;
-        img.alt = sl.title || '';
-        slideMount.appendChild(img);
-      }} else {{
-        const iframe = document.createElement('iframe');
-        iframe.className = 'slide-frame';
-        iframe.setAttribute('sandbox', 'allow-same-origin');
-        iframe.srcdoc = sl.html || '<html><body style="display:flex;align-items:center;justify-content:center;font-family:sans-serif;"><h2>暂无页面内容</h2></body></html>';
-        slideMount.appendChild(iframe);
-      }}
-      renderThumbs();
-      runPointerTrack(sl, autoAdvance);
-    }}
-
-    btnPrev.onclick = () => {{ playing = false; btnPlay.textContent = '自动演播（含指针）'; go(current - 1, false); }};
-    btnNext.onclick = () => {{ playing = false; btnPlay.textContent = '自动演播（含指针）'; go(current + 1, false); }};
-    btnPlay.onclick = () => {{
-      playing = !playing;
-      btnPlay.textContent = playing ? '暂停演播' : '自动演播（含指针）';
-      if (playing) runPointerTrack(slides[current], true);
-      else clearPointerTimers();
-    }};
-    window.addEventListener('keydown', e => {{
-      if (e.key === 'ArrowRight' || e.key === 'PageDown') go(current + 1, false);
-      if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(current - 1, false);
-    }});
-    window.addEventListener('resize', () => {{
-      if (slides[current]) runPointerTrack(slides[current], playing);
-    }});
-
-    if (slides.length) go(0, false);
-    else captionBar.textContent = '该课件暂未生成页面。';
+    {_PLAYER}
   </script>
 </body>
 </html>"""
@@ -241,7 +141,7 @@ def render_public_video_share_html(
 ) -> str:
     safe_title = html.escape(title or "云智课件 · 只读讲解视频")
     safe_stream = html.escape(stream_url, quote=True)
-    badge = f"已启用「{html.escape(watermark_text)}」品牌水印保护" if watermark_enabled else "只读在线播放 · 禁止下载"
+    badge = f"已启用「{html.escape(watermark_text)}」品牌水印保护" if watermark_enabled else "只读在线播放"
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -269,7 +169,7 @@ def render_public_video_share_html(
     <div class="player-box">
       <video src="{safe_stream}" controls controlsList="nodownload noplaybackrate" disablePictureInPicture playsinline preload="metadata"></video>
     </div>
-    <div class="foot">云智课件 · 只读分发链（若分享方关闭开关，此页面将立即失效）</div>
+    <div class="foot">云智课件 · 作者撤回分享后，链接将失效。</div>
   </div>
 </body>
 </html>"""
