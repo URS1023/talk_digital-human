@@ -116,8 +116,8 @@ async def test_history_reopen_memory_invalidation_and_isolation(editor, monkeypa
     session = await chat(editor)
     seen = []
 
-    async def resolve(url):
-        seen.append(url)
+    async def resolve(url, *, owner_id):
+        seen.append((url, owner_id))
         return screenshot()
 
     monkeypatch.setattr(references, "resolve_local_image_data_url", resolve)
@@ -132,7 +132,7 @@ async def test_history_reopen_memory_invalidation_and_isolation(editor, monkeypa
     first, second = editor.calls
     assert not first._memory_hit and second._memory_hit
     assert second.chatHistory[-1]["content"] == "已完成" and len(second.chatHistory) == 2
-    assert second.images[0]["url"] == screenshot() and seen == [local, local]
+    assert second.images[0]["url"] == screenshot() and seen == [(local, 7), (local, 7)]
     assert second.projectInfo["reference_documents"][0]["text"] == "正文"
     async with editor.factory() as db:
         row = await db.scalar(select(SlideData).where(SlideData.slide_index == 0))
@@ -300,3 +300,61 @@ async def test_memory_hit_does_not_offer_or_repeat_read_slide_for_unchanged_page
     assert result["reused"] and "标题" in result["data"]["html"]
     request._memory_hit = False
     assert "read_slide" in [item["function"]["name"] for item in run._build_adapter(ToolProtocol.NATIVE)._tools]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["view", "thumbnail"])
+async def test_reference_images_are_resolved_only_for_the_requesting_owner(editor, monkeypatch, tmp_path, kind):
+    from landppt.database.models import Artifact, User
+    from landppt.services.image import image_service
+    from landppt.services.storage import artifact_service
+
+    monkeypatch.setattr(artifact_service, "AsyncSessionLocal", editor.factory)
+    opened = []
+    raw = base64.b64decode(screenshot().split(",")[1])
+    path = tmp_path / "legacy.png"
+    path.write_bytes(raw)
+
+    async def stream(self, artifact):
+        opened.append(artifact.user_id)
+        yield raw
+
+    async def cached(image_id):
+        return SimpleNamespace(image_id=image_id, owner_user_id=7 if image_id == "legacy-mine" else 8,
+                               filename="legacy.png", local_path=str(path))
+
+    monkeypatch.setattr(artifact_service.ArtifactService, "open_stream", stream)
+    monkeypatch.setattr(image_service, "get_image_service", lambda: SimpleNamespace(get_image=cached))
+    async with editor.factory() as db:
+        db.add(User(id=8, username="other-owner", password_hash="unused"))
+        for uid, key in [(7, "mine"), (8, "another-owner")]:
+            db.add(Artifact(id=f"gallery-{uid}", user_id=uid, task_id=key, artifact_type="image_cache",
+                            storage_backend="local", storage_key=f"isolated/{key}", filename="ref.png",
+                            content_type="image/png"))
+        await db.commit()
+
+    def images(key):
+        return [{"name": "参考.png", "url": f"/api/image/{kind}/{key}"}]
+
+    session = await chat(editor)
+    body = {"sessionId": session, "projectId": "document-test", "slideIndex": 1, "slideScreenshot": screenshot(),
+            "slideContent": "unchanged canvas", "userRequest": "看图"}
+    for key in ("another-owner", "legacy-other"):
+        response = await editor.client.post(BASE + "/stream", json={**body, "images": images(key)})
+        assert response.status_code == 422
+        assert not editor.calls and not opened and not editor.charged
+    for key in ("mine", "legacy-mine"):
+        response = await editor.client.post(BASE + "/stream", json={**body, "images": images(key)})
+        assert response.status_code == 200
+        assert editor.calls[-1].images[0]["url"] == screenshot()
+    assert opened == [7]
+    job = await batch(editor, await chat(editor, "all"), "review")
+    endpoint = f"{URL}/batches/{job['id']}/pages/0"
+    page = {"screenshot": screenshot(), "html_content": "unchanged canvas"}
+    bad = await editor.client.post(endpoint, json={**page, "images": images("another-owner")})
+    assert bad.status_code == 200 and bad.json()["status"] == "failed"
+    assert len(editor.calls) == 2 and opened == [7]
+    good = await editor.client.post(endpoint, json={**page, "images": images("mine")})
+    assert good.status_code == 200 and good.json()["status"] == "done"
+    assert len(editor.calls) == 3 and editor.calls[-1].images[0]["url"] == screenshot()
+    assert opened == [7, 7]

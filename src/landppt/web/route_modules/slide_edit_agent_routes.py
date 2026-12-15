@@ -145,7 +145,7 @@ async def stream_slide_edit_agent(
     request: SlideEditAgentRequest,
     user: User = Depends(get_current_user_required),
 ):
-    await prepare_attachments(request)
+    await prepare_attachments(request, owner_id=user.id)
     if request.sessionId:
         async with AsyncSessionLocal() as db:
             await prepare_turn(db, user.id, request)
@@ -380,7 +380,7 @@ async def run_batch_page(project_id: str, batch_id: str, index: int, body: deck.
         request, started = await deck.claim_page(db, user.id, project_id, batch_id, index, body)
     result, error = None, None
     try:
-        await prepare_attachments(request)
+        await prepare_attachments(request, owner_id=user.id)
         if not request.slideScreenshot:
             raise HTTPException(422, "截图未就绪，请重试")
         ppt = get_ppt_service_for_user(user.id)

@@ -123,21 +123,31 @@ def _compact_if_oversized(raw_bytes: bytes, mime_type: str) -> Tuple[bytes, str]
     return raw_bytes, mime_type
 
 
-async def _load_local_image_bytes(kind: str, image_id: str) -> Optional[Tuple[bytes, str]]:
+async def _load_local_image_bytes(
+    kind: str, image_id: str, *, owner_id: Optional[int] = None,
+) -> Optional[Tuple[bytes, str]]:
     from ..services.image.image_service import get_image_service
     from ..services.storage import get_artifact_service
 
-    if kind == "view":
+    # A thumbnail URL supplied by a creator must use the same ownership check
+    # as the original. The thumbnail cache itself carries no owner metadata.
+    if kind == "view" or (kind == "thumbnail" and owner_id is not None):
         try:
             artifact_service = get_artifact_service()
             artifact = await artifact_service.get_task_artifact(
                 image_id,
                 artifact_type="image_cache",
-                user_id=None,
+                user_id=owner_id,
             )
             if artifact is not None:
+                if owner_id is not None and artifact.user_id != owner_id:
+                    return None
                 chunks = []
+                size = 0
                 async for chunk in artifact_service.open_stream(artifact):
+                    size += len(chunk)
+                    if size > _MAX_RAW_IMAGE_BYTES:
+                        return None
                     chunks.append(chunk)
                 raw_bytes = b"".join(chunks)
                 if raw_bytes:
@@ -151,9 +161,14 @@ async def _load_local_image_bytes(kind: str, image_id: str) -> Optional[Tuple[by
             if not getattr(image_service, "initialized", True):
                 await image_service.initialize()
             image_info = await image_service.get_image(image_id)
+            if owner_id is not None and (
+                getattr(image_info, "owner_user_id", None) != owner_id
+                or getattr(image_info, "image_id", None) != image_id
+            ):
+                return None
             if image_info and image_info.local_path:
                 image_path = Path(image_info.local_path)
-                if image_path.is_file():
+                if image_path.is_file() and image_path.stat().st_size <= _MAX_RAW_IMAGE_BYTES:
                     raw_bytes = image_path.read_bytes()
                     fmt = getattr(getattr(image_info, "metadata", None), "format", None)
                     declared = f"image/{fmt.value}" if fmt is not None and hasattr(fmt, "value") else None
@@ -178,13 +193,13 @@ async def _load_local_image_bytes(kind: str, image_id: str) -> Optional[Tuple[by
     return None
 
 
-async def resolve_local_image_data_url(url: str) -> Optional[str]:
+async def resolve_local_image_data_url(url: str, *, owner_id: Optional[int] = None) -> Optional[str]:
     """Convert a local LandPPT image URL into a ``data:image/...;base64,...`` URL."""
     ref = extract_local_image_ref(url)
     if ref is None:
         return None
     kind, image_id = ref
-    loaded = await _load_local_image_bytes(kind, image_id)
+    loaded = await _load_local_image_bytes(kind, image_id, owner_id=owner_id)
     if not loaded:
         logger.warning("Local image %s (%s) could not be resolved for multimodal request", image_id, kind)
         return None

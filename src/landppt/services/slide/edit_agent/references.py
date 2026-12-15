@@ -83,14 +83,14 @@ def validate_image(value):
     return value
 
 
-async def prepare_attachments(request):
+async def prepare_attachments(request, *, owner_id: int):
     if len(request.images or []) > 10:
         raise HTTPException(422, "一次最多附带 10 张参考图")
     resolved = []
     for image in request.images or []:
         value = str(image.get("dataUrl") or image.get("url") or "")
         if extract_local_image_ref(value):
-            value = await resolve_local_image_data_url(value)
+            value = await resolve_local_image_data_url(value, owner_id=owner_id)
         if not value or not value.startswith("data:image/"):
             raise HTTPException(422, "无法读取参考图片，请从本地图床重新选择或上传原图")
         resolved.append({"name": str(image.get("name") or "参考图")[:180],
