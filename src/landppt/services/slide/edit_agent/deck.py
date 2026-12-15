@@ -12,7 +12,7 @@ from typing import Literal
 from bs4 import BeautifulSoup
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, StrictInt
-from sqlalchemy import JSON, Float, ForeignKey, Integer, String, select, update
+from sqlalchemy import JSON, Float, ForeignKey, Integer, String, delete, func, select, update
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ....database.models import Base, Project, ProjectVersion, SlideData
@@ -43,6 +43,31 @@ class Batch(Base):
                 "pages": [{"index": int(i), **{k: v for k, v in state.items()
                            if k in ("status", "message", "issues", "title", "changed", "started")}}
                           for i, state in self.states.items()]}
+
+
+# Allow a minute to persist a result after the 840-second model timeout.
+PAGE_LEASE_SECONDS = 900
+
+
+class PageLease(Base):
+    """Only in-flight calls occupy a slot, shared across sessions and workers."""
+
+    __tablename__ = "slide_ai_page_leases"
+
+    batch_id: Mapped[str] = mapped_column(ForeignKey("slide_ai_edit_batches.id", ondelete="CASCADE"), primary_key=True)
+    page_index: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.project_id", ondelete="CASCADE"), index=True)
+    started: Mapped[float] = mapped_column(Float)
+
+
+async def _reserve_page(db, project_id, batch_id, index, now):
+    # lock_project serializes reservations without holding a transaction during inference.
+    await db.execute(delete(PageLease).where(
+        PageLease.project_id == project_id, PageLease.started <= now - PAGE_LEASE_SECONDS))
+    active = await db.scalar(select(func.count()).select_from(PageLease).where(PageLease.project_id == project_id))
+    if active >= 2:
+        raise HTTPException(429, "当前已有两页在处理，请稍后重试")
+    db.add(PageLease(project_id=project_id, batch_id=batch_id, page_index=index, started=now))
 
 
 class ScopeRequest(BaseModel):
@@ -243,16 +268,15 @@ async def claim_page(db, owner, project_id, batch_id, index, body):
         raise HTTPException(404, "本次未选择该页")
     now = time.time()
     for item in states.values():
-        if item["status"] == "running" and now - item["started"] > 900:
+        if item["status"] == "running" and now - item["started"] >= PAGE_LEASE_SECONDS:
             item.update(status="failed", message="任务中断，请重试")
     if state["status"] not in ("failed", "pending"):
         raise HTTPException(409, "该页已处理或正在处理中")
-    if sum(s["status"] == "running" for s in states.values()) >= 2:
-        raise HTTPException(429, "当前已有两页在处理，请稍后重试")
     pages, _ = await ProjectAgentService(db).pages(project)
     page = pages.get(index)
     if not _same_page(state, page, index) or state["base"] != compute_slide_html_hash(body.html_content):
         raise HTTPException(409, "页面内容或顺序已改变，请刷新后重新检查")
+    await _reserve_page(db, project_id, batch_id, index, now)
     state.update(status="running", started=now, message="")
     if batch.action == "review":
         state["issues"] = list(dict.fromkeys([*state["issues"], *(LAYOUT[code] for code in body.layout)]))
@@ -287,8 +311,11 @@ async def finish_page(db, owner, project_id, batch_id, index, started, *, result
     batch = await _owned_batch(db, owner, project_id, batch_id)
     states = copy.deepcopy(batch.states)
     state = states[str(index)]
-    if state.get("started") != started or state["status"] != "running":
+    if (state.get("started") != started or state["status"] != "running"
+            or time.time() - started >= PAGE_LEASE_SECONDS):
         raise HTTPException(409, "该页任务已过期")
+    await db.execute(delete(PageLease).where(
+        PageLease.batch_id == batch_id, PageLease.page_index == index, PageLease.started == started))
     pages, rows = await ProjectAgentService(db).pages(project)
     page = pages.get(index)
     if not _same_page(state, page, index):
@@ -333,7 +360,7 @@ async def finish_page(db, owner, project_id, batch_id, index, started, *, result
 async def rollback_batch(db, owner, project_id, batch_id):
     project = await lock_project(db, project_id, owner)
     batch = await _owned_batch(db, owner, project_id, batch_id)
-    if not batch.version_id or any(s["status"] == "running" and time.time() - s["started"] < 900
+    if not batch.version_id or any(s["status"] == "running" and time.time() - s["started"] < PAGE_LEASE_SECONDS
                                    for s in batch.states.values()):
         raise HTTPException(409, "该批次未完成或没有快照")
     version = await db.scalar(select(ProjectVersion).where(ProjectVersion.id == batch.version_id,

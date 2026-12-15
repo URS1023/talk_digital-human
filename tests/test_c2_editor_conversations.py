@@ -478,3 +478,73 @@ async def test_offline_review_allows_only_pages_with_local_findings(editor):
     editor.fail.clear()
     assert (await run(editor, saved.json(), 0)).json()["changed"]
     assert len(editor.charged) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("another_session", [False, True])
+async def test_two_lanes_are_shared_by_recent_batches_and_freed_after_cancellation(editor, another_session):
+    session = await chat(editor, "all")
+    first = await batch(editor, session, "review")
+    second = await batch(editor, await chat(editor, "all") if another_session else session, "review")
+    editor.blocked = asyncio.Event()
+    tasks = [asyncio.create_task(run(editor, first, i)) for i in (0, 1)]
+    try:
+        async with asyncio.timeout(10):
+            while editor.active < 2:
+                await asyncio.sleep(.01)
+        third = asyncio.create_task(run(editor, second, 1))
+        tasks.append(third)
+        async with asyncio.timeout(10):
+            while not third.done() and editor.active == 2:
+                await asyncio.sleep(.01)
+        assert editor.peak == 2, "opening another report must not start a third model call"
+        assert (await third).status_code == 429
+        tasks[1].cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await tasks[1]
+        # An interrupted request must release its place even when the other page is still busy.
+        retry = asyncio.create_task(run(editor, second, 1))
+        tasks.append(retry)
+        async with asyncio.timeout(10):
+            while editor.active < 2 and not retry.done():
+                await asyncio.sleep(.01)
+        assert editor.active == 2
+    finally:
+        editor.blocked.set()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    assert (await retry).json()["status"] == "done"
+    assert editor.peak == 2 and len(editor.charged) == 2
+
+
+@pytest.mark.asyncio
+async def test_expired_batch_slots_do_not_block_other_projects_or_accept_late_results(editor, monkeypatch):
+    session = await chat(editor, "all")
+    job = await batch(editor, session, "review")
+    now = routes.deck.time.time()
+    monkeypatch.setattr(routes.deck, "time", SimpleNamespace(time=lambda: now))
+    for index, source in enumerate(("unchanged canvas", "second canvas")):
+        async with editor.factory() as db:
+            await routes.deck.claim_page(db, 7, "document-test", job["id"], index,
+                routes.deck.PageInput(screenshot=screenshot(), html_content=source))
+    async with editor.factory() as db:
+        db.add(Project(project_id="other", user_id=7, title="另一份", topic="主题", scenario="general",
+                       status="completed", slides_data=[{"title": "首页", "html_content": "other"}]))
+        await db.commit()
+    url = BASE + "/other"
+    other_chat = (await editor.client.post(url + "/sessions", json={"scope": "all"})).json()["active"]
+    other_context = (await editor.client.get(url + "/deck", params={"session_id": other_chat})).json()
+    other = (await editor.client.post(url + "/batches", json={"session_id": other_chat,
+        "instruction": "另一个项目", "revision": other_context["revision"], "action": "review"})).json()
+    response = await editor.client.post(f"{url}/batches/{other['id']}/pages/0",
+        json={"screenshot": screenshot(), "html_content": "other"})
+    assert response.json()["status"] == "done"
+    previous = now
+    now += routes.deck.PAGE_LEASE_SECONDS + 1
+    retry = await batch(editor, session, "review")
+    assert (await run(editor, retry, 0)).json()["status"] == "done"
+    async with editor.factory() as db:
+        assert not (await db.scalars(select(routes.deck.PageLease))).all()
+        with pytest.raises(routes.HTTPException) as exc:
+            await routes.deck.finish_page(db, 7, "document-test", job["id"], 1, previous, error="迟到的响应")
+        assert exc.value.status_code == 409
+    assert (await run(editor, job, 1)).json()["status"] == "done"
