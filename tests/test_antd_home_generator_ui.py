@@ -244,12 +244,13 @@ def test_terminal_event_closes_stream_and_exposes_only_valid_actions(ui_page, pa
     else:
         assert page.locator("#generatorStatusUI .ant-progress").count() == 0
         assert page.locator("#ui-startBtn").count() == 0
-    page.get_by_role("button", name="打开编辑器", exact=True).click()
     page.get_by_role("button", name="幻灯片放映", exact=True).click()
-    assert page.evaluate("testOpened") == [
-        "/projects/ui-generator/edit",
-        "/projects/ui-generator/fullscreen",
-    ]
+    assert page.evaluate("testOpened") == ["/projects/ui-generator/fullscreen"]
+    page.route("**/projects/ui-generator/edit", lambda route: route.fulfill(
+        body="<h1>同一作品的主编辑器</h1>", content_type="text/html; charset=utf-8"))
+    page.get_by_role("button", name="打开编辑器", exact=True).click()
+    expect(page).to_have_url("http://ui.test/projects/ui-generator/edit")
+    expect(page.get_by_role("heading", name="同一作品的主编辑器")).to_be_visible()
 
 
 def test_unattended_workspace_never_exposes_manual_controls_or_auto_starts(ui_page):
@@ -317,7 +318,7 @@ def test_workspace_adapter_has_only_explicit_public_data(ui_page):
     setup_workspace(page, load)
     data = json.loads(page.locator("#antdData").text_content())
     assert data == dict(
-        user=dict(username="ui-test", is_admin=True),
+        user=dict(username="owner", is_admin=True),
         creditsEnabled=True,
         page="generator-workspace",
         projectId="ui-generator",

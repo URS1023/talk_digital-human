@@ -14,10 +14,12 @@ OUT = Path("artifacts/viewer-theme-20261024")
 @pytest.mark.parametrize(
     "width,height", [(1440, 900), (390, 844), (320, 568), (844, 390)]
 )
+@pytest.mark.parametrize("theme,background", [("light", "rgb(243, 244, 251)"), ("dark", "rgb(11, 17, 32)")])
 def test_native_fullscreen_fits_and_pages_only_through_received_documents(
-    ui_page, width, height
+    ui_page, width, height, theme, background
 ):
     page, load = ui_page
+    page.add_init_script(f"localStorage.setItem('landppt-theme', '{theme}')")
     page.set_viewport_size(dict(width=width, height=height))
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -33,10 +35,8 @@ def test_native_fullscreen_fits_and_pages_only_through_received_documents(
     frame = page.get_by_title("幻灯片全屏预览", exact=True)
     expect(frame).to_have_attribute("srcdoc", ORIGINAL)
     # Only the scaled document is a white-backed canvas. Letterboxing follows
-    # the dark app even when the modal's aspect ratio differs from the slide.
-    expect(dialog.locator(".slide-document")).to_have_css(
-        "background-color", "rgb(11, 11, 12)"
-    )
+    # the surrounding app even when the modal's aspect ratio differs from the slide.
+    expect(dialog.locator(".slide-document")).to_have_css("background-color", background)
     expect(frame).to_have_css("background-color", "rgb(255, 255, 255)")
     expect(frame).to_have_css("color-scheme", "light")
     expect(frame.content_frame.locator("body")).to_have_css(
@@ -50,7 +50,7 @@ def test_native_fullscreen_fits_and_pages_only_through_received_documents(
         button = dialog.get_by_role("button", name=name)
         assert button.bounding_box()["height"] >= (44 if width <= 600 else 32)
     OUT.mkdir(parents=True, exist_ok=True)
-    page.screenshot(path=str(OUT / f"preview-{width}x{height}.png"))
+    page.screenshot(path=str(OUT / f"preview-{theme}-{width}x{height}.png"))
     dialog.get_by_role("button", name="下一页").click()
     dialog = page.get_by_role("dialog", name="第 3 页 · 第 3 页", exact=True)
     expect(dialog).to_be_visible()
