@@ -53,11 +53,11 @@ def _run_cmd(directory: Path, command: List[str], timeout: int = 600) -> bytes:
         raise DigitalHumanError(
             502,
             "video_encode_failed",
-            f"视频合成失败，请检查人物视频和 FFmpeg 配置。{stderr[:140]}",
+            "视频合成失败，请检查人物视频与音频后重试。",
         ) from exc
 
 
-def _stage_png(slide: bytes, path: Path, keyed: bool) -> None:
+def _stage_png(slide: bytes, path: Path, keyed: bool) -> tuple[int, int, int, int]:
     texture = Image.new("RGB", (480, 270))
     draw = ImageDraw.Draw(texture)
     for x in range(480):
@@ -77,6 +77,7 @@ def _stage_png(slide: bytes, path: Path, keyed: bool) -> None:
         drawing.rectangle((x + 3, y + 5, x + scaled.width + 2, y + scaled.height + 4), fill="#07141e")
         stage.paste(scaled, (x, y))
     stage.save(path)
+    return x, y, scaled.width, scaled.height
 
 
 def _ass_time(seconds: float) -> str:
@@ -212,7 +213,7 @@ def compose_page(
 
     stage = output.with_suffix(".png")
     subtitle = output.with_suffix(".ass")
-    _stage_png(slide, stage, keyed)
+    slide_box = _stage_png(slide, stage, keyed)
 
     if keyed:
         person = (
@@ -228,9 +229,8 @@ def compose_page(
         overlay = "overlay=1432:135"
 
     filters = f"[1:v]{person};[0:v][person]{overlay}:eof_action=pass"
-    if pointer_enabled and slide is not None:
+    if pointer_enabled and slide is not None and pointer_waypoints != []:
         ptr_ass = output.with_suffix(".ptr.ass")
-        slide_box = (76, 104, 1392, 783) if keyed else (76, 104, 1296, 729)
         actions = build_pointer_actions(script, pointer_waypoints)
         visual = resolve_pointer_visual(pointer_shape, pointer_color, slide)
         write_pointer_ass(ptr_ass, actions, duration, visual, slide_box=slide_box)
@@ -349,15 +349,20 @@ def render_html_slide_to_png(html_content: str, title: str = "") -> bytes:
             try:
                 page = browser.new_page(viewport={"width": 1280, "height": 720}, device_scale_factor=1.5)
                 page.set_content(inlined, wait_until="load", timeout=15000)
+                page.evaluate("document.fonts.ready")
                 page.wait_for_timeout(350)
+                if page.evaluate("Array.from(document.images).some(img => !img.complete || !img.naturalWidth)"):
+                    raise ValueError("A slide image did not load")
+                if not page.evaluate("""() => Boolean(document.body?.innerText.trim()
+                      || document.querySelector('img,svg,canvas,video')
+                      || Array.from(document.querySelectorAll('body,body *')).some(
+                         n => getComputedStyle(n).backgroundImage !== 'none'))"""):
+                    raise ValueError("Slide content is empty")
                 return page.screenshot(type="png")
             finally:
                 browser.close()
     except Exception as exc:
-        logger.warning("Playwright slide screenshot failed (%s); falling back to placeholder card", exc)
-        img = Image.new("RGB", (1280, 720), (15, 29, 48))
-        draw = ImageDraw.Draw(img)
-        draw.text((80, 320), (title or "PPT Slide")[:60], fill=(240, 245, 255))
-        buf = BytesIO()
-        img.save(buf, format="PNG")
-        return buf.getvalue()
+        logger.warning("Could not capture slide image (%s)", type(exc).__name__)
+        raise DigitalHumanError(
+            422, "slide_render_failed", "未能渲染课件画面，请检查页面素材和浏览器渲染环境后重试。"
+        ) from exc

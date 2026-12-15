@@ -191,15 +191,14 @@ def compose_fast_2d_page(
     # Build 1920x1080 background slide stage
     stage = output.with_suffix(".png")
     if slide_png:
-        _stage_png(slide_png, stage, keyed=True)
-        slide_box = (76, 104, 1392, 783)
+        slide_box = _stage_png(slide_png, stage, keyed=True)
     else:
         blank = Image.new("RGB", (1920, 1080), (16, 26, 44))
         blank.save(stage)
         slide_box = (120, 120, 1680, 840)
 
     filters = "[1:v]scale=260:260,format=rgba[av];[0:v][av]overlay=1590:760:eof_action=pass"
-    if pointer_enabled and slide_png:
+    if pointer_enabled and slide_png and pointer_waypoints != []:
         ptr_ass = output.with_suffix(".ptr.ass")
         actions = build_pointer_actions(script, pointer_waypoints)
         visual = resolve_pointer_visual(pointer_shape, pointer_color, slide_png)

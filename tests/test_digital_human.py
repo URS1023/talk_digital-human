@@ -373,6 +373,25 @@ def test_ass_subtitles_and_ffmpeg_composition(tmp_path: Path):
     assert total_dur >= (dur1 + dur2) * 0.85
 
 
+def test_pointer_anchor_matches_original_aspect_and_absolute_narration_time(tmp_path):
+    from landppt.digital_human.pointer import match_narration
+    from landppt.digital_human.video_composition import _stage_png
+
+    raw = io.BytesIO()
+    Image.new("RGB", (800, 600), "white").save(raw, "PNG")
+    for keyed, width in [(True, 1392), (False, 1296)]:
+        x, y, w, h = _stage_png(raw.getvalue(), tmp_path / "stage.png", keyed)
+        assert (x, y) == (76 + (width - w) // 2, 104 + (806 - h) // 2)
+        assert w / h == pytest.approx(4 / 3, rel=0.002)
+    words = "开场介绍。小麦发芽。"
+    points = match_narration(words, [{"text": "小麦发芽", "x": .8, "y": .9, "w": .1, "h": .08}])
+    assert len(points) == 1
+    action = build_pointer_actions(words, points)[0]
+    assert action["start"] == pytest.approx(0.5)
+    assert action["y"] == pytest.approx(.94)
+    assert build_pointer_actions(words, []) == []
+
+
 def test_smart_pointer_and_fast_2d_composition(tmp_path: Path):
     light_png = _make_sample_slide_png()
     dark_img = Image.new("RGB", (640, 360), (15, 23, 42))
@@ -481,6 +500,7 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
                 slide_index=0,
                 title="封面页",
                 content_type="title",
+                slide_metadata={"ocr_regions": [{"text": "合成口型", "x": 0.2, "y": 0.1, "w": 0.2, "h": 0.1}]},
                 html_content="<html><body style='background:#1e3a8a;color:#fff'><h1>封面页</h1></body></html>",
             )
         )
@@ -518,9 +538,10 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
         with (
             patch("landppt.digital_human.service.AvatarStudioClient", fake_cls),
             patch(
-                "landppt.digital_human.service.render_html_slide_to_png",
+                "landppt.digital_human.frames.render_html_slide_to_png",
                 return_value=_make_sample_slide_png(),
             ),
+            patch("landppt.digital_human.service.render_html_slide_to_png", return_value=_make_sample_slide_png()),
             TestClient(app) as client,
         ):
             # 1. Auth enforcement
@@ -549,6 +570,7 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
                 }
                 assert client.patch("/api/digital-human/models/mimo", json={"enabled": False}).status_code == 403
                 assert client.get(f"/api/digital-human/sources/landppt/{seed_project_id}/slides").status_code == 404
+                assert client.get(f"/api/digital-human/sources/landppt/{seed_project_id}/frame?slide_id=sl-1").status_code == 404
             finally:
                 client.cookies.set("session_id", session_id)
                 with SessionLocal() as db:
@@ -642,6 +664,13 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
             assert "封面页的默认讲稿" in slides_data[0]["script"]
 
             assert slides_data[1]["script"] == ""
+            base = f"/api/digital-human/sources/landppt/{seed_project_id}"
+            assert client.get(f"{base}/frame?slide_id=sl-1").content == _make_sample_slide_png()
+            points = client.post(f"{base}/locate", json={"slide_id": "sl-1", "script": "首先合成口型。"}).json()
+            assert points["waypoints"][0]["x"] == pytest.approx(0.3)
+            assert client.post(f"{base}/locate", json={"slide_id": "sl-1", "script": "无关文字"}).json()["waypoints"] == []
+            assert client.post("/api/digital-human/jobs", json={"voice_id": "voice-qwen-1", "pages": [
+                {"script": "边界", "waypoints": [{"x": 1.2, "y": 0.3, "at": 0}]}]}).status_code == 422
             for page_id, page_index in [("no-longer-there", 0), ("sl-1", 1)]:
                 stale = client.post("/api/digital-human/jobs", json={
                     "source_type": "landppt", "source_project_id": seed_project_id,
@@ -687,6 +716,9 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
             assert job_state["pages"][0]["status"] == "completed"
             assert job_state["pages"][1]["status"] == "failed"
 
+            captures = tmp_path / "dh_store" / str(user_id) / job_id
+            assert (captures / "slide-01.png").read_bytes() == _make_sample_slide_png()
+            frozen = (captures / "slide-02.png").stat().st_mtime_ns
             # Retry should reuse page 1 and only submit page 2
             submitted_before_retry = len(state.submitted_titles)
             retry_resp = client.post(f"/api/digital-human/jobs/{job_id}/retry")
@@ -700,6 +732,7 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
                 time.sleep(0.2)
             assert job_state["status"] == "completed"
             assert job_state["finished"] == 2
+            assert (captures / "slide-02.png").stat().st_mtime_ns == frozen
             assert len(state.submitted_titles) == submitted_before_retry + 1
 
             # Download final MP4 and per-page MP4
@@ -763,6 +796,7 @@ def test_digital_human_http_end_to_end(tmp_path: Path, monkeypatch):
                     break
                 time.sleep(0.2)
             assert fast_state["status"] == "completed", f"fast_2d job failed: {fast_state}"
+            assert fast_state["pages"][0]["waypoints"][0]["x"] == pytest.approx(0.3)
             fast_dl = client.get(f"/api/digital-human/jobs/{fast_job_id}/video")
             assert fast_dl.status_code == 200
             assert len(fast_dl.content) > 12_000

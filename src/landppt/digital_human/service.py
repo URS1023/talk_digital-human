@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import RLock
@@ -17,7 +18,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from ..banana_slides.models import BananaPage, BananaProject
-from ..banana_slides.service import resolve_project_file as resolve_banana_file
 from ..database.database import SessionLocal
 from ..database.models import Project, SlideData, SpeechScript
 from .client import (
@@ -34,6 +34,8 @@ from .client import (
     resolve_voice_tts_model,
 )
 from .fast_2d import FAST_2D_AVATARS, compose_fast_2d_page
+from .frames import capture_sources, get_regions, job_frame, source_page
+from .pointer import match_narration
 from .models import DigitalHumanAsset, DigitalHumanAvatarSetting, DigitalHumanJob
 from .video_composition import check_ffmpeg_tools, compose_page, join_pages, render_html_slide_to_png
 
@@ -413,7 +415,7 @@ class DigitalHumanService:
                     db.execute(
                         select(SpeechScript)
                         .where(SpeechScript.project_id == project_id)
-                        .order_by(SpeechScript.updated_at.desc(), SpeechScript.id.desc())
+                        .order_by((SpeechScript.language == "zh").desc(), SpeechScript.updated_at.desc(), SpeechScript.id.desc())
                     )
                     .scalars()
                     .all()
@@ -435,7 +437,7 @@ class DigitalHumanService:
                             "waypoints": (sl.slide_metadata or {}).get("pointer_waypoints"),
                         }
                     )
-                return {"title": proj.title or proj.topic or "PPT 讲解", "slides": slides}
+                return {"title": proj.title or proj.topic or "PPT 讲解", "slides": slides, "version": int(proj.version or 1)}
 
             if source_type == "banana":
                 proj = (
@@ -539,6 +541,8 @@ class DigitalHumanService:
             raise DigitalHumanError(422, "missing_source", "请先选择课件。")
         else:
             source = self.get_source_slides(user_id, source_type, source_project_id)
+            if source_type == "landppt" and payload.get("version") is not None and payload["version"] != source["version"]:
+                raise DigitalHumanError(409, "stale_version", "原课件已更新，请载入当前课件并核对选页。")
             by_id = {row["slide_id"]: row for row in source["slides"]}
             by_index = {row["slide_index"]: row for row in source["slides"]}
             for item in raw_pages:
@@ -599,6 +603,7 @@ class DigitalHumanService:
         title = str(payload.get("title") or "数字人讲解视频").strip()[:200]
 
         job = DigitalHumanJob(
+            id=uuid.uuid4().hex,
             user_id=user_id,
             source_type=source_type,
             source_project_id=source_project_id,
@@ -612,14 +617,23 @@ class DigitalHumanService:
             finished_count=0,
             total_count=len(pages_spec),
         )
-        with SessionLocal() as db:
-            db.add(job)
-            db.commit()
-            db.refresh(job)
-            job_id = job.id
-            result = job.to_dict()
-
-        self._enqueue_job(job_id)
+        job_id = job.id
+        folder = _job_dir(user_id, job_id)
+        try:
+            if source_type != "custom":
+                capture_sources(user_id, source_type, source_project_id, pages_spec, folder)
+            with self._lock, SessionLocal() as db:
+                db.add(job)
+                db.flush()
+                result = job.to_dict()
+                db.commit()
+                self._enqueue_job(job_id)
+        except Exception:
+            # A failed preflight must not leave the author's page copies on disk.
+            with SessionLocal() as db:
+                if not db.get(DigitalHumanJob, job_id):
+                    shutil.rmtree(folder, ignore_errors=True)
+            raise
         return result
 
     def retry_job(self, user_id: int, job_id: str) -> Dict[str, Any]:
@@ -743,56 +757,32 @@ class DigitalHumanService:
             self._active_jobs.add(job_id)
         self._pool.submit(self._run_job, job_id)
 
-    def _load_slide_png(
-        self,
-        user_id: int,
-        source_type: str,
-        source_project_id: Optional[str],
-        page_spec: Dict[str, Any],
-    ) -> Optional[bytes]:
-        if source_type == "custom" or not source_project_id:
-            return None
-        with SessionLocal() as db:
-            if source_type == "banana":
-                proj = (
-                    db.execute(
-                        select(BananaProject)
-                        .options(selectinload(BananaProject.pages))
-                        .where(BananaProject.id == source_project_id, BananaProject.user_id == user_id)
-                    )
-                    .scalars()
-                    .first()
-                )
-                if not proj:
-                    return None
-                target = next((p for p in (proj.pages or []) if p.id == page_spec.get("slide_id")), None)
-                if target and target.current_image_path:
-                    path = resolve_banana_file(user_id, proj.id, target.current_image_path)
-                    if path.is_file():
-                        return path.read_bytes()
-                return None
+    def preview_page(self, user_id: int, kind: str, project_id: str, slide_id: str) -> bytes:
+        media, _ = source_page(user_id, kind, project_id, slide_id)
+        return render_html_slide_to_png(media) if isinstance(media, str) else media
 
-            if source_type == "landppt":
-                proj = (
-                    db.execute(
-                        select(Project)
-                        .options(selectinload(Project.slides))
-                        .where(Project.project_id == source_project_id, Project.user_id == user_id)
-                    )
-                    .scalars()
-                    .first()
-                )
-                if not proj:
-                    return None
-                ordered = sorted(proj.slides or [], key=lambda s: s.slide_index)
-                target = next((s for s in ordered if s.slide_id == page_spec.get("slide_id")), None)
-                if target is None and not page_spec.get("slide_id") and isinstance(page_spec.get("slide_index"), int):
-                    idx = page_spec["slide_index"]
-                    if 0 <= idx < len(ordered):
-                        target = ordered[idx]
-                if target:
-                    return render_html_slide_to_png(target.html_content, target.title)
-        return None
+    def locate_pointer(self, user_id: int, kind: str, project_id: str, slide_id: str, script: str) -> list[dict]:
+        media, info = source_page(user_id, kind, project_id, slide_id)
+        regions = info.get("ocr_regions")
+        if not regions:
+            png = render_html_slide_to_png(media) if isinstance(media, str) else media
+            regions = get_regions(png)
+        return match_narration(script, regions)
+
+    @staticmethod
+    def _prepare_frame(user_id, source_type, source_project_id, page, folder, options):
+        image = job_frame(user_id, source_type, source_project_id, page, folder)
+        if image and options.get("pointer_enabled") and page.get("waypoints") is None:
+            try:
+                boxes = folder / f"slide-{page['position']:02d}.json"
+                stored = json.loads(boxes.read_text(encoding="utf-8")) if boxes.is_file() else None
+                page["waypoints"] = match_narration(page["script"], get_regions(image, stored))
+            except Exception as exc:
+                logger.warning("Unable to locate pointer targets (%s)", type(exc).__name__)
+                page["waypoints"] = []
+            if not page["waypoints"]:
+                page["pointer_warning"] = "未匹配到对应文字，本页不显示指针，可手工标点后重新生成。"
+        return image
 
     def _run_job(self, job_id: str) -> None:
         try:
@@ -844,9 +834,7 @@ class DigitalHumanService:
                         _sync_pages(extra_status="cancelled", error_msg="任务已取消")
                         return
                     try:
-                        slide_png = self._load_slide_png(user_id, source_type, source_project_id, page)
-                        if source_type != "custom" and not slide_png:
-                            raise DigitalHumanError(409, "slide_missing", "课件画面已移除，请检查来源后重试。")
+                        slide_png = self._prepare_frame(user_id, source_type, source_project_id, page, folder, options)
                         if options.get("presenter_mode") == "fast_2d":
                             page["status"] = "rendering"
                             page["detail"] = "正在用 Qwen3/MiMo 合成语音并极速渲染 2D 头像 + 智能小手…"
@@ -932,7 +920,7 @@ class DigitalHumanService:
                             )
                         page["status"] = "completed"
                         page["duration"] = round(duration, 2)
-                        page["detail"] = None
+                        page["detail"] = page.get("pointer_warning")
                         _sync_pages()
                     except Exception as exc:
                         logger.warning("Digital human page %s failed for job %s: %s", pos, job_id, exc)

@@ -42,15 +42,27 @@ class VoicePreviewBody(BaseModel):
     speech_rate: float = Field(default=1.0, ge=0.7, le=1.3)
 
 
+class PointerPoint(BaseModel):
+    x: float = Field(..., ge=0, le=1, allow_inf_nan=False)
+    y: float = Field(..., ge=0, le=1, allow_inf_nan=False)
+    at: float = Field(..., ge=0, le=1, allow_inf_nan=False)
+
+
+class FindPointerBody(BaseModel):
+    slide_id: str = Field(..., min_length=1, max_length=100)
+    script: str = Field(..., min_length=1, max_length=4000)
+
+
 class VideoPageInput(BaseModel):
     slide_index: Optional[int] = None
     slide_id: Optional[str] = None
     title: str = ""
     script: str = Field(..., min_length=1, max_length=4000)
-    waypoints: Optional[List[Dict[str, Any]]] = None
+    waypoints: Optional[List[PointerPoint]] = Field(default=None, max_length=64)
 
 
 class CreateVideoJobBody(BaseModel):
+    version: Optional[int] = None
     source_type: Literal["landppt", "banana", "custom"] = "custom"
     source_project_id: Optional[str] = None
     title: str = Field(default="数字人讲解视频", max_length=200)
@@ -373,6 +385,27 @@ async def get_dh_source_slides(
             digital_human_service.get_source_slides, user.id, source_type, project_id
         )
         return {"success": True, **data}
+    except Exception as exc:
+        raise _raise_http(exc)
+
+
+@router.get("/api/digital-human/sources/{source_type}/{project_id}/frame")
+async def preview_frame(source_type: Literal["landppt", "banana"], project_id: str, slide_id: str,
+                        user: User = Depends(get_current_user_required)):
+    try:
+        image = await asyncio.to_thread(digital_human_service.preview_page, user.id, source_type, project_id, slide_id)
+        return Response(image, media_type="image/png", headers={"Cache-Control": "private, no-store"})
+    except Exception as exc:
+        raise _raise_http(exc)
+
+
+@router.post("/api/digital-human/sources/{source_type}/{project_id}/locate")
+async def locate_pointer(source_type: Literal["landppt", "banana"], project_id: str, body: FindPointerBody,
+                         user: User = Depends(get_current_user_required)):
+    try:
+        points = await asyncio.to_thread(digital_human_service.locate_pointer, user.id, source_type, project_id,
+                                         body.slide_id, body.script)
+        return {"success": True, "waypoints": points}
     except Exception as exc:
         raise _raise_http(exc)
 

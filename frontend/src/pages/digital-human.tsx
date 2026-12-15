@@ -35,6 +35,7 @@ import {
   VideoCameraOutlined,
 } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
+import { PointerEditor, type Waypoint } from '../components/digital-human/PointerEditor';
 import '../components/digital-human/digital-human.css';
 
 interface DHModelItem {
@@ -88,7 +89,6 @@ interface PPTSourceProject {
 
 type StudioTab = 'avatars' | 'voices' | 'custom' | 'video' | 'models';
 type SourceMode = 'landppt' | 'banana' | 'custom';
-type Waypoint = { x: number; y: number; at: number };
 
 interface DraftSlideScript {
   waypoints?: Waypoint[];
@@ -199,6 +199,8 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
   );
   const [focusedJobId, setFocusedJobId] = useState(entry.get('job') || '');
   const [sourceError, setSourceError] = useState('');
+  const [version, setVersion] = useState<number>();
+  const [editingPage, setEditingPage] = useState<DraftSlideScript>();
   const [sourceLoading, setSourceLoading] = useState(false);
   const sourceRequest = useRef<AbortController | null>(null);
   const [loading, setLoading] = useState(true);
@@ -375,6 +377,8 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
     const controller = new AbortController();
     sourceRequest.current = controller;
     setSourceLoading(true);
+    setEditingPage(undefined);
+    setVersion(undefined);
     setSourceError('');
     setDraftPages([]);
     setVideoTitle('数字人讲解视频');
@@ -410,6 +414,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
         const result = await request(`/api/digital-human/sources/${mode}/${encodeURIComponent(projectId)}/slides`,
           'GET', undefined, controller.signal);
         if (controller.signal.aborted) return;
+        setVersion(result.version);
         setVideoTitle(result.title || '数字人讲解视频');
         setDraftPages((result.slides || []).map((slide: DraftSlideScript) => ({
           ...slide, key: `${mode}-${projectId}-${slide.slide_id}`, selected: true,
@@ -696,6 +701,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
     setBusyAction('submit-job');
     try {
       const res = await request('/api/digital-human/jobs', 'POST', {
+        version,
         source_type: sourceMode,
         source_project_id: sourceMode === 'custom' ? null : pickedProjectId || null,
         title: videoTitle.trim() || '数字人讲解视频',
@@ -706,7 +712,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
         background: backgroundMode,
         speech_rate: speechRate,
         subtitles: burnSubtitles,
-        pointer_enabled: pointerEnabled,
+        pointer_enabled: sourceMode !== 'custom' && pointerEnabled,
         pointer_shape: pointerShape,
         pointer_color: pointerColor,
         pages: picked.map(p => ({
@@ -1032,6 +1038,17 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
             label: '视频制片',
             children: (
               <div className="dh-video-layout">
+                {editingPage?.slide_id && sourceMode !== 'custom' && (
+                  <PointerEditor key={editingPage.key} title={editingPage.title} source={sourceMode}
+                    projectId={pickedProjectId} slideId={editingPage.slide_id} script={editingPage.script}
+                    points={editingPage.waypoints} version={version}
+                    onClose={() => setEditingPage(undefined)}
+                    onApply={(script, waypoints, savedVersion) => {
+                      if (savedVersion != null) setVersion(savedVersion);
+                      setDraftPages(pages => pages.map(page => page.key === editingPage.key ? { ...page, script, waypoints } : page));
+                      setEditingPage(undefined);
+                    }} />
+                )}
                 {/* Left: Source + Script + Generation Settings */}
                 <Card
                   title="讲解来源与生成设置"
@@ -1128,6 +1145,11 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                                   第 {(pg.slide_index ?? idx) + 1} 页 · {pg.title}
                                 </strong>
                               </Checkbox>
+                              {sourceMode !== 'custom' && pg.slide_id && (
+                                <Button size="small" onClick={() => setEditingPage(pg)}>
+                                  查看画面 · {pg.waypoints == null ? '标注指针' : pg.waypoints.length ? `${pg.waypoints.length} 个标点` : '无指针'}
+                                </Button>
+                              )}
                               {sourceMode === 'custom' && draftPages.length > 1 && (
                                 <Button
                                   size="small"
@@ -1140,6 +1162,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                             </Space>
                             <Input.TextArea
                               rows={2}
+                              maxLength={4000}
                               value={pg.script}
                               onChange={e =>
                                 setDraftPages(prev =>
@@ -1251,7 +1274,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                           </Space>
                         </Space>
 
-                        <Space wrap size={12} align="center">
+                        {sourceMode !== 'custom' && <Space wrap size={12} align="center">
                           <Space size={6}>
                             <Switch size="small" checked={pointerEnabled} onChange={setPointerEnabled} />
                             <span style={{ fontSize: 13, fontWeight: 500 }}>智能手势讲解指针</span>
@@ -1274,7 +1297,7 @@ export default function DigitalHumanPage({ data: _data }: { data?: ApiData }) {
                               />
                             </>
                           )}
-                        </Space>
+                        </Space>}
 
                         <Space wrap>
                           <Button

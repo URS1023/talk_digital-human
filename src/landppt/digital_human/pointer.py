@@ -10,6 +10,8 @@ Features:
 from __future__ import annotations
 
 import re
+import unicodedata
+from difflib import SequenceMatcher
 from io import BytesIO
 from math import hypot
 from pathlib import Path
@@ -85,6 +87,47 @@ def resolve_pointer_visual(
     }
 
 
+def match_narration(script: str, regions: Sequence[dict]) -> List[Dict[str, float]]:
+    """Anchor each clause to actual recognized text; leave unrelated clauses unpointed."""
+    def clean(text: str) -> str:
+        return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+
+    lines = []
+    for box in regions[:500]:
+        try:
+            words = clean(str(box.get("text") or ""))[:300]
+            if len(words) < 2 or float(box.get("confidence", 1)) < 0.45:
+                continue
+            x, y = float(box["x"]) + float(box["w"]) / 2, float(box["y"]) + float(box["h"]) / 2
+            if 0 <= x <= 1 and 0 <= y <= 1:
+                lines.append((words, x, y))
+        except (AttributeError, ValueError, KeyError, TypeError):
+            continue
+
+    result = []
+    for clause in re.finditer(r"[^，。！？；,.!?;\n]+", script[:4000]):
+        text = clean(clause[0])
+        if len(text) < 2:
+            continue
+        best = None
+        for words, x, y in lines:
+            length = SequenceMatcher(None, text, words, autojunk=False).find_longest_match().size
+            if length < 2 or (length < 4 and length / min(len(text), len(words)) < 0.5):
+                continue
+            score = length + length / len(words)
+            if best is None or score > best[0]:
+                best = (score, x, y)
+        if not best:
+            continue
+        _, x, y = best
+        if result and (result[-1]["x"], result[-1]["y"]) == (x, y):
+            continue
+        result.append({"x": x, "y": y, "at": clause.start() / max(len(script), 1)})
+        if len(result) >= 64:
+            break
+    return result
+
+
 def build_pointer_actions(
     script: str,
     waypoints: Optional[Sequence[Dict[str, Any]]] = None,
@@ -95,16 +138,18 @@ def build_pointer_actions(
     use them; otherwise synthesize natural reading-order focus stops scaled to script clauses
     so the pointer glides purposefully across key slide zones while staying inside bounds.
     """
+    if waypoints is not None and not waypoints:
+        return []
     stops: List[Tuple[float, Tuple[float, float]]] = []
     if waypoints:
         n = len(waypoints)
         for idx, wp in enumerate(waypoints):
             try:
-                x = max(0.05, min(0.92, float(wp.get("x", 0.3))))
-                y = max(0.08, min(0.88, float(wp.get("y", 0.35))))
+                x = max(0.0, min(1.0, float(wp.get("x", 0.3))))
+                y = max(0.0, min(1.0, float(wp.get("y", 0.35))))
                 at = wp.get("at")
                 t = float(at) if at is not None else (idx / max(n, 1))
-                t = max(0.0, min(0.95, t))
+                t = max(0.0, min(1.0, t))
                 stops.append((t, (x, y)))
             except (TypeError, ValueError):
                 continue
@@ -144,7 +189,6 @@ def build_pointer_actions(
             prev["end"] = start
             travel = min(0.58, 0.18 + dist / 1500.0)
         else:
-            start = 0.0
             ox, oy = x, y
             travel = 0.0
         actions.append(
