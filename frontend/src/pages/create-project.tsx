@@ -320,7 +320,7 @@ function CreateStartHero() {
             </div>
 
             <div className="ac-prompt-shell__footer">
-              <span className="creation-composer__hint">支持 2K 高清整页直出、局部框选重绘并一键转入主编辑器配音制片</span>
+              <span className="creation-composer__hint">只需要一张插图？<a href="/image-studio" target="_blank" rel="noopener">打开 AI 生图台</a></span>
               <button
                 type="button"
                 className="ac-btn-ai ac-btn-ai--start"

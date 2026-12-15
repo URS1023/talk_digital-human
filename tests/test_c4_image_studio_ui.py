@@ -201,3 +201,55 @@ def test_lost_submit_response_refreshes_finished_image_without_another_post(ui_p
     page.get_by_role("button", name="刷新进度").click()
     expect(page.get_by_alt_text("生成结果 1")).to_be_visible()
     assert attempts == ["POST"] and not state["writes"]
+
+
+@pytest.mark.parametrize("entry", ["/image-gallery", "/resources"])
+@pytest.mark.parametrize("width", [1440, 320])
+def test_creator_can_open_the_studio_directly_from_assets(ui_page, entry, width):
+    from test_antd_navigation_ui import navigation_app
+
+    page, _ = ui_page
+    page.set_viewport_size(dict(width=width, height=850))
+    state = navigation_app(page)
+    state["values"]["user"] = dict(id=9, username="creator", is_admin=False)
+    studio_api(page)
+    page.goto("http://ui.test" + entry, wait_until="networkidle")
+    link = page.get_by_role("link", name="AI 生图台")
+    expect(link).to_be_visible()
+    expect(link).to_have_attribute("href", "/image-studio")
+    expect(page.locator('a[href="/image-generation-test"]')).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    link.click()
+    expect(page).to_have_url("http://ui.test/image-studio")
+    expect(page.get_by_role("heading", name="AI 生图台", exact=True)).to_be_visible()
+    expect(page.get_by_role("link", name="本地图床")).to_have_attribute("href", "/image-gallery")
+    assert not state["errors"]
+
+
+def test_standalone_image_link_preserves_unsent_2k_brief(ui_page):
+    from test_antd_navigation_ui import navigation_app
+
+    page, _ = ui_page
+    page.set_viewport_size(dict(width=320, height=800))
+    state = navigation_app(page)
+    page.context.route("**/image-studio", lambda route: route.fulfill(
+        content_type="text/html; charset=utf-8", body=state["render"]("/image-studio")
+    ) if route.request.resource_type == "document" else route.fallback())
+    page.goto("http://ui.test/create", wait_until="networkidle")
+    page.get_by_role("tab", name="2K 视觉画册").click()
+    topic = page.get_by_role("textbox", name="2K 视觉画册主题")
+    topic.fill("尚未提交的课程")
+    link = page.get_by_role("link", name="打开 AI 生图台")
+    expect(link).to_have_attribute("href", "/image-studio")
+    expect(link).to_have_attribute("target", "_blank")
+    expect(link).to_have_attribute("rel", "noopener")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    with page.context.expect_page() as opening:
+        link.click()
+    other = opening.value
+    other.wait_for_url("**/image-studio")
+    assert urlsplit(other.url).query == ""
+    expect(other.get_by_role("heading", name="AI 生图台")).to_be_visible()
+    assert other.evaluate("window.opener === null")
+    other.close()
+    expect(topic).to_have_value("尚未提交的课程")

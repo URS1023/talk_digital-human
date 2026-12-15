@@ -11,6 +11,7 @@ const presenters = [
 const resources = [
   { title: '课件模板', note: '管理可复用的版式', path: '/global-master-templates', icon: YUNZHI_ICONS.navTemplates },
   { title: '模板包', note: '导入、维护整套模板', path: '/template-packages', icon: YUNZHI_ICONS.wizPackage },
+  { title: 'AI 生图台', note: '用文字或参考图绘制插图', path: '/image-studio', icon: YUNZHI_ICONS.actAiMagic },
   { title: '素材图库', note: '查找或上传插图', path: '/image-gallery', icon: YUNZHI_ICONS.modImageGallery },
   { title: '项目资料', note: '管理课件的参考文档与网页', path: '/project-sources', icon: YUNZHI_ICONS.modProjectSources },
   { title: '导出文件', note: '查看已保存的文稿与音视频', path: '/exports', icon: YUNZHI_ICONS.modExports },

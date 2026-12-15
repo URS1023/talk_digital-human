@@ -64,7 +64,7 @@ export default function ImageGallery() {
       </div>
       <div className="ac-module-banner__actions">
         <Space wrap>
-          <Button href="/image-generation-test" icon={<PictureOutlined aria-hidden />}>AI 生成</Button>
+          <Button href="/image-studio" icon={<PictureOutlined aria-hidden />}>AI 生图台</Button>
           <Button aria-pressed={batch} disabled={busy} onClick={() => { setBatch(!batch); setSelected([]); }}>批量选择</Button>
           <Button id="upload-trigger" type="primary" icon={<UploadOutlined aria-hidden />} onClick={() => setUpload(true)}>上传图片</Button>
         </Space>
