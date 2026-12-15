@@ -154,14 +154,21 @@ export function EditorDocumentSidebar({ projectId, pages, current, selected, dia
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && textPanel) { event.preventDefault(); void save(); }
     else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && panel === 'contents') { event.preventDefault(); void bridge.save(); }
   }}>
-    <header className="workspace-files-heading">
-      <Select aria-label="页面内容" value={panel} onChange={switchPanel} variant="borderless" options={[
-        { value: 'slides', label: '幻灯片' }, { value: 'contents', label: '目录' },
-        { value: 'outline', label: '大纲' }, { value: 'speech', label: '多语言讲稿' },
-      ]} />
-      <Tooltip title="在当前页后新建幻灯片"><Button aria-label="新建幻灯片" type="text" onClick={() => bridge.call('insertNewSlide')} icon={<PlusOutlined aria-hidden />} /></Tooltip>
+    <header className="workspace-files-heading" role="tablist" aria-label="页面内容">
+      {([['slides', '幻灯片'], ['contents', '目录'], ['outline', '大纲'], ['speech', '多语言讲稿']] as const).map(([key, label], index) =>
+        <button key={key} type="button" role="tab" aria-selected={panel === key} tabIndex={panel === key ? 0 : -1}
+          onClick={() => switchPanel(key)} onKeyDown={event => {
+            const next = { ArrowLeft: (index + 3) % 4, ArrowRight: (index + 1) % 4, Home: 0, End: 3 }[event.key];
+            if (next === undefined) return;
+            event.preventDefault();
+            const button = event.currentTarget.parentElement!.children[next] as HTMLButtonElement;
+            button.click(); button.focus();
+          }}>{label}</button>)}
     </header>
-    <div className="workspace-file-search"><Input aria-label="搜索项目文件" placeholder="查找页面…" prefix={<SearchOutlined aria-hidden />} value={filter} allowClear onChange={event => { setFilter(event.target.value); switchPanel('slides'); }} /></div>
+    <div className="editor-document-search">
+      <Input aria-label="搜索项目文件" placeholder="查找页面…" prefix={<SearchOutlined aria-hidden />} value={filter} allowClear onChange={event => { setFilter(event.target.value); switchPanel('slides'); }} />
+      <Tooltip title="在当前页后新建幻灯片"><Button aria-label="新建幻灯片" type="text" onClick={() => bridge.call('insertNewSlide')} icon={<PlusOutlined aria-hidden />} /></Tooltip>
+    </div>
     <EditorOutlineNavigation pages={pages} current={current} visible={panel === 'contents'} disabled={[...drafts.current.values()].some(item => item.saving)} batchDisabled={dirtyCount > 0} onSelect={index => { onNavigate?.(); bridge.call('selectSlide', index); }} onBatchEdit={openBatch} />
     <EditorOutlineBatch open={batchOpen} projectId={projectId} pages={batchPages} origin={batchOrigin.current} onClose={() => setBatchOpen(false)} onSaved={items => { items.forEach(item => { drafts.current.delete(key('outline', item.key)); bridge.applyDocument(item.key, item.document); }); changed(); }} />
     {panel === 'slides' ? pages.length > 0 && <div className="editor-document-selection">Ctrl+点击多选 · 已选 {selected} 页{dirtyCount > 0 && <Tag>{dirtyCount} 份草稿</Tag>}</div> : panel === 'contents' ? null : <>

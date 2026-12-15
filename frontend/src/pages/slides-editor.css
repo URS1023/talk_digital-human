@@ -337,7 +337,36 @@
 .cw-export-dialog .ant-btn { display:flex; height:auto; justify-content:flex-start; padding:10px 14px; margin-bottom:6px; text-align:left; white-space:normal; }
 .cw-export-dialog small { display:block; font-size:12px; color:var(--lp-secondary); }
 .landppt-editor .cw-standalone.workspace-shell .app-main { padding:0; }
-.landppt-editor .workspace-files-heading .ant-select { min-width:110px; }
+.editor-delivery, .editor-document-search { display:flex; align-items:center; gap:6px; }
+.editor-delivery { flex-shrink:0; }
+.landppt-editor .editor-document-sidebar > :is(.workspace-files-heading, .editor-document-search) { flex:none; }
+.landppt-editor .workspace-files-heading { display:grid; grid-template-columns: 3fr 2fr 2fr 5fr; gap:2px; padding:4px; }
+.workspace-files-heading [role="tab"] {
+  appearance:none; background:transparent; border:0; color:var(--lp-secondary); padding:0;
+  border-radius:6px; min-height:34px; font:inherit; font-size:12px; white-space:nowrap; cursor:pointer;
+}
+.workspace-files-heading [role="tab"]:is([aria-selected="true"], :hover) {
+  background:var(--lp-surface); color:var(--lp-primary); font-weight:600;
+}
+.workspace-files-heading [role="tab"]:focus-visible { outline:2px solid var(--lp-primary); outline-offset:-2px; }
+.editor-document-search { padding:0 6px 6px 8px; border-bottom:1px solid var(--lp-divider); }
+.editor-document-search > .ant-input-affix-wrapper { min-width:0; }
+.landppt-editor .editor-content .preview-pane .slide-frame-container {
+  --preview-width:min(100cqw, calc(100cqh * 16 / 9)); padding:6px;
+}
+.landppt-editor .editor-content .preview-pane.quick-edit-mode .slide-frame-container {
+  padding-top:calc(var(--editor-quick-toolbar-height, 46px) + 12px);
+}
+.landppt-editor #slideFrameWrapper { padding:0; border:0; max-width:100%; max-height:100%; }
+@media (max-width: 620px) {
+  .editor-delivery .ant-btn { width:40px; padding:0; }
+  .editor-delivery .ant-btn > span:not(.ant-btn-icon) { display:none; }
+  .editor-ant-title > span { white-space:nowrap; }
+  .landppt-editor .editor-ant-header { gap:4px; padding-inline:4px; }
+}
+@media (max-width: 1023px) {
+  .workspace-files-heading [role="tab"] { min-height:44px; }
+}
 
 .editor-live-gen-bar {
   display: flex;

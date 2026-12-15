@@ -665,8 +665,9 @@ function applyMainFrameScale() {
 
     // 获取容器的实际尺寸
     const wrapperRect = wrapper.getBoundingClientRect();
-    const containerWidth = wrapperRect.width - 20; // 减去内边距
-    const containerHeight = wrapperRect.height - 20; // 减去内边距
+    const containerWidth = wrapperRect.width;
+    const containerHeight = wrapperRect.height;
+    if (containerWidth < 1 || containerHeight < 1) return;
 
     // 检查容器尺寸是否变化，如果没有变化则使用缓存的缩放比例
     const currentSize = `${containerWidth}x${containerHeight}`;
@@ -682,7 +683,7 @@ function applyMainFrameScale() {
     // 计算缩放比例，确保内容完全可见
     const scaleX = containerWidth / pptWidth;
     const scaleY = containerHeight / pptHeight;
-    const scale = Math.min(scaleX, scaleY, 1); // 取较小值，且不超过1
+    const scale = Math.min(scaleX, scaleY);
 
     // 缓存结果
     cachedScale = scale;
@@ -719,10 +720,39 @@ function updatePreviewNavButtons() {
     }
 }
 
+// Events in a srcdoc iframe do not bubble to the surrounding stage. Each
+// navigation creates a new Document; the throttle belongs to the frame.
+function bindPreviewWheel(iframe) {
+    if (iframe._previewWheelBound) return;
+    iframe._previewWheelBound = true;
+    let lastTurn = -Infinity;
+    const editing = node => node?.isContentEditable || node?.closest?.(
+        'input, textarea, select, [role="textbox"], .CodeMirror, [contenteditable="true"]'
+    );
+    function wheel(event) {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented ||
+            !event.deltaY || Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
+            editing(event.target) || editing(document.activeElement) ||
+            editing(iframe.contentDocument?.activeElement) ||
+            document.querySelector('.ant-modal-wrap:not([style*="display: none"]) [role="dialog"]')) return;
+        event.preventDefault();
+        const now = performance.now();
+        if (now - lastTurn < 220) return;
+        lastTurn = now;
+        navigatePreviewSlide(Math.sign(event.deltaY));
+    }
+    const options = { passive: false };
+    const bindDocument = () => iframe.contentDocument?.addEventListener('wheel', wheel, options);
+    iframe.addEventListener('load', bindDocument);
+    iframe.closest('.slide-frame-container')?.addEventListener('wheel', wheel, options);
+    bindDocument();
+}
+
 // 初始化iframe样式
 function initializeMainFrame() {
     const iframe = document.getElementById('slideFrame');
     if (!iframe) return;
+    bindPreviewWheel(iframe);
 
     // 设置固定尺寸和居中定位
     iframe.style.position = 'absolute';

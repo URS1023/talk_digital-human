@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Alert, App, Button, Drawer, Dropdown, Grid, Modal, Segmented, Space, Splitter, Tag, Tooltip } from 'antd';
-import { ArrowLeftOutlined, BarsOutlined, CodeOutlined, ColumnHeightOutlined, DoubleRightOutlined, EditOutlined, EllipsisOutlined, EyeOutlined, LayoutOutlined, PictureOutlined, PlayCircleOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, SplitCellsOutlined, UnorderedListOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, BarsOutlined, ColumnHeightOutlined, DoubleRightOutlined, EditOutlined, EllipsisOutlined, LayoutOutlined, PictureOutlined, PlayCircleOutlined, ReloadOutlined, RobotOutlined, SaveOutlined, ShareAltOutlined, VideoCameraOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import type { ApiData } from '../api';
 import { useNativeFeedback } from '../components/native-feedback';
 import { modalFocus } from '../components/modal-focus';
@@ -198,20 +198,29 @@ export default function SlidesEditor({ data }: { data: ApiData }) {
     root.dataset.toolBusy = String(saving || !!state.documentSaving || state.toasts.length > 0);
     root.dataset.toolDraft = String(!!state.documentDirty || state.mode !== 'preview' || state.dialogs.length > 0);
   }, [state, saving]);
+  useEffect(() => {
+    function advancedEditor(event: KeyboardEvent) {
+      if (!event.altKey || !(event.ctrlKey || event.metaKey) || event.code !== 'KeyE' ||
+          event.isComposing || event.repeat || state.dialogs.length || !state.count || !editing) return;
+      event.preventDefault();
+      setContinuous(false);
+      controller.call('setMode', state.mode === 'edit' ? 'preview' : 'edit');
+    }
+    document.addEventListener('keydown', advancedEditor, true);
+    return () => document.removeEventListener('keydown', advancedEditor, true);
+  }, [controller, state.mode, state.dialogs.length, state.count, editing]);
   const exportChooser = <EditorExportChooser projectTitle={data.title} count={state.count} client={state.clientExport}
     native={state.nativeExport} vector={state.vectorExport} standard={!!data.standardExport}
     saving={saving || state.documentSaving} run={call} inline={exporting} />;
   const toolbar = <div className="editor-ant-toolbar" role="toolbar" aria-label="幻灯片编辑工具">
-    <div className="editor-ant-view"><Segmented aria-label="编辑视图" value={state.mode === 'quickedit' ? 'preview' : state.mode} options={[
-      { value: 'preview', label: '预览', title: '预览', icon: <EyeOutlined aria-hidden /> }, { value: 'edit', label: '代码', title: '代码', icon: <CodeOutlined aria-hidden /> }, { value: 'split', label: '分屏', title: '分屏', icon: <SplitCellsOutlined aria-hidden /> },
-    ]} onChange={mode => { setContinuous(false); call('setMode', mode); }} /><Button aria-pressed={continuous} title="连续预览" icon={<ColumnHeightOutlined aria-hidden />} onClick={() => { setContinuous(value => !value); call('setMode', 'preview'); }}>连续预览</Button><Button disabled={!state.count} type={state.mode === 'quickedit' ? 'primary' : 'default'} title={state.svg ? '编辑 SVG' : '快速编辑'} icon={<EditOutlined aria-hidden />} onClick={() => { setContinuous(false); call('toggleQuickEditMode'); }}>{state.svg ? '编辑 SVG' : '快速编辑'}</Button>{state.packageContent && <Button onClick={() => controller.call('openPackageEditor')}>内容与版式</Button>}</div>
+    <div className="editor-ant-view"><Button aria-pressed={continuous} title="连续预览" icon={<ColumnHeightOutlined aria-hidden />} onClick={() => { setContinuous(value => !value); call('setMode', 'preview'); }}>连续预览</Button><Button disabled={!state.count} type={state.mode === 'quickedit' ? 'primary' : 'default'} title={state.svg ? '编辑 SVG' : state.mode === 'quickedit' ? '退出快速编辑' : '快速编辑'} icon={<EditOutlined aria-hidden />} onClick={() => { setContinuous(false); call('toggleQuickEditMode'); }}>{state.svg ? '编辑 SVG' : state.mode === 'quickedit' ? '退出快速编辑' : '快速编辑'}</Button>{state.packageContent && <Button onClick={() => controller.call('openPackageEditor')}>内容与版式</Button>}</div>
     <Space wrap size={8} className="editor-ant-actions"><Button disabled={!state.count} title="放映" icon={<PlayCircleOutlined aria-hidden />} onClick={() => controller.call('startSlideshow')}>放映</Button><Button type="primary" disabled={!state.count || textPanel && !state.documentDirty} loading={saving || state.documentSaving} icon={<SaveOutlined aria-hidden />} onClick={save}>{state.documentPanel === 'outline' ? '保存大纲' : state.documentPanel === 'speech' ? '保存讲稿' : '保存'}</Button><Button disabled={!state.count} title="AI 编辑" icon={<RobotOutlined aria-hidden />} onClick={() => controller.call('openAIEditSidebar')}>AI 编辑</Button>
       <Dropdown trigger={['click']} menu={{ items: [
         { key: 'current', label: '重新生成当前页', onClick: () => call('quickRegenerateSlide') }, { key: 'selected', label: `重新生成所选页（${state.selected}）`, onClick: () => call('regenerateSelectedSlides') }, { key: 'all', label: '重新生成全部', danger: true, onClick: () => call('regenerateAllSlides') },
       ] }}><Button disabled={!state.count} title="重新生成" icon={<ReloadOutlined aria-hidden />}>重新生成</Button></Dropdown>
       {window.parent === window && exportChooser}
       <Dropdown trigger={['click']} onOpenChange={open => { if (!open) queueMicrotask(() => moreRef.current?.focus()); }} menu={{ items: [
-        { key: 'template', label: '更换模板', onClick: () => call('showChangeTemplateDialog') }, ...(window.parent === window ? [{ key: 'share', label: '分享链接', onClick: () => call('showShareDialog') }] : []), { key: 'speech', label: '生成演讲稿', onClick: () => call('showSpeechScriptDialog') }, { key: 'chat', label: '自由对话（当前页）', disabled: state.svg, onClick: () => call('openNativeChatDialog') },
+        { key: 'template', label: '更换模板', onClick: () => call('showChangeTemplateDialog') }, { key: 'speech', label: '生成演讲稿', onClick: () => call('showSpeechScriptDialog') }, { key: 'chat', label: '自由对话（当前页）', disabled: state.svg, onClick: () => call('openNativeChatDialog') },
       ] }}><Button ref={moreRef} aria-label="更多工具" icon={<EllipsisOutlined aria-hidden />} /></Dropdown>
     </Space>
   </div>;
@@ -234,7 +243,16 @@ export default function SlidesEditor({ data }: { data: ApiData }) {
     {state.commandError && createPortal(<Alert type="error" showIcon title={state.commandError} />, document.getElementById('editorAntToolbar')!)}
     {createPortal(<EditorDocumentSidebar projectId={String(data.projectId)} pages={state.documentPages} current={state.current} selected={state.selected} dialogCount={state.dialogs.length} bridge={controller} onNavigate={() => setContinuous(false)} />, document.getElementById('editorAntSidebar')!)}
     <EditorThumbnailMenu state={state.contextMenu} run={controller.runContextAction} dismiss={controller.dismissContextMenu} />
-    {createPortal(<header className="editor-ant-header">{window.parent === window && <Tooltip title="返回我的课件"><Button type="text" aria-label="返回我的课件" href="/projects" icon={<ArrowLeftOutlined aria-hidden />} /></Tooltip>}<Button aria-label="展开或收起幻灯片列表" aria-expanded={state.sidebar} aria-controls="slidesSidebar" icon={<BarsOutlined aria-hidden />} onClick={() => controller.call('toggleSidebar')} /><div className="editor-ant-title"><h1 title={data.title}>{data.title}</h1><span>{state.count ? `第 ${state.current + 1} / ${state.count} 页` : "暂无幻灯片"}{state.svg && <Tag>SVG</Tag>}</span></div></header>, document.getElementById('editorAntHeader')!)}
+    {createPortal(<header className="editor-ant-header">{window.parent === window && <Tooltip title="返回我的课件"><Button type="text" aria-label="返回我的课件" href="/projects" icon={<ArrowLeftOutlined aria-hidden />} /></Tooltip>}<Button aria-label="展开或收起幻灯片列表" aria-expanded={state.sidebar} aria-controls="slidesSidebar" icon={<BarsOutlined aria-hidden />} onClick={() => controller.call('toggleSidebar')} /><div className="editor-ant-title"><h1 title={data.title}>{data.title}</h1><span>{state.count ? `第 ${state.current + 1} / ${state.count} 页` : "暂无幻灯片"}{state.svg && <Tag>SVG</Tag>}</span></div>
+      {state.mode === 'edit' && <Button onClick={() => call('setMode', 'preview')}>返回画布</Button>}
+      {window.parent === window && <div className="editor-delivery">
+        <Button icon={<VideoCameraOutlined aria-hidden />} aria-label="转成视频" title="转成视频"
+          disabled={!state.count} target="_blank" rel="noopener"
+          href={'/video-studio?source=landppt&project=' + encodeURIComponent(data.projectId)}>转成视频</Button>
+        <Button type="primary" aria-label="分享" title="分享" disabled={!state.count}
+          icon={<ShareAltOutlined aria-hidden />} onClick={() => call('showShareDialog')}>分享</Button>
+      </div>}
+    </header>, document.getElementById('editorAntHeader')!)}
     {createPortal(<><EditorLiveGeneration data={data} />{toolbar}</>, document.getElementById('editorAntToolbar')!)}
     {continuous && createPortal(<ContinuousPreview pages={state.previewPages || []} onEdit={index => { setContinuous(false); call('selectSlide', index); }} />, document.getElementById('editorWorkspacePage')!)}
     {!desktop && <Drawer title={<Space>AI 编辑助手<Tag>第 {state.current + 1} 页</Tag></Space>} open={editing && state.aiOpen} onClose={() => call('closeAIEditSidebar')} zIndex={1500} size={screens.xs ? '100%' : Math.min(state.aiWidth || 480, window.innerWidth)} className="editor-ant-assistant" forceRender

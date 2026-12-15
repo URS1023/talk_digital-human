@@ -23,8 +23,7 @@ def test_editor_routes_to_the_same_work_without_publishing(ui_page, width, heigh
     if native:
         page.evaluate("() => showShareDialog()")
     else:
-        page.get_by_role("button", name="更多工具", exact=True).click()
-        page.get_by_role("menuitem", name="分享链接", exact=True).click()
+        page.get_by_role("button", name="分享", exact=True).click()
     assert page.evaluate("window.opens") == [["/distribution?kind=landppt&id=ui-editor", "_blank", "noopener"]]
     assert page.locator("#slideFrame").get_attribute("srcdoc") == artwork
     assert not state["errors"] and not state["writes"]

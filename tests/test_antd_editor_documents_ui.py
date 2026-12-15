@@ -109,12 +109,10 @@ def document_setup(page, load, svg=False, empty=False, slide_count=2):
 def panel(page, name):
     if page.locator(".editor-container").evaluate("node=>node.classList.contains('sidebar-collapsed')"):
         page.get_by_role("button", name="展开或收起幻灯片列表").click()
-    picker = page.get_by_role("combobox", name="页面内容", exact=True)
-    picker.click()
     label = "多语言讲稿" if name == "讲稿" else name
-    page.locator(".ant-select-dropdown:visible").get_by_text(label, exact=True).click()
-    expect(picker).to_have_attribute("aria-expanded", "false")
-    expect(page.locator(".workspace-files-heading")).to_contain_text(label)
+    tab = page.get_by_role("tab", name=label, exact=True)
+    tab.click()
+    expect(tab).to_have_attribute("aria-selected", "true")
 
 
 def next_page(page):

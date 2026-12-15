@@ -328,7 +328,7 @@ def test_editor_cancelled_image_confirm_resolves_original_promise(ui_page):
 def test_editor_save_source_and_failed_save_keep_existing_payload(ui_page):
     page, load = ui_page
     state = setup(page, load)
-    page.get_by_role("toolbar", name="幻灯片编辑工具").get_by_title("代码", exact=True).click()
+    page.keyboard.press("Control+Alt+e")
     source = HTML.replace("原始演示内容", "保存后的内容")
     page.locator("#codeEditor").fill(source)
     state["fail"] = True
