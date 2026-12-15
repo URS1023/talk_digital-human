@@ -173,7 +173,7 @@ export default function CoursewareStudio({ data }: { data: ApiData }) {
   }}>重新载入</Button>} />;
   return <section className="cw-studio">
     <header className="cw-head">
-      <Button type="text" icon={<ArrowLeftOutlined aria-hidden />} onClick={() => go('/projects')}>作品库</Button>
+      <Button type="text" icon={<ArrowLeftOutlined aria-hidden />} onClick={() => go('/projects')}>我的课件</Button>
       <div className="cw-title"><strong>{data.title}</strong><small>编辑课件 {deck && ' · v' + deck.version}{dirty && ' · 待应用'}</small></div>
       <Space wrap size={6}>
         <Button onClick={() => openTool('design')} disabled={!row || saving} icon={<EditOutlined aria-hidden />}>页面设计</Button>
